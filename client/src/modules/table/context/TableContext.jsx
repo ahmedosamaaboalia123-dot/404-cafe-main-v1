@@ -246,6 +246,13 @@ export function TableProvider({ children }) {
     setTableCart((prev) => prev.filter((item) => item.id !== id));
   };
 
+  const clearCart = () => {
+    setTableCart([]);
+    try {
+      localStorage.removeItem(`404_table_cart_${tableNumber}`);
+    } catch {}
+  };
+
   const totalCartItemsCount = tableCart.reduce((sum, it) => sum + (it.quantity || 1), 0);
   const hasOrderableSize = (item) =>
     /^[a-f\d]{24}$/i.test(
@@ -291,6 +298,7 @@ export function TableProvider({ children }) {
     addToTableCart,
     updateCartQuantity,
     removeFromCart,
+    clearCart,
     totalCartItemsCount,
     submitTableOrder,
     currentProposal,

@@ -1,5 +1,6 @@
 import React, { useMemo, useState, useEffect } from "react";
 import { Bike, MapPin, PackageCheck, Phone, UserRound, X } from "lucide-react";
+import { z } from "zod";
 import { ORDER_FULFILLMENT } from "../services/orderGateway";
 import { getCustomerProfile, saveCustomerProfile } from "../services/checkoutCustomerService";
 import { customerStorage } from "../../services/customerStorage";
@@ -15,6 +16,29 @@ const EMPTY_CUSTOMER = {
   floor: "",
   landmark: "",
 };
+
+// Arabic (all shapes: إ آ ئ ؤ ة ى) + English letters + spaces only.
+const ARABIC_OR_LATIN_LETTERS = /^[\u0600-\u06FFa-zA-Z\s]+$/;
+
+const checkoutSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(2, "اكتب الاسم بشكل صحيح (حرفين على الأقل)")
+    .max(50, "الاسم طويل جدًا")
+    .regex(ARABIC_OR_LATIN_LETTERS, "الاسم يجب أن يحتوي على حروف فقط بدون أرقام أو رموز"),
+  phone: z
+    .string()
+    .trim()
+    .regex(/^01\d{9}$/, "رقم الهاتف يجب أن يكون 11 رقمًا ويبدأ بـ 01"),
+});
+
+const deliverySchema = z.object({
+  city: z.string().trim().min(1, "المحافظة أو المدينة مطلوبة"),
+  area: z.string().trim().min(1, "المنطقة مطلوبة"),
+  street: z.string().trim().min(1, "الشارع مطلوب"),
+  building: z.string().trim().min(1, "رقم المبنى مطلوب"),
+});
 
 export default function OrderCheckoutModal({ isOpen, items = [], onClose, onSubmit, addToExistingOrder = false }) {
   const [fulfillmentType, setFulfillmentType] = useState(ORDER_FULFILLMENT.TAKEAWAY_PICKUP);
@@ -41,20 +65,34 @@ export default function OrderCheckoutModal({ isOpen, items = [], onClose, onSubm
   if (!isOpen) return null;
 
   const updateField = (field, value) => {
-    setCustomer((current) => ({ ...current, [field]: value }));
+    // Hard-enforce the input format while typing: name = letters/spaces only,
+    // phone = digits only (max 11 digits).
+    let nextValue = value;
+    if (field === "name") nextValue = value.replace(/[^\u0600-\u06FFa-zA-Z\s]/g, "");
+    if (field === "phone") nextValue = value.replace(/\D/g, "").slice(0, 11);
+    setCustomer((current) => ({ ...current, [field]: nextValue }));
     setErrors((current) => ({ ...current, [field]: undefined }));
+    setSubmitError("");
   };
 
   const validate = () => {
     if (addToExistingOrder) return items.length > 0;
     const nextErrors = {};
-    if (customer.name.trim().length < 2) nextErrors.name = "اكتب الاسم بشكل صحيح";
-    if (!/^01\d{9}$/.test(customer.phone.trim())) nextErrors.phone = "رقم الهاتف يجب أن يكون 11 رقمًا";
+    const parsed = checkoutSchema.safeParse(customer);
+    if (!parsed.success) {
+      parsed.error.issues.forEach((issue) => {
+        const key = issue.path[0];
+        if (key && !nextErrors[key]) nextErrors[key] = issue.message;
+      });
+    }
     if (fulfillmentType === ORDER_FULFILLMENT.ONLINE_DELIVERY) {
-      if (!customer.city.trim()) nextErrors.city = "المحافظة أو المدينة مطلوبة";
-      if (!customer.area.trim()) nextErrors.area = "المنطقة مطلوبة";
-      if (!customer.street.trim()) nextErrors.street = "الشارع مطلوب";
-      if (!customer.building.trim()) nextErrors.building = "رقم المبنى مطلوب";
+      const parsedDelivery = deliverySchema.safeParse(customer);
+      if (!parsedDelivery.success) {
+        parsedDelivery.error.issues.forEach((issue) => {
+          const key = issue.path[0];
+          if (key && !nextErrors[key]) nextErrors[key] = issue.message;
+        });
+      }
     }
     setErrors(nextErrors);
     return Object.keys(nextErrors).length === 0;
@@ -71,22 +109,32 @@ export default function OrderCheckoutModal({ isOpen, items = [], onClose, onSubm
       if (!addToExistingOrder) saveCustomerProfile({ name: customer.name.trim(), phone: customer.phone.trim() });
       setErrors({});
     } catch (error) {
+      const code = error?.response?.data?.error?.code || error?.code;
+      const timedOut = code === "ECONNABORTED" || /timeout/i.test(String(error?.message || ""));
       setSubmitError(
-        error?.response?.data?.error?.messageAr ||
-          error?.message ||
-          "تعذر تأكيد الطلب، راجع البيانات وحاول مرة أخرى"
+        timedOut
+          ? "انتهت مهلة الاتصال، تأكد من الإنترنت وحاول مرة أخرى"
+          : error?.response?.data?.error?.messageAr ||
+            error?.message ||
+            "تعذر تأكيد الطلب، راجع البيانات وحاول مرة أخرى"
       );
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const field = (name, label, placeholder, Icon = MapPin) => (
+  const field = (name, label, placeholder, Icon = MapPin, extra = {}) => (
     <label className="checkout-field">
       <span>{label}</span>
       <div className={errors[name] ? "checkout-input-wrap has-error" : "checkout-input-wrap"}>
         <Icon size={17} />
-        <input value={customer[name]} onChange={(event) => updateField(name, event.target.value)} placeholder={placeholder} />
+        <input
+          value={customer[name]}
+          onChange={(event) => updateField(name, event.target.value)}
+          placeholder={placeholder}
+          aria-invalid={Boolean(errors[name])}
+          {...extra}
+        />
       </div>
       {errors[name] && <small>{errors[name]}</small>}
     </label>
@@ -117,8 +165,8 @@ export default function OrderCheckoutModal({ isOpen, items = [], onClose, onSubm
         </div>}
 
         {!addToExistingOrder && <div className="checkout-form-grid">
-          {field("name", "الاسم", "اكتب اسمك", UserRound)}
-          {field("phone", "رقم الهاتف", "01xxxxxxxxx", Phone)}
+          {field("name", "الاسم", "اكتب اسمك", UserRound, { inputMode: "text", autoComplete: "name" })}
+          {field("phone", "رقم الهاتف", "01xxxxxxxxx", Phone, { inputMode: "numeric", autoComplete: "tel", maxLength: 11 })}
           {fulfillmentType === ORDER_FULFILLMENT.ONLINE_DELIVERY && (
             <>
               {field("city", "المحافظة أو المدينة", "مثال: البحيرة")}

@@ -16,7 +16,7 @@ export const PUBLIC_ORDER_ENDPOINTS = Object.freeze({
   history: "/customer/orders",
 });
 export const customerOrdersApi = {
-  checkout: async (body, key) => unwrapData(await v1Client.post(PUBLIC_ORDER_ENDPOINTS.create, body, { headers: operationHeaders({ idempotencyKey: key }) })),
+  checkout: async (body, key, config = {}) => unwrapData(await v1Client.post(PUBLIC_ORDER_ENDPOINTS.create, body, { ...config, headers: { ...operationHeaders({ idempotencyKey: key }), ...config.headers } })),
   lookup: async (body) => unwrapData(await v1Client.post(PUBLIC_ORDER_ENDPOINTS.lookup, body)),
   tracking: async (number, token) => unwrapData(await v1Client.get(PUBLIC_ORDER_ENDPOINTS.tracking(number), { headers: readHeaders(token) })),
   addItems: async (number, body, token, key) => unwrapData(await v1Client.post(PUBLIC_ORDER_ENDPOINTS.items(number), body, { headers: actionHeaders(token, key) })),

@@ -627,6 +627,52 @@
   color: #FFFFFF;
 }
 
+/* Selected add-ons summary (only the ones the customer picked) */
+.pd-selected-addons {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--pd-border);
+}
+
+.pd-selected-addons-title {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--pd-text-dark);
+}
+
+.pd-selected-addon-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--pd-text-dark);
+}
+
+.pd-selected-addon-price {
+  color: var(--pd-accent);
+}
+
+.pd-selected-addon-remove {
+  margin-inline-start: auto;
+  min-height: 32px;
+  border: none;
+  background: none;
+  color: #b23b3b;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+
+.pd-selected-addon-remove:hover {
+  background: #fdecec;
+}
+
 /* 8. Quantity Row */
 .pd-quantity-row-card {
   display: flex;

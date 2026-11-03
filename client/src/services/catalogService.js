@@ -93,7 +93,13 @@ const normalizeMenuItem = (raw) => {
     description: product.description || "",
     image: product.image || FALLBACK_IMAGE,
     category: categoryIdFrom(product),
-    categoryName: product.categoryName || product.category || "",
+    categoryId:
+      product?.categoryId != null
+        ? String(product.categoryId)
+        : product?.category && typeof product.category === "object" && product.category.id != null
+        ? String(product.category.id)
+        : "",
+    categoryName: product.categoryName || (typeof product.category === "string" ? product.category : "") || "",
     type: buildTypes(product)[0]?.name || "ساخن",
     sugarLevel: "عادي",
     price,
@@ -167,6 +173,7 @@ const normalizeV1MenuItem = (raw, categoryNameById) => {
     ...raw,
     categoryName,
     category: categoryName,
+    categoryId: raw?.category?.id != null ? String(raw.category.id) : "",
     image:
       typeof raw?.image === "string" ? raw.image : raw?.image?.url || FALLBACK_IMAGE,
     sizes: (raw?.types || []).flatMap((t) => t?.sizes || []),
@@ -192,7 +199,7 @@ export async function getV1Menu() {
       const catalog = {
         items: list.map((p) => normalizeV1MenuItem(p, categoryNameById)),
         categories: categories.map((c) => ({
-          id: categoryIdFromName(c.name),
+          id: String(c.id),
           title: c.name || "الكل",
           englishTitle: "",
           icon: "Coffee",
@@ -243,7 +250,7 @@ export async function getPublicCategories() {
       const list = Array.isArray(raw) ? raw : [];
       const categories = list
         .filter((c) => c.isActive !== false)
-        .map((c) => ({ id: categoryIdFromName(c.name), title: c.name || "الكل", englishTitle: "", icon: "Coffee" }));
+        .map((c) => ({ id: String(c.id != null ? c.id : categoryIdFromName(c.name)), title: c.name || "الكل", englishTitle: "", icon: "Coffee" }));
       catCache = { data: categories, fetchedAt: Date.now(), inFlight: null };
       return categories;
     } catch (err) {

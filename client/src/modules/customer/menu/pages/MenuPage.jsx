@@ -30,21 +30,22 @@ import "../../main-page/styles/CustomerMainPage.css";
 // Builds category pills from the live catalog items. If no items exist yet we
 // expose a single "الكل" fallback pill so the screen never blocks.
 function buildCatalogCategories(items = []) {
-  const byId = {};
+  const byId = new Map();
   items.forEach((p) => {
-    if (byId[p.category]) return;
-    byId[p.category] = {
-      id: p.category,
-      title: p.categoryName || "الكل",
+    // Prefer the real backend category id so every product section keeps its
+    // own pill instead of collapsing into the 5 legacy buckets.
+    const rawId = p?.categoryId ?? p?.category;
+    const id = rawId != null ? String(rawId).trim() : "";
+    if (!id || byId.has(id)) return;
+    byId.set(id, {
+      id,
+      title: p.categoryName || "قسم",
       englishTitle: "",
       icon: "Coffee",
-    };
+      legacyId: p.category,
+    });
   });
-  const list = Object.values(byId);
-  if (!list.some((c) => c.id === "coffee") && list.length > 0) {
-    list.unshift({ id: "coffee", title: "القهوة", englishTitle: "Coffee", icon: "Coffee" });
-  }
-  return list;
+  return Array.from(byId.values());
 }
 
 export default function MenuPage({ tableMode = false, tableNumberOverride, onTableRequestWaiter }) {
@@ -64,10 +65,10 @@ export default function MenuPage({ tableMode = false, tableNumberOverride, onTab
   // Category State — default "all" shows every product
   const [activeCategory, setActiveCategory] = useState(queryParams.get("category") || "all");
 
-  // Filters State (maxPrice slider spans 0-1000 EGP, default 100)
+  // Filters State (maxPrice = null → follow the live catalog's highest price)
   const [selectedTypes, setSelectedTypes] = useState([]);
   const [selectedSugars, setSelectedSugars] = useState([]);
-  const [maxPrice, setMaxPrice] = useState(100);
+  const [maxPrice, setMaxPrice] = useState(null);
   const [onlyBestSellers, setOnlyBestSellers] = useState(false);
   const [searchQuery, setSearchQuery] = useState(queryParams.get("search") || "");
   const [isSearchOpen, setIsSearchOpen] = useState(false);
@@ -175,7 +176,7 @@ export default function MenuPage({ tableMode = false, tableNumberOverride, onTab
   const handleResetFilters = () => {
     setSelectedTypes([]);
     setSelectedSugars([]);
-    setMaxPrice(100);
+    setMaxPrice(null);
     setOnlyBestSellers(false);
     setSearchQuery("");
   };
@@ -282,25 +283,55 @@ export default function MenuPage({ tableMode = false, tableNumberOverride, onTab
     ...product,
     isBestSeller: bestSellerSet.has(String(product.id)) || Boolean(product.isBestSeller),
   }));
+
+  // Highest real product price in the catalog — drives the slider max and the
+  // default value instead of a hardcoded 1000/100.
+  const maxCatalogPrice = useMemo(() => {
+    const prices = sourceProducts
+      .map((p) => Number(p.price))
+      .filter((n) => Number.isFinite(n) && n > 0);
+    if (!prices.length) return 1000;
+    return Math.ceil(Math.max(...prices));
+  }, [sourceProducts]);
+
+  // null means the user has not touched the slider yet → follow catalog max.
+  const effectiveMaxPrice = maxPrice ?? maxCatalogPrice;
+
   const derivedCategories = buildCatalogCategories(catalog?.items ?? []);
   // Sections come from the real backend products (buildCatalogCategories) so
   // each pill id matches the product categories exactly. When the public
   // backend category names are available, use them as the authoritative labels
   // for the matching pills (no fabricated sections, no empty pills).
   const sourceCategories = useMemo(() => {
-    const base = derivedCategories.filter(Boolean);
-    const backendCats = Array.isArray(catalogCategories) ? catalogCategories.filter((c)=>c && c.title) : [];
-    const real = backendCats.length ? backendCats : base;
     const allPill = { id: "all", title: "كل المنتجات", englishTitle: "All", icon: "Sparkles" };
-    return [allPill, ...real];
+    const merged = [];
+    const seen = new Set(["all"]);
+    const push = (cat) => {
+      if (!cat) return;
+      const id = cat.id != null ? String(cat.id).trim() : "";
+      if (!id || seen.has(id)) return;
+      const title = cat.title || cat.categoryName || "";
+      if (!title) return;
+      seen.add(id);
+      merged.push({ ...cat, id, title });
+    };
+    // Real backend sections first, then any product category the backend did
+    // not list explicitly, so every section that has products gets a pill.
+    (Array.isArray(catalogCategories) ? catalogCategories : []).forEach(push);
+    derivedCategories.forEach(push);
+    return [allPill, ...merged];
   }, [derivedCategories, catalogCategories]);
 
   // Filter products logic — "all" shows every product
   const filteredProducts = useMemo(() => {
     return sourceProducts.filter((product) => {
-      // Category filter (skip when "all")
-      if (activeCategory && activeCategory !== "all" && product.category !== activeCategory && product.categoryType !== activeCategory) {
-        return false;
+      // Category filter (skip when "all"). Match the real backend category id
+      // first, while still supporting old legacy links (?category=coffee).
+      if (activeCategory && activeCategory !== "all") {
+        const target = String(activeCategory);
+        const matches = [product.categoryId, product.category, product.categoryName, product.categoryType]
+          .some((value) => value != null && String(value) === target);
+        if (!matches) return false;
       }
 
       // Type filter
@@ -314,7 +345,7 @@ export default function MenuPage({ tableMode = false, tableNumberOverride, onTab
       }
 
       // Price filter
-      if (product.price > maxPrice) {
+      if (Number(product.price) > effectiveMaxPrice) {
         return false;
       }
 
@@ -333,7 +364,7 @@ export default function MenuPage({ tableMode = false, tableNumberOverride, onTab
 
       return true;
     });
-  }, [activeCategory, selectedTypes, selectedSugars, maxPrice, onlyBestSellers, searchQuery, sourceProducts]);
+  }, [activeCategory, selectedTypes, selectedSugars, effectiveMaxPrice, onlyBestSellers, searchQuery, sourceProducts]);
 
   // Cart calculations
   const totalCartCount = cartItems.reduce((sum, item) => sum + item.quantity, 0);
@@ -441,7 +472,8 @@ export default function MenuPage({ tableMode = false, tableNumberOverride, onTab
           onToggleType={handleToggleType}
           selectedSugars={selectedSugars}
           onToggleSugar={handleToggleSugar}
-          maxPrice={maxPrice}
+          maxPrice={effectiveMaxPrice}
+          maxPriceLimit={maxCatalogPrice}
           onChangeMaxPrice={setMaxPrice}
           onlyBestSellers={onlyBestSellers}
           onToggleBestSellers={setOnlyBestSellers}
@@ -546,7 +578,8 @@ export default function MenuPage({ tableMode = false, tableNumberOverride, onTab
               onToggleType={handleToggleType}
               selectedSugars={selectedSugars}
               onToggleSugar={handleToggleSugar}
-              maxPrice={maxPrice}
+              maxPrice={effectiveMaxPrice}
+              maxPriceLimit={maxCatalogPrice}
               onChangeMaxPrice={setMaxPrice}
               onlyBestSellers={onlyBestSellers}
               onToggleBestSellers={setOnlyBestSellers}
@@ -573,6 +606,12 @@ export default function MenuPage({ tableMode = false, tableNumberOverride, onTab
           }
         }}
         onRemoveItem={handleRemoveFromCart}
+        onClearCart={() => {
+          setCartItems([]);
+          try {
+            localStorage.removeItem(tableMode ? `404_table_cart_${tableNumber}` : "404_customer_cart_v1");
+          } catch {}
+        }}
         onCheckout={handleCheckout}
         checkoutLabel={tableMode ? "استدعاء الجرسون لأخذ الطلب" : "إتمام الطلب"}
         onEditItem={(item) => { setIsCartOpen(false); navigate(`${menuPath}/product/${item.productId || item.id}`); }}

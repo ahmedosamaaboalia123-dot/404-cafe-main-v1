@@ -53,6 +53,20 @@ const STATUS_LABELS = {
   COMPLETED: "مكتمل",
   CANCELLED: "ملغي",
 };
+
+// Short Arabic explanation shown under the current status so the customer
+// always knows what is happening and what to do next.
+const STATUS_MESSAGES = {
+  PENDING: "استلمنا طلبك وهو الآن في قائمة الانتظار، وسيبدأ التحضير بعد قليل.",
+  CONFIRMED: "تم تأكيد طلبك بنجاح، وجارٍ تجهيز الأصناف.",
+  PREPARING: "طلبك قيد التحضير الآن، يمكنك متابعة حالة كل صنف بالأسفل.",
+  READY: "طلبك جاهز! يمكنك استلامه من الفرع الآن.",
+  OUT_FOR_DELIVERY: "طلبك في الطريق إليك الآن، برجاء الاستعداد للاستلام.",
+  DELIVERED: "تم تسليم طلبك، نتمنى لك وجبة شهية.",
+  COMPLETED: "تم إتمام طلبك بنجاح، شكرًا لثقتك في 404.",
+  CANCELLED: "تم إلغاء هذا الطلب. إذا لم تقم بذلك بنفسك، برجاء التواصل مع الفرع.",
+};
+const statusMessageOf = (order = {}) => STATUS_MESSAGES[itemStatusOf(order)] || "جارٍ تحديث حالة طلبك.";
 const statusLabelOf = (order = {}) => STATUS_LABELS[itemStatusOf(order)] || "جاري التحضير";
 
 export default function OrderTrackingPage({ tableMode = false }) {
@@ -77,6 +91,7 @@ export default function OrderTrackingPage({ tableMode = false }) {
 
   // Load Order
   useEffect(() => {
+    let cancelled = false;
     setLoading(true);
     setSearchError("");
     if (tableMode) {
@@ -85,18 +100,20 @@ export default function OrderTrackingPage({ tableMode = false }) {
       // The table has a single active order; prefer the fresh backend copy.
       getActiveTableOrder(tableNumber, tableSessionStorage.read(tableNumber)?.tableToken)
         .then((remoteOrder) => {
+          if (cancelled) return;
           if (remoteOrder && (!found || String(remoteOrder.id) === String(found.id))) {
             setOrder(remoteOrder);
           }
         })
         .catch(() => {});
       setLoading(false);
-      return;
+      return () => { cancelled = true; };
     }
 
-    // Customer: prefill the search fields from the saved profile (no auto-search).
+    // Customer: prefill the search fields from the saved profile.
     const profile = getCustomerProfile();
-    if (profile.lastOrder?.orderNumber) setTrackNumberInput(profile.lastOrder.orderNumber);
+    const savedOrderNumber = profile.lastOrder?.orderNumber || "";
+    if (savedOrderNumber) setTrackNumberInput(savedOrderNumber);
     if (profile.phone) setPhoneInput(profile.phone);
 
     // Direct orderNumber in the URL (e.g. customer/orders/:orderId/track).
@@ -107,6 +124,7 @@ export default function OrderTrackingPage({ tableMode = false }) {
       if (local) setOrder(local);
       getPublicOrderTracking(orderId, searchParams.get("token"))
         .then((remoteOrder) => {
+          if (cancelled) return;
           if (remoteOrder) {
             setOrder(remoteOrder);
             setHasSearched(true);
@@ -124,12 +142,34 @@ export default function OrderTrackingPage({ tableMode = false }) {
           }
         })
         .catch(() => {})
-        .finally(() => setLoading(false));
-      return;
+        .finally(() => { if (!cancelled) setLoading(false); });
+      return () => { cancelled = true; };
     }
-    // No orderId -> expect the customer to use the manual search form.
+
+    // No orderId: auto-load the last order saved on this device so returning
+    // customers see their data immediately. A different phone simply performs
+    // a new search and replaces the displayed order.
+    if (savedOrderNumber) {
+      const access = customerStorage.getOrderAccess(savedOrderNumber);
+      const token = profile.lastOrder?.trackingToken || access?.trackingReadToken;
+      const local = getCustomerOrderById(savedOrderNumber);
+      if (local) setOrder(local);
+      setHasSearched(true);
+      if (token) {
+        getPublicOrderTracking(savedOrderNumber, token)
+          .then((remoteOrder) => {
+            if (!cancelled && remoteOrder) setOrder(remoteOrder);
+          })
+          .catch(() => {})
+          .finally(() => { if (!cancelled) setLoading(false); });
+        return () => { cancelled = true; };
+      }
+    }
+
+    // Nothing saved → expect the customer to use the manual search form.
     setOrder(null);
     setLoading(false);
+    return () => { cancelled = true; };
   }, [orderId, tableMode, tableNumber, searchParams]);
 
   const handleManualTrack = async () => {
@@ -415,11 +455,11 @@ export default function OrderTrackingPage({ tableMode = false }) {
         {/* Manual search panel (customer): allow searching another order */}
         {!tableMode && renderManualSearch()}
         {/* Top Overview Banner */}
-        <div className="tracking-hero-card">
+        <div className={`tracking-hero-card ${itemStatusOf(order) === "CANCELLED" ? "is-cancelled" : ""}`}>
           <div className="tracking-hero-status-row">
             <div className="tracking-status-badge-wrap">
-              <span className="tracking-live-pulse-dot" />
-              <h2 className="tracking-current-status-title">
+              <span className={`tracking-live-pulse-dot ${itemStatusOf(order) === "CANCELLED" ? "is-cancelled" : ""}`} />
+              <h2 className={`tracking-current-status-title ${itemStatusOf(order) === "CANCELLED" ? "is-cancelled" : ""}`}>
                 {statusLabelOf(order)}
               </h2>
             </div>
@@ -430,6 +470,10 @@ export default function OrderTrackingPage({ tableMode = false }) {
               </span>
             )}
           </div>
+
+          <p className={`tracking-status-message ${itemStatusOf(order) === "CANCELLED" ? "is-cancelled" : ""}`}>
+            {statusMessageOf(order)}
+          </p>
 
           <div className="tracking-barcode-row">
               <OrderBarcode value={orderCode} trackingToken={order.trackingToken} />
@@ -722,7 +766,7 @@ export default function OrderTrackingPage({ tableMode = false }) {
         </section>
 
         {/* Bottom Actions */}
-        {!tableMode && <CustomerOrderActions order={order} onChanged={async () => { const access = customerStorage.getOrderAccess(orderCode); if (access?.trackingReadToken) setOrder(await getPublicOrderTracking(orderCode, access.trackingReadToken)); }}/>} 
+        {!tableMode && <CustomerOrderActions order={order} blockCancellation={Boolean(order.items?.some((item) => isItemReady(item)))} onChanged={async () => { const access = customerStorage.getOrderAccess(orderCode); if (access?.trackingReadToken) setOrder(await getPublicOrderTracking(orderCode, access.trackingReadToken)); }}/>} 
         <div className="tracking-bottom-actions-bar">
           <button
             type="button"

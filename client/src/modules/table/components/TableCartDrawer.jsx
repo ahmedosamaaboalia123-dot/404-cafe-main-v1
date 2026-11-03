@@ -18,12 +18,14 @@ export default function TableCartDrawer({ isOpen, onClose }) {
     tableCart,
     updateCartQuantity,
     removeFromCart,
+    clearCart,
     setIsWaiterModalOpen,
     totalCartItemsCount,
     submitTableOrder,
   } = useTable();
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [submitError, setSubmitError] = React.useState("");
+  const [confirmClear, setConfirmClear] = React.useState(false);
 
   if (!isOpen) return null;
 
@@ -206,6 +208,30 @@ export default function TableCartDrawer({ isOpen, onClose }) {
             {submitError && <p role="alert" style={{ color: "#a51d1d", margin: "0 0 10px" }}>{submitError}</p>}
             <button
               type="button"
+              onClick={() => setConfirmClear(true)}
+              disabled={isSubmitting}
+              style={{
+                width: "100%",
+                minHeight: "46px",
+                borderRadius: "12px",
+                background: "#FFF5F5",
+                color: "#B23B3B",
+                border: "1px solid #E4C9C9",
+                fontSize: "0.9rem",
+                fontWeight: 800,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: "8px",
+                cursor: "pointer",
+                marginBottom: "8px",
+              }}
+            >
+              <Trash2 size={18} />
+              <span>تفريغ سلة الطلبات</span>
+            </button>
+            <button
+              type="button"
               onClick={handleSubmitOrder}
               disabled={isSubmitting}
               style={{
@@ -231,6 +257,85 @@ export default function TableCartDrawer({ isOpen, onClose }) {
           </div>
         )}
       </div>
+
+      {confirmClear && (
+        <div
+          onClick={() => setConfirmClear(false)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 200,
+            background: "rgba(25, 17, 12, 0.65)",
+            backdropFilter: "blur(4px)",
+            WebkitBackdropFilter: "blur(4px)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "16px",
+          }}
+        >
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="table-cart-clear-title"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: "100%",
+              maxWidth: "380px",
+              background: "#FFFFFF",
+              borderRadius: "18px",
+              padding: "22px",
+              boxShadow: "0 18px 50px rgba(0, 0, 0, 0.25)",
+            }}
+          >
+            <h4 id="table-cart-clear-title" style={{ margin: "0 0 8px", fontSize: "1.05rem", fontWeight: 800, color: "#2C1E16" }}>
+              تأكيد تفريغ السلة
+            </h4>
+            <p style={{ margin: "0 0 18px", fontSize: "0.9rem", lineHeight: 1.7, color: "#6B5C52" }}>
+              هل أنت متأكد من تفريغ جميع منتجات السلة؟ لا يمكن التراجع بعد ذلك.
+            </p>
+            <div style={{ display: "flex", gap: "10px" }}>
+              <button
+                type="button"
+                onClick={() => setConfirmClear(false)}
+                style={{
+                  flex: 1,
+                  minHeight: "46px",
+                  borderRadius: "12px",
+                  background: "#FFFFFF",
+                  border: "1px solid #E8DED3",
+                  color: "#2C1E16",
+                  fontSize: "0.9rem",
+                  fontWeight: 800,
+                  cursor: "pointer",
+                }}
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmClear(false);
+                  clearCart();
+                }}
+                style={{
+                  flex: 1,
+                  minHeight: "46px",
+                  borderRadius: "12px",
+                  background: "#B23B3B",
+                  border: "1px solid #B23B3B",
+                  color: "#FFFFFF",
+                  fontSize: "0.9rem",
+                  fontWeight: 800,
+                  cursor: "pointer",
+                }}
+              >
+                نعم، تفريغ السلة
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

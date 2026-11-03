@@ -318,6 +318,7 @@ export default function CustomerMainPage() {
           cartItems={cartItems}
           onUpdateQuantity={handleUpdateQuantity}
           onRemoveItem={handleRemoveCartItem}
+          onClearCart={() => setCartItems([])}
           onCheckout={() => {
             setIsCartOpen(false);
             setIsCheckoutOpen(true);

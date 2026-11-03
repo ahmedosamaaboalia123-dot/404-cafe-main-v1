@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { X, Trash2, Plus, Minus, ArrowLeft, ShoppingBag, Pencil } from "lucide-react";
 
 export default function CartDrawer({
@@ -10,7 +10,15 @@ export default function CartDrawer({
   onCheckout,
   checkoutLabel = "إتمام الطلب",
   onEditItem,
+  onClearCart,
 }) {
+  const [confirmClear, setConfirmClear] = useState(false);
+
+  // Never keep the confirmation open after the drawer is closed.
+  useEffect(() => {
+    if (!isOpen) setConfirmClear(false);
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
   const total = cartItems.reduce(
@@ -107,14 +115,68 @@ export default function CartDrawer({
               <span>الإجمالي:</span>
               <span className="total-price-val">{total} ج.م</span>
             </div>
-            <button
-              type="button"
-              className="checkout-action-btn"
-              onClick={onCheckout}
+
+            <div className="drawer-actions-row">
+              {onClearCart && (
+                <button
+                  type="button"
+                  className="clear-cart-btn"
+                  onClick={() => setConfirmClear(true)}
+                >
+                  <Trash2 size={16} />
+                  <span>تفريغ سلة الطلبات</span>
+                </button>
+              )}
+              <button
+                type="button"
+                className="checkout-action-btn"
+                onClick={onCheckout}
+              >
+                <span>{checkoutLabel}</span>
+                <ArrowLeft size={18} />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {confirmClear && (
+          <div
+            className="cart-clear-confirm-backdrop"
+            onClick={() => setConfirmClear(false)}
+          >
+            <div
+              className="cart-clear-confirm-card"
+              role="alertdialog"
+              aria-modal="true"
+              aria-labelledby="cart-clear-confirm-title"
+              onClick={(e) => e.stopPropagation()}
             >
-              <span>{checkoutLabel}</span>
-              <ArrowLeft size={18} />
-            </button>
+              <h4 id="cart-clear-confirm-title" className="cart-clear-confirm-title">
+                تأكيد تفريغ السلة
+              </h4>
+              <p className="cart-clear-confirm-text">
+                هل أنت متأكد من تفريغ جميع منتجات السلة؟ لا يمكن التراجع بعد ذلك.
+              </p>
+              <div className="cart-clear-confirm-actions">
+                <button
+                  type="button"
+                  className="cart-clear-cancel-btn"
+                  onClick={() => setConfirmClear(false)}
+                >
+                  إلغاء
+                </button>
+                <button
+                  type="button"
+                  className="cart-clear-confirm-btn"
+                  onClick={() => {
+                    setConfirmClear(false);
+                    if (onClearCart) onClearCart();
+                  }}
+                >
+                  نعم، تفريغ السلة
+                </button>
+              </div>
+            </div>
           </div>
         )}
       </div>

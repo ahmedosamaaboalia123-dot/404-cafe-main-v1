@@ -2959,6 +2959,119 @@
   background-color: var(--coffee-primary-hover);
 }
 
+/* Clear-cart action (customer cart drawer) */
+.drawer-actions-row {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.clear-cart-btn {
+  width: 100%;
+  min-height: 46px;
+  border: 1px solid #e4c9c9;
+  background: #fff5f5;
+  color: #b23b3b;
+  border-radius: 14px;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.clear-cart-btn:hover {
+  background: #fdecec;
+  border-color: #d9a3a3;
+}
+
+.cart-clear-confirm-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  background: rgba(25, 17, 12, 0.65);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.cart-clear-confirm-card {
+  width: 100%;
+  max-width: 380px;
+  background: #FFFFFF;
+  border-radius: 18px;
+  padding: 22px;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.25);
+}
+
+.cart-clear-confirm-title {
+  margin: 0 0 8px;
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: var(--coffee-text-dark);
+}
+
+.cart-clear-confirm-text {
+  margin: 0 0 18px;
+  font-size: 0.9rem;
+  line-height: 1.7;
+  color: var(--coffee-text-muted);
+}
+
+.cart-clear-confirm-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.cart-clear-cancel-btn,
+.cart-clear-confirm-btn {
+  flex: 1;
+  min-height: 46px;
+  border-radius: 12px;
+  font-family: inherit;
+  font-size: 0.9rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.cart-clear-cancel-btn {
+  background: #FFFFFF;
+  border: 1px solid var(--coffee-border);
+  color: var(--coffee-text-dark);
+}
+
+.cart-clear-confirm-btn {
+  background: #b23b3b;
+  border: 1px solid #b23b3b;
+  color: #FFFFFF;
+}
+
+.cart-clear-confirm-btn:hover {
+  background: #992f2f;
+}
+
+@media (min-width: 640px) {
+  .drawer-actions-row {
+    flex-direction: row-reverse;
+  }
+
+  .drawer-actions-row .clear-cart-btn {
+    width: auto;
+    flex: 0 0 45%;
+  }
+
+  .drawer-actions-row .checkout-action-btn {
+    flex: 1;
+  }
+}
+
 .cart-item-row {
   display: flex;
   align-items: center;

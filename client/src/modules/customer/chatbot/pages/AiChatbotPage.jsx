@@ -449,6 +449,7 @@ export default function AiChatbotPage({ tableMode = false }) {
         onRemoveItem={(id) =>
           setCartItems((prev) => prev.filter((it) => it.id !== id))
         }
+        onClearCart={() => setCartItems([])}
         onCheckout={() => {
           setIsCartOpen(false);
           if (cartItems.length > 0) {

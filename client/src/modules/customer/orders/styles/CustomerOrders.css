@@ -1293,6 +1293,44 @@
   color: #FFFFFF;
 }
 
+/* Cancelled order: icon + title turn red and the pulse stops looking "live". */
+.tracking-hero-card.is-cancelled {
+  background: linear-gradient(135deg, #4a1414 0%, #2a0b0b 100%);
+}
+
+.tracking-live-pulse-dot.is-cancelled {
+  background-color: #EF4444;
+  animation: none;
+  box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.25);
+}
+
+.tracking-current-status-title.is-cancelled {
+  color: #FCA5A5;
+}
+
+.tracking-status-message {
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.7;
+  color: #E7D9CB;
+}
+
+.tracking-status-message.is-cancelled {
+  color: #FCA5A5;
+}
+
+.tracking-cancel-blocked {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid #E8C9C9;
+  background: #FFF5F5;
+  color: #A93226;
+  font-size: 0.88rem;
+  font-weight: 700;
+  line-height: 1.7;
+}
+
 .tracking-est-time-pill {
   display: inline-flex;
   align-items: center;

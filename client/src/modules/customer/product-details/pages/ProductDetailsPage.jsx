@@ -143,6 +143,7 @@ export default function ProductDetailsPage() {
           else setCartItems((prev) => prev.map((it) => (it.id === itemId ? { ...it, quantity: qty } : it)));
         }}
         onRemoveItem={(itemId) => setCartItems((prev) => prev.filter((it) => it.id !== itemId))}
+        onClearCart={() => setCartItems([])}
         onCheckout={() => {
           setIsCartOpen(false);
           if (cartItems.length > 0) {
