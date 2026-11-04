@@ -40,7 +40,7 @@ export default function CustomerHeader({
             className="desktop-nav-link"
             onClick={() => onNavigateSection && onNavigateSection("menu")}
           >
-            المينيو
+            المنيو
           </button>
           <Link
             to={tableNumber ? `/table/${tableNumber}/orders` : "/customer/orders"}

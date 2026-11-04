@@ -1,12 +1,30 @@
-import { processMediaCleanup } from './modules/media/media.service.js';
-import { bootstrap, shutdown } from './bootstrap.js';
-import { startWorkers } from './jobs/worker-runner.js';
-import { tickOutbox } from './jobs/outbox.job.js';
-import { tickShiftWarnings } from './jobs/shift-warnings.job.js';
-import { tickReportExports } from './jobs/exports.job.js';
+import http from 'node:http';
 
-async function main() {
-  const runtime = await bootstrap();
+// Bind the port IMMEDIATELY so Hostinger's ~3s startup deadline is met.
+// Heavy modules are loaded dynamically afterwards.
+const port = Number(process.env.PORT) || 5000;
+const startingHandler = (_req, res) => {
+  res.statusCode = 503;
+  res.setHeader('Content-Type', 'application/json');
+  res.end(JSON.stringify({ status: 'starting' }));
+};
+const server = http.createServer(startingHandler);
+server.listen(port, () => {
+  console.log(`404 Coffee API listening on port ${port}`);
+});
+
+async function startApplication() {
+  console.log('API startup: loading runtime modules');
+  const { bootstrap, shutdown } = await import('./bootstrap.js');
+  const { startWorkers } = await import('./jobs/worker-runner.js');
+  const { tickOutbox } = await import('./jobs/outbox.job.js');
+  const { tickShiftWarnings } = await import('./jobs/shift-warnings.job.js');
+  const { tickReportExports } = await import('./jobs/exports.job.js');
+  const { processMediaCleanup } = await import('./modules/media/media.service.js');
+
+  console.log('API startup: runtime modules loaded');
+  const runtime = await bootstrap({ server, startupHandler: startingHandler });
+  console.log('API startup: routes registered');
   const workers = runtime.config.workersEnabled
     ? startWorkers([
         { name: 'media-cleanup', intervalMs: 60000, run: () => processMediaCleanup({}) },
@@ -15,9 +33,7 @@ async function main() {
         { name: 'report-exports', intervalMs: 30000, run: () => tickReportExports({}) }
       ])
     : null;
-  runtime.server.listen(runtime.config.port, () => {
-    console.error(`404 Coffee API listening on port ${runtime.config.port}`);
-  });
+
   let stopping = false;
   const stop = async (signal) => {
     if (stopping) return;
@@ -33,9 +49,7 @@ async function main() {
   };
   process.once('SIGTERM', () => void stop('SIGTERM'));
   process.once('SIGINT', () => void stop('SIGINT'));
-  // Any error escaping all other boundaries (socket auth, timers, workers)
-  // must shut the process down instead of leaving it half-open: attempt one
-  // graceful shutdown, then force-exit so the orchestrator restarts cleanly.
+
   let failing = false;
   const failFast = (source) => (error) => {
     if (failing) return;
@@ -55,7 +69,7 @@ async function main() {
   process.on('uncaughtException', failFast('EXCEPTION'));
 }
 
-main().catch((error) => {
-  console.error({ code: 'BOOTSTRAP_FAILED', message: error.message });
-  process.exitCode = 1;
+startApplication().catch((error) => {
+  console.error({ code: 'BOOTSTRAP_FAILED', message: error?.message ?? String(error) });
+  server.close(() => process.exit(1));
 });

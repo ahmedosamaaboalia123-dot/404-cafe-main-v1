@@ -141,7 +141,7 @@ export default function CustomerOrdersPage({ tableMode = false, orders: ordersOv
               type="button"
               className="orders-back-btn"
               onClick={() => navigate(menuPath)}
-              aria-label="الرجوع إلى المينيو"
+              aria-label="الرجوع إلى المنيو"
               title="الرجوع للمينيو"
             >
               <ArrowRight size={20} />
@@ -242,7 +242,7 @@ export default function CustomerOrdersPage({ tableMode = false, orders: ordersOv
             </p>
             <Link to={menuPath} className="orders-empty-cta-btn">
               <Coffee size={18} />
-              <span>تصفح المينيو واطلب الآن</span>
+              <span>تصفح المنيو واطلب الآن</span>
             </Link>
           </div>
         ) : (

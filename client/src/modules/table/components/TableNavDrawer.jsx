@@ -166,7 +166,7 @@ export default function TableNavDrawer({ isOpen, onClose }) {
             }}
           >
             <Coffee size={18} />
-            <span>قائمة المينيو وتخصيص الطلبات</span>
+            <span>قائمة المنيو وتخصيص الطلبات</span>
           </button>
 
           <button

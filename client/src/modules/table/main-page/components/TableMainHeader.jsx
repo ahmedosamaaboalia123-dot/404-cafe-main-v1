@@ -67,7 +67,7 @@ export default function TableMainHeader({
             className="desktop-nav-link"
             onClick={() => navigate(`/table/${tableNumber}/menu`)}
           >
-            قائمة المينيو
+            قائمة المنيو
           </button>
           <button
             type="button"

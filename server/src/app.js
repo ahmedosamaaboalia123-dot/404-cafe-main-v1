@@ -2,6 +2,7 @@ import compression from 'compression';
 import cors from 'cors';
 import express from 'express';
 import helmet from 'helmet';
+import path from 'node:path';
 import { errorHandler, notFoundHandler } from './platform/http/error-handler.js';
 import { requestIdMiddleware } from './platform/http/request-id.js';
 import { requestPerformance } from './platform/http/request-performance.js';
@@ -14,6 +15,18 @@ export function createApp({ config, healthProbe, buildInfo }) {
   app.disable('x-powered-by');
   app.use(helmet());
   app.use(cors({ origin: config.http.corsOrigins, credentials: false, maxAge: 600 }));
+  app.use((req, res, next) => {
+    const path = req.path;
+    const isApiRequest = path === config.apiBasePath || path.startsWith(`${config.apiBasePath}/`);
+    const isHealthRequest = path === '/health' || path.startsWith('/health/');
+    if (isApiRequest || isHealthRequest) {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+      res.setHeader('Surrogate-Control', 'no-store');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
+    }
+    next();
+  });
   app.use(compression());
   app.use(requestIdMiddleware);
   app.use(requestPerformance({ slowMs: 500 }));
@@ -22,6 +35,19 @@ export function createApp({ config, healthProbe, buildInfo }) {
   app.use(express.urlencoded({ extended: false, limit: '32kb' }));
   app.use(createHealthRouter({ healthProbe, buildInfo }));
   app.use(config.apiBasePath, createV1Router({ config }));
+  const staticRoot = process.env.STATIC_ROOT;
+  if (staticRoot) {
+    app.use(express.static(path.resolve(staticRoot), { index: false }));
+    app.use((req, res, next) => {
+      if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+      if (
+        req.path === '/api' || req.path.startsWith('/api/') ||
+        req.path === '/health' || req.path.startsWith('/health/') ||
+        req.path === '/system' || req.path.startsWith('/system/')
+      ) return next();
+      return res.sendFile('index.html', { root: path.resolve(staticRoot) });
+    });
+  }
   app.use(notFoundHandler);
   app.use(errorHandler);
   return app;

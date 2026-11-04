@@ -11,20 +11,27 @@ import {
   markMongoConnectionFailure
 } from './platform/database/mongoose.js';
 
-export async function bootstrap({ env = process.env, connectDatabase = true } = {}) {
+export async function bootstrap({
+  env = process.env,
+  connectDatabase = true,
+  server = null,
+  startupHandler = null
+} = {}) {
   const config = loadEnv(env);
   const businessConfig = loadBusinessConfig(config);
   if (connectDatabase) {
-    try {
-      await connectMongo({
-        ...config.mongo,
-        queryMaxTimeMs: Math.max(100, config.http.requestTimeoutMs - 100)
-      });
-      await ensureSystemRoles();
-    } catch (error) {
-      markMongoConnectionFailure(error);
-      throw error;
-    }
+    void (async () => {
+      try {
+        await connectMongo({
+          ...config.mongo,
+          queryMaxTimeMs: Math.max(100, config.http.requestTimeoutMs - 100)
+        });
+        await ensureSystemRoles();
+      } catch (error) {
+        markMongoConnectionFailure(error);
+        console.error({ code: 'DB_CONNECT_FAILED', message: error?.message });
+      }
+    })();
   }
   const healthProbe = async () => ({ mongodb: { ...getMongoHealth(), required: true } });
   const buildInfo = {
@@ -35,12 +42,25 @@ export async function bootstrap({ env = process.env, connectDatabase = true } = 
     startedAt: new Date().toISOString()
   };
   const app = createApp({ config, healthProbe, buildInfo });
-  const server = http.createServer(app);
-  server.requestTimeout = config.http.requestTimeoutMs;
-  const { io, detach } = attachSocketTransport(server, { config });
+  const resolvedServer = server || http.createServer();
+  resolvedServer.requestTimeout = config.http.requestTimeoutMs;
+  if (!server) {
+    // Standalone mode (local dev / tests): bind here.
+    resolvedServer.listen(config.port, () => {
+      console.log(`404 Coffee API listening on port ${config.port}`);
+    });
+  } else if (!resolvedServer.listening) {
+    resolvedServer.listen(config.port, () => {
+      console.log(`404 Coffee API listening on port ${config.port}`);
+    });
+  }
+  // Remove the temporary startup response before Socket.IO captures request listeners.
+  if (startupHandler) resolvedServer.removeListener('request', startupHandler);
+  resolvedServer.on('request', app);
+  const { io, detach } = attachSocketTransport(resolvedServer, { config });
   return {
     app,
-    server,
+    server: resolvedServer,
     io,
     detachSocket: detach,
     config,

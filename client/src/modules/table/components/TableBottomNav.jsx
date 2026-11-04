@@ -32,7 +32,7 @@ export default function TableBottomNav() {
         className={`tbl-bottom-nav-item ${isMenu ? "active" : ""}`}
       >
         <Coffee size={20} />
-        <span>المينيو</span>
+        <span>المنيو</span>
       </Link>
 
       <button

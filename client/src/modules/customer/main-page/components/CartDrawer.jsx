@@ -57,7 +57,7 @@ export default function CartDrawer({
             <div className="empty-cart-state">
               <ShoppingBag size={48} className="empty-cart-icon" />
               <p>سلتك فارغة حالياً</p>
-              <span>تصفح المينيو وأضف أشهى المشروبات والحلويات</span>
+              <span>تصفح المنيو وأضف أشهى المشروبات والحلويات</span>
             </div>
           ) : (
             <div className="cart-items-list">

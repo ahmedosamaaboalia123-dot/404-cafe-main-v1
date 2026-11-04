@@ -26,7 +26,7 @@ export default function MenuCategoryNav({
   };
 
   return (
-    <nav className="menu-categories-navbar" aria-label="أقسام المينيو">
+    <nav className="menu-categories-navbar" aria-label="أقسام المنيو">
       <div className="menu-categories-scroll-wrapper">
         {categories.map((cat, index) => {
           // Unique id per pill: prevents undefined/duplicate ids from marking

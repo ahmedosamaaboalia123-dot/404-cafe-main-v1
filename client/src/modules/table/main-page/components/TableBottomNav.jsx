@@ -10,7 +10,7 @@ export default function TableBottomNav({
 
   const tabs = [
     { id: "home", label: "الرئيسية", icon: Home },
-    { id: "menu", label: "المينيو", icon: Coffee },
+    { id: "menu", label: "المنيو", icon: Coffee },
     { id: "cart", label: "سلة الطاولة", icon: ShoppingCart, badge: tableCartCount },
     { id: "orders", label: "تتبع الطلبات", icon: ClipboardList, badge: activeOrder ? "!" : null },
     { id: "waiter", label: "الويتر", icon: Bell },

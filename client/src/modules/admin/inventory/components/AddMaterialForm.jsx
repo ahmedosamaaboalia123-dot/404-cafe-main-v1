@@ -18,16 +18,38 @@ export default function AddMaterialForm() {
   const suppliersQuery = useQuery({ queryKey: ["suppliers", "options"], queryFn: getSupplierOptions, staleTime: 5 * 60 * 1000 });
   const unitsQuery = useUnitsQuery();
   const supplierOptions = (suppliersQuery.data?.data || []).map((item) => ({ value: String(item.id), label: item.name }));
-  const unitOptions = (unitsQuery.data || []).map((item) => ({ value: item.value, label: item.label }));
+  const units = unitsQuery.data || [];
+  const unitOptions = units.map(({ value, label }) => ({ value, label }));
+  const largeUnitOptions = units
+    .filter((unit) => unit.kind === "CONTAINER" || (["MASS", "VOLUME"].includes(unit.kind) && Number(unit.physicalFactor) > 1))
+    .map(({ value, label }) => ({ value, label }));
+  const selectedLargeUnit = units.find((unit) => String(unit.value) === String(form.largeUnitId));
+  const expectedSmallKind = selectedLargeUnit?.kind === "CONTAINER" ? "COUNT" : selectedLargeUnit?.kind;
+  const expectedSmallUnit = selectedLargeUnit
+    ? units.find((unit) => unit.kind === expectedSmallKind && Number(unit.physicalFactor) === 1)
+    : null;
+  const smallUnitOptions = selectedLargeUnit
+    ? (expectedSmallUnit ? [{ value: expectedSmallUnit.value, label: expectedSmallUnit.label }] : [])
+    : unitOptions;
   const change = (event) => {
     mutation.resetAttempt();
     setValidationError("");
     const { name, value } = event.target;
     setForm((current) => {
       const next = { ...current, [name]: value };
-      if (name === "largeUnitId" || name === "smallUnitId") {
-        const large = (unitsQuery.data || []).find((unit) => String(unit.value) === String(next.largeUnitId));
-        const small = (unitsQuery.data || []).find((unit) => String(unit.value) === String(next.smallUnitId));
+      if (name === "largeUnitId") {
+        const large = units.find((unit) => String(unit.value) === String(value));
+        const expectedKind = large?.kind === "CONTAINER" ? "COUNT" : large?.kind;
+        const small = large
+          ? units.find((unit) => unit.kind === expectedKind && Number(unit.physicalFactor) === 1)
+          : null;
+        next.smallUnitId = small ? String(small.value) : "";
+        const largeFactor = Number(large?.physicalFactor);
+        const smallFactor = Number(small?.physicalFactor);
+        next.conversionFactor = largeFactor > 0 && smallFactor > 0 ? String(largeFactor / smallFactor) : "";
+      } else if (name === "smallUnitId") {
+        const large = units.find((unit) => String(unit.value) === String(next.largeUnitId));
+        const small = units.find((unit) => String(unit.value) === String(next.smallUnitId));
         const largeFactor = Number(large?.physicalFactor);
         const smallFactor = Number(small?.physicalFactor);
         if (largeFactor > 0 && smallFactor > 0) next.conversionFactor = String(largeFactor / smallFactor);
@@ -41,8 +63,13 @@ export default function AddMaterialForm() {
     const minStockSmall = toSmallQuantityString(form.minStockLarge, form.conversionFactor);
     if (minStockSmall == null) { setValidationError("راجع حد التنبيه ومعامل التحويل"); return; }
     if (Number(form.minStockLarge) > 0 && Number(minStockSmall) === 0) { setValidationError("حد التنبيه صغير جدًا مقارنة بالوحدة المختارة"); return; }
+    const largeUnit = units.find((unit) => String(unit.value) === String(form.largeUnitId));
+    const smallUnit = units.find((unit) => String(unit.value) === String(form.smallUnitId));
     const parsed = materialFormSchema.safeParse({
       ...form,
+      largeUnitKind: largeUnit?.kind || "",
+      smallUnitKind: smallUnit?.kind || "",
+      smallUnitPhysicalFactor: smallUnit?.physicalFactor == null ? "" : String(smallUnit.physicalFactor),
       minStockSmall,
       referenceLargeUnitPrice: form.referenceLargeUnitPrice || undefined,
       expiryAlertDays: form.expiryAlertDays === "" ? undefined : Number(form.expiryAlertDays),
@@ -54,8 +81,8 @@ export default function AddMaterialForm() {
     <div className="form-row form-row--4">
       <Input label="اسم المادة" name="name" value={form.name} onChange={change} required />
       <Select label="المورد" name="supplierId" value={form.supplierId} onChange={change} options={supplierOptions} placeholder={suppliersQuery.isLoading ? "جاري تحميل الموردين" : "اختر المورد"} required />
-      <Select label="الوحدة الكبيرة" name="largeUnitId" value={form.largeUnitId} onChange={change} options={unitOptions} placeholder="اختر الوحدة" required />
-      <Select label="الوحدة الصغيرة" name="smallUnitId" value={form.smallUnitId} onChange={change} options={unitOptions} placeholder="اختر الوحدة" required />
+      <Select label="الوحدة الكبيرة" name="largeUnitId" value={form.largeUnitId} onChange={change} options={largeUnitOptions} placeholder="اختر الوحدة" required />
+      <Select label="الوحدة الصغيرة" name="smallUnitId" value={form.smallUnitId} onChange={change} options={smallUnitOptions} placeholder="اختر الوحدة" required />
     </div>
     <div className="form-row form-row--4">
       <Input label="معامل التحويل (تلقائي)" name="conversionFactor" type="number" min="0.000001" step="any" value={form.conversionFactor} onChange={change} readOnly required />

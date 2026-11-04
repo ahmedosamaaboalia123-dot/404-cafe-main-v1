@@ -94,7 +94,7 @@ export default function TableHeader({ onOpenDrawer }) {
             to={`/table/${tableNumber}/menu`}
             className={`tbl-desktop-link ${isMenu ? "active" : ""}`}
           >
-            قائمة المينيو
+            قائمة المنيو
           </Link>
           <Link
             to={`/table/${tableNumber}/orders`}

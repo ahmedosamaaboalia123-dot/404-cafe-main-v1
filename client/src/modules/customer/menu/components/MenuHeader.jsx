@@ -79,7 +79,7 @@ export default function MenuHeader({
             type="button"
             className="menu-icon-btn search-toggle-btn"
             onClick={onOpenSearch}
-            aria-label="البحث في المينيو"
+            aria-label="البحث في المنيو"
             title="البحث"
           >
             <Search size={20} />

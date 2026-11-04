@@ -17,7 +17,7 @@ export default function QuickActions({
         <div className="action-icon-wrapper">
           <UtensilsCrossed size={28} className="action-icon" />
         </div>
-        <span className="action-label">قائمة المينيو</span>
+        <span className="action-label">قائمة المنيو</span>
       </button>
 
       {/* 2. Track Orders Action (Soft Cream) */}
