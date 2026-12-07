@@ -7,17 +7,42 @@ import http from 'node:http';
 const port = Number(process.env.PORT) || 5000;
 const pendingRequests = [];
 const STARTUP_QUEUE_TIMEOUT_MS = 15_000;
+const MAX_STARTUP_QUEUE = 100;
+const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+function sendStarting503(res) {
+  if (res.writableEnded || res.headersSent) return;
+  res.statusCode = 503;
+  res.setHeader('Content-Type', 'application/json');
+  res.setHeader('Retry-After', '2');
+  res.end(
+    JSON.stringify({
+      ok: false,
+      status: 'starting',
+      error: {
+        code: 'SERVICE_NOT_READY',
+        messageAr: 'الخادم في وضع التشغيل المبدئي، حاول مرة أخرى بعد لحظات',
+        retryable: true
+      }
+    })
+  );
+}
 
 const startingHandler = (req, res) => {
+  const method = String(req.method || 'GET').toUpperCase();
+  // Never queue mutating requests during startup or exceed bounded queue capacity
+  if (!READ_METHODS.has(method) || pendingRequests.length >= MAX_STARTUP_QUEUE) {
+    sendStarting503(res);
+    return;
+  }
   const entry = { req, res, settled: false, timer: null };
   const finishWith503 = () => {
     if (entry.settled || res.writableEnded || res.headersSent) return;
     entry.settled = true;
-    res.statusCode = 503;
-    res.setHeader('Content-Type', 'application/json');
-    res.end(JSON.stringify({ status: 'starting' }));
+    sendStarting503(res);
   };
   entry.timer = setTimeout(finishWith503, STARTUP_QUEUE_TIMEOUT_MS);
+  entry.timer.unref?.();
   res.once('close', () => {
     entry.settled = true;
     clearTimeout(entry.timer);
@@ -34,9 +59,7 @@ const flushPendingRequests = (serverInstance, ok) => {
     if (ok) {
       serverInstance.emit('request', entry.req, entry.res);
     } else {
-      entry.res.statusCode = 503;
-      entry.res.setHeader('Content-Type', 'application/json');
-      entry.res.end(JSON.stringify({ status: 'starting' }));
+      sendStarting503(entry.res);
     }
   }
 };
@@ -64,26 +87,11 @@ async function startApplication() {
   console.log('API startup: routes registered');
   flushPendingRequests(runtime.server, true);
 
-  // PM2 Zero-downtime readiness notification (DEP-06)
-  if (typeof process.send === 'function') {
-    process.send('ready');
-  }
-  const workers = runtime.config.workersEnabled
-    ? startWorkers([
-        { name: 'media-cleanup', intervalMs: 60000, run: () => processMediaCleanup({}) },
-        { name: 'outbox', intervalMs: 5000, run: () => tickOutbox({}) },
-        { name: 'shift-warnings', intervalMs: 60000, run: () => tickShiftWarnings({}) },
-        { name: 'report-exports', intervalMs: 30000, run: () => tickReportExports({}) },
-        { name: 'hourly-backup', intervalMs: 3600000, run: () => tickHourlyBackup({}) }
-      ])
-    : null;
-
   let stopping = false;
   const stop = async (signal) => {
     if (stopping) return;
     stopping = true;
     try {
-      workers?.stop();
       await shutdown(runtime, signal);
       process.exitCode = 0;
     } catch (error) {
@@ -103,7 +111,8 @@ async function startApplication() {
       source,
       message: error?.message ?? String(error)
     });
-    setTimeout(() => process.exit(1), 20000);
+    const forceTimer = setTimeout(() => process.exit(1), 20000);
+    forceTimer.unref?.();
     void Promise.resolve(stop(`UNHANDLED_${source}`)).then(
       () => process.exit(1),
       () => process.exit(1)
@@ -111,6 +120,42 @@ async function startApplication() {
   };
   process.on('unhandledRejection', failFast('REJECTION'));
   process.on('uncaughtException', failFast('EXCEPTION'));
+
+  // Wait for database readiness and transaction capability verification BEFORE
+  // signaling PM2 readiness or starting background workers.
+  const isReady = await runtime.readyPromise;
+  if (!isReady) {
+    console.error({
+      code: 'BOOTSTRAP_NOT_READY',
+      message: 'Database connection or transaction topology verification failed during startup'
+    });
+    return;
+  }
+
+  if (runtime.config.workersEnabled && !stopping) {
+    runtime.workers = startWorkers([
+      { name: 'media-cleanup', intervalMs: 60000, run: () => processMediaCleanup({}) },
+      { name: 'outbox', intervalMs: 5000, run: () => tickOutbox({}) },
+      {
+        name: 'shift-warnings',
+        intervalMs: 60000,
+        distributedLeaseMs: 55000,
+        run: () => tickShiftWarnings({})
+      },
+      { name: 'report-exports', intervalMs: 30000, run: () => tickReportExports({}) },
+      {
+        name: 'hourly-backup',
+        intervalMs: 3600000,
+        distributedLeaseMs: 3500000,
+        run: () => tickHourlyBackup({})
+      }
+    ]);
+  }
+
+  // PM2 Zero-downtime readiness notification (DEP-06) — only after real readiness
+  if (!stopping && typeof process.send === 'function') {
+    process.send('ready');
+  }
 }
 
 startApplication().catch((error) => {

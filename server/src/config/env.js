@@ -30,7 +30,7 @@ const envSchema = z.object({
     .default('/api/v1'),
   MONGODB_URI: z.string().min(1),
   MONGODB_CONNECT_TIMEOUT_MS: z.coerce.number().int().min(100).max(60000).default(15000),
-  HTTP_REQUEST_TIMEOUT_MS: z.coerce.number().int().min(500).max(30000).default(1000),
+  HTTP_REQUEST_TIMEOUT_MS: z.coerce.number().int().min(500).max(60000).default(15000),
   HTTP_SHUTDOWN_GRACE_MS: z.coerce.number().int().min(1000).max(60000).default(10000),
   CORS_ORIGINS: corsOrigins,
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),

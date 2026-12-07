@@ -18,6 +18,7 @@ const schema = new mongoose.Schema(
     nextAttemptAt: { type: Date, default: Date.now },
     leaseOwner: String,
     leaseUntil: Date,
+    fencingToken: { type: Number, default: 0 },
     publishedAt: Date,
     lastErrorSafe: mongoose.Schema.Types.Mixed
   },

@@ -23,19 +23,30 @@ function fakeAxios(refreshResponse) {
 }
 
 describe("v1 client", () => {
-  it.each(["OPERATION_PREVIOUSLY_FAILED", "DUPLICATE_VALUE"])("releases only the rejected attempt for %s", async (code) => {
+  it("releases only the rejected attempt for OPERATION_PREVIOUSLY_FAILED", async () => {
     const fake = fakeAxios();
     createV1Client({ storage: memoryStorage(), authStore: null, axiosModule: fake.module });
     const key = beginOperation("supplier:delete");
     const other = beginOperation("supplier:create");
     await expect(fake.handlers.failure({
-      response: { status: 409, data: { ok: false, error: { code } } },
-      config: { url: "/suppliers/s1", headers: { "Idempotency-Key": key } },
-    })).rejects.toMatchObject({ code });
+      response: { status: 409, data: { ok: false, error: { code: "OPERATION_PREVIOUSLY_FAILED" } } },
+      config: { method: "DELETE", url: "/suppliers/s1", headers: { "Idempotency-Key": key } },
+    })).rejects.toMatchObject({ code: "OPERATION_PREVIOUSLY_FAILED" });
     expect(getOperationKey("supplier:delete")).toBeNull();
     expect(beginOperation("supplier:delete")).not.toBe(key);
     expect(getOperationKey("supplier:create")).toBe(other);
     expect(fake.module.create.mock.results[0].value).not.toHaveBeenCalled();
+  });
+
+  it("preserves the idempotency key on 409 DUPLICATE_VALUE instead of releasing it", async () => {
+    const fake = fakeAxios();
+    createV1Client({ storage: memoryStorage(), authStore: null, axiosModule: fake.module });
+    const key = beginOperation("supplier:create");
+    await expect(fake.handlers.failure({
+      response: { status: 409, data: { ok: false, error: { code: "DUPLICATE_VALUE" } } },
+      config: { method: "POST", url: "/suppliers", headers: { "Idempotency-Key": key } },
+    })).rejects.toMatchObject({ code: "DUPLICATE_VALUE" });
+    expect(getOperationKey("supplier:create")).toBe(key);
   });
 
   it.each([

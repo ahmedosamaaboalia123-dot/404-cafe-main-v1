@@ -7,8 +7,12 @@ import { TableSession } from '../src/modules/tables/tables.models.js';
 import { InventoryAllocation } from '../src/modules/inventory/inventory.models.js';
 import { OrderItem } from '../src/modules/orders/order.models.js';
 import { OutboxEvent } from '../src/platform/events/outbox-event.model.js';
+import { CashDrawerShift } from '../src/modules/drawer/drawer.models.js';
+import { OperationRequest } from '../src/platform/idempotency/operation-request.model.js';
+import { inspectStaleOperations } from '../src/platform/idempotency/operation-reconciliation.js';
 
 const SAMPLE_LIMIT = 1000;
+const AUTO_CLOSE_NOTE_MARKER = 'إغلاق إداري قسري آلي';
 
 export async function checkOrderBalances(models = { Order }, limit = SAMPLE_LIMIT) {
   const orders = await models.Order.find({}).sort({ createdAt: -1, _id: -1 }).limit(limit).lean();
@@ -84,6 +88,40 @@ export async function checkOutboxHealth(models = { OutboxEvent }) {
   return { dead, oldestPendingAt: oldestPending?.createdAt ?? null };
 }
 
+export async function checkAutoClosedShifts(models = { CashDrawerShift }) {
+  if (!models?.CashDrawerShift) {
+    return { count: 0, samples: [] };
+  }
+  const query = {
+    closingNotes: { $regex: AUTO_CLOSE_NOTE_MARKER }
+  };
+  const [count, samples] = await Promise.all([
+    models.CashDrawerShift.countDocuments(query),
+    models.CashDrawerShift.find(query)
+      .sort({ closedAt: -1 })
+      .limit(20)
+      .select({ shiftNo: 1, openedAt: 1, closedAt: 1, expectedClosingBalance: 1, actualClosingBalance: 1, reconciliationStatus: 1 })
+      .lean()
+  ]);
+  return {
+    count,
+    samples: samples.map((s) => ({
+      shiftId: String(s._id),
+      shiftNo: s.shiftNo,
+      openedAt: s.openedAt,
+      closedAt: s.closedAt,
+      reconciliationStatus: s.reconciliationStatus
+    }))
+  };
+}
+
+export async function checkStaleOperations(models = { OperationRequest }) {
+  if (!models?.OperationRequest) {
+    return { totalStaleOrUnknown: 0, returnedCount: 0, records: [] };
+  }
+  return inspectStaleOperations({ OperationModel: models.OperationRequest, limit: 20 });
+}
+
 export async function verifyDataIntegrity(context = {}) {
   const models = context.models ?? {
     Order,
@@ -91,25 +129,47 @@ export async function verifyDataIntegrity(context = {}) {
     TableSession,
     InventoryAllocation,
     OrderItem,
-    OutboxEvent
+    OutboxEvent,
+    CashDrawerShift,
+    OperationRequest
   };
-  const [balances, assignments, sessions, allocations, outbox] = await Promise.all([
-    checkOrderBalances(models),
-    checkAssignmentLinks(models),
-    checkSessionLinks(models),
-    checkAllocationLinks(models),
-    checkOutboxHealth(models)
-  ]);
+  const [balances, assignments, sessions, allocations, outbox, autoClosedShifts, staleOperations] =
+    await Promise.all([
+      checkOrderBalances(models),
+      checkAssignmentLinks(models),
+      checkSessionLinks(models),
+      checkAllocationLinks(models),
+      checkOutboxHealth(models),
+      checkAutoClosedShifts(models),
+      checkStaleOperations(models)
+    ]);
   const failures = [
     ...balances.failures.map((row) => ({ check: 'order-balances', ...row })),
     ...assignments.failures.map((row) => ({ check: 'assignment-links', ...row })),
     ...sessions.failures.map((row) => ({ check: 'session-links', ...row })),
     ...allocations.failures.map((row) => ({ check: 'allocation-links', ...row }))
   ];
+  const warnings = [];
+  if (outbox.dead > 0) warnings.push({ check: 'outbox-dead', count: outbox.dead });
+  if (autoClosedShifts.count > 0) {
+    warnings.push({
+      check: 'historical-auto-closed-shifts',
+      count: autoClosedShifts.count,
+      samples: autoClosedShifts.samples
+    });
+  }
+  if (staleOperations.totalStaleOrUnknown > 0) {
+    warnings.push({
+      check: 'stale-or-unknown-operations',
+      count: staleOperations.totalStaleOrUnknown
+    });
+  }
   return {
     failures,
-    warnings: outbox.dead > 0 ? [{ check: 'outbox-dead', count: outbox.dead }] : [],
+    warnings,
     outbox,
+    autoClosedShifts,
+    staleOperations,
     ok: failures.length === 0
   };
 }

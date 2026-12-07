@@ -1,35 +1,86 @@
+import crypto from 'node:crypto';
+import os from 'node:os';
 import { redactSensitive } from '../observability/redact.js';
 import { OutboxEvent } from './outbox-event.model.js';
 import { eventBus } from './event-bus.js';
 
+const BASE_RETRY_DELAY_MS = 5_000;
+const MAX_RETRY_DELAY_MS = 300_000;
+
+export function createWorkerId(prefix = 'outbox-worker') {
+  return `${prefix}:${os.hostname()}:${process.pid}:${crypto.randomUUID().slice(0, 8)}`;
+}
+
+export function computeRetryDelayMs(attempts = 1, { baseMs = BASE_RETRY_DELAY_MS, maxMs = MAX_RETRY_DELAY_MS, jitterMs = 1_000 } = {}) {
+  const safeAttempt = Math.max(1, Number(attempts) || 1);
+  const exp = Math.min(baseMs * Math.pow(2, safeAttempt - 1), maxMs);
+  const jitter = jitterMs > 0 ? Math.floor(Math.random() * jitterMs) : 0;
+  return Math.min(exp + jitter, maxMs);
+}
+
+function buildOwnershipFilter(eventId, context = {}) {
+  const filter = { _id: eventId, status: 'PROCESSING' };
+  if (context.leaseOwner) filter.leaseOwner = context.leaseOwner;
+  if (context.fencingToken !== undefined && context.fencingToken !== null) {
+    filter.fencingToken = context.fencingToken;
+  }
+  return filter;
+}
+
 export async function claimOutboxBatch({ workerId, limit = 10, leaseMs = 30_000 }, context = {}) {
   const model = context.outboxModel ?? OutboxEvent;
-  const now = new Date();
+  const effectiveWorkerId = workerId || createWorkerId('outbox-worker');
+  const now = context.now ?? new Date();
+  const safeLimit = Math.min(Math.max(1, Number(limit) || 10), 50);
+  const eligibilityFilter = {
+    status: { $in: ['PENDING', 'PROCESSING'] },
+    nextAttemptAt: { $lte: now },
+    $or: [{ leaseUntil: null }, { leaseUntil: { $lte: now } }]
+  };
+
   const candidates = await model
-    .find({
-      status: { $in: ['PENDING', 'PROCESSING'] },
-      nextAttemptAt: { $lte: now },
-      $or: [{ leaseUntil: null }, { leaseUntil: { $lte: now } }]
-    })
+    .find(eligibilityFilter)
     .sort({ priority: -1, createdAt: 1, _id: 1 })
-    .limit(Math.min(limit, 10));
+    .limit(safeLimit);
+
   const claimed = [];
   for (const candidate of candidates) {
     const event = await model.findOneAndUpdate(
-      { _id: candidate._id, $or: [{ leaseUntil: null }, { leaseUntil: { $lte: now } }] },
+      {
+        _id: candidate._id,
+        ...eligibilityFilter
+      },
       {
         $set: {
           status: 'PROCESSING',
-          leaseOwner: workerId,
+          leaseOwner: effectiveWorkerId,
           leaseUntil: new Date(now.getTime() + leaseMs)
         },
-        $inc: { attempts: 1 }
+        $inc: { attempts: 1, fencingToken: 1 }
       },
       { new: true }
     );
     if (event) claimed.push(event);
   }
   return claimed;
+}
+
+export async function renewOutboxLease(
+  eventId,
+  { leaseOwner, fencingToken, leaseMs = 30_000 } = {},
+  context = {}
+) {
+  const model = context.outboxModel ?? OutboxEvent;
+  const now = context.now ?? new Date();
+  return model.findOneAndUpdate(
+    buildOwnershipFilter(eventId, { leaseOwner, fencingToken }),
+    {
+      $set: {
+        leaseUntil: new Date(now.getTime() + leaseMs)
+      }
+    },
+    { new: true }
+  );
 }
 
 export async function publishClaimedEvent(event, context = {}) {
@@ -40,7 +91,7 @@ export async function publishClaimedEvent(event, context = {}) {
 export async function markPublished(eventId, context = {}) {
   const model = context.outboxModel ?? OutboxEvent;
   return model.findOneAndUpdate(
-    { _id: eventId, status: 'PROCESSING' },
+    buildOwnershipFilter(eventId, context),
     { $set: { status: 'PUBLISHED', publishedAt: new Date(), leaseOwner: null, leaseUntil: null } },
     { new: true }
   );
@@ -48,16 +99,19 @@ export async function markPublished(eventId, context = {}) {
 
 export async function scheduleRetry(eventId, error, context = {}) {
   const model = context.outboxModel ?? OutboxEvent;
-  const delayMs = context.delayMs ?? 5_000;
-  return model.findByIdAndUpdate(
-    eventId,
+  const delayMs =
+    context.delayMs !== undefined
+      ? context.delayMs
+      : computeRetryDelayMs(context.attempts ?? 1);
+  return model.findOneAndUpdate(
+    buildOwnershipFilter(eventId, context),
     {
       $set: {
         status: 'PENDING',
         nextAttemptAt: new Date(Date.now() + delayMs),
         leaseOwner: null,
         leaseUntil: null,
-        lastErrorSafe: redactSensitive({ message: error.message, code: error.code })
+        lastErrorSafe: redactSensitive({ message: error?.message, code: error?.code })
       }
     },
     { new: true }
@@ -66,24 +120,29 @@ export async function scheduleRetry(eventId, error, context = {}) {
 
 export async function moveToDeadLetter(eventId, error, context = {}) {
   const model = context.outboxModel ?? OutboxEvent;
-  const updated = await model.findByIdAndUpdate(
-    eventId,
+  const updated = await model.findOneAndUpdate(
+    buildOwnershipFilter(eventId, context),
     {
       $set: {
         status: 'DEAD',
         leaseOwner: null,
         leaseUntil: null,
-        lastErrorSafe: redactSensitive({ message: error.message, code: error.code })
+        lastErrorSafe: redactSensitive({ message: error?.message, code: error?.code })
       }
     },
     { new: true }
   );
+
+  if (!updated) {
+    return null;
+  }
 
   // EMP-S12: Immediate dead-letter alert to event bus and system monitors
   console.error(`[OUTBOX_DEAD_LETTER_ALERT] Event ${eventId} moved to DEAD-LETTER queue: ${error?.message}`);
   const bus = context.eventBus ?? eventBus;
   try {
     await bus.publish({
+      eventType: 'system.outbox_dead_letter',
       type: 'system.outbox_dead_letter',
       payload: {
         eventId: String(eventId),

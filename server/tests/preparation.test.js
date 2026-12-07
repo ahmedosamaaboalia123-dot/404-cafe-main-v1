@@ -348,10 +348,14 @@ describe('preparation screens', () => {
       expect(hasTimelineIndex).toBe(true);
     });
 
-    it('PRP-D11: declares 48-hour TTL index on OperationRequest', () => {
+    it('PRP-D11: declares safe partial TTL index on terminal OperationRequest records', () => {
       const indexes = OperationRequest.schema.indexes();
       const ttlIndex = indexes.find(
-        ([fields, options]) => fields.createdAt === 1 && options?.expireAfterSeconds === 172800
+        ([fields, options]) =>
+          fields.expiresAt === 1 &&
+          options?.expireAfterSeconds === 0 &&
+          options?.partialFilterExpression?.status?.$in?.includes('COMPLETED') &&
+          options?.partialFilterExpression?.status?.$in?.includes('FAILED')
       );
       expect(ttlIndex).toBeDefined();
     });

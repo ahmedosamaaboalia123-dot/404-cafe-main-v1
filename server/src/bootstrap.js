@@ -11,6 +11,8 @@ import {
   getMongoHealth,
   markMongoConnectionFailure
 } from './platform/database/mongoose.js';
+import { waitForActiveTransactions } from './platform/database/transaction.js';
+import { createRuntimeLifecycle, LIFECYCLE_STATES } from './platform/runtime/lifecycle.js';
 
 export async function bootstrap({
   env = process.env,
@@ -20,42 +22,34 @@ export async function bootstrap({
 } = {}) {
   const config = loadEnv(env);
   const businessConfig = loadBusinessConfig(config);
+  const requireTransactions = config.environment === 'production';
+  const lifecycle = createRuntimeLifecycle(
+    connectDatabase ? LIFECYCLE_STATES.STARTING : LIFECYCLE_STATES.READY
+  );
+
+  let readyPromise = Promise.resolve(true);
   if (connectDatabase) {
-    void (async () => {
+    readyPromise = (async () => {
       try {
         await connectMongo({
           ...config.mongo,
-          queryMaxTimeMs: Math.max(100, config.http.requestTimeoutMs - 100)
+          queryMaxTimeMs: Math.max(100, config.http.requestTimeoutMs - 100),
+          requireTransactions
         });
         await ensureSystemRoles();
-
-        // Auto-close any shifts open > 24 hours that are stuck
-        try {
-          const { CashDrawerShift } = await import('./modules/drawer/drawer.models.js');
-          const stuckShifts = await CashDrawerShift.find({
-            status: 'OPEN',
-            openedAt: { $lt: new Date(Date.now() - 24 * 3600 * 1000) }
-          });
-          for (const s of stuckShifts) {
-            s.status = 'CLOSED';
-            s.closedAt = new Date();
-            s.actualClosingBalance = s.expectedClosingBalance || s.openingBalance;
-            s.reconciliationStatus = 'MATCHED';
-            s.closingNotes = 'إغلاق إداري قسري آلي لوردية متجاوزة الحد التشغيلي';
-            await s.save();
-            console.log(`[Auto-Close] Shift ${s.shiftNo} closed successfully.`);
-          }
-        } catch (e) {
-          console.warn('[Auto-Close] Warning:', e?.message);
-        }
+        lifecycle.setState(LIFECYCLE_STATES.READY);
+        return true;
       } catch (error) {
         markMongoConnectionFailure(error);
+        lifecycle.setState(LIFECYCLE_STATES.FAILED, { reason: error?.message ?? 'DB_CONNECT_FAILED' });
         console.error({ code: 'DB_CONNECT_FAILED', message: error?.message });
+        return false;
       }
     })();
   }
+
   const healthProbe = async () => ({
-    mongodb: { ...getMongoHealth(), required: true },
+    mongodb: { ...getMongoHealth({ requireTransactions }), required: true },
     employees: { ...(await getEmployeesHealthProbe()), required: false }
   });
   const buildInfo = {
@@ -65,7 +59,7 @@ export async function bootstrap({
     business: { name: businessConfig.name },
     startedAt: new Date().toISOString()
   };
-  const app = createApp({ config, healthProbe, buildInfo });
+  const app = createApp({ config, healthProbe, buildInfo, lifecycle });
   const resolvedServer = server || http.createServer();
   resolvedServer.requestTimeout = config.http.requestTimeoutMs;
   if (!server) {
@@ -90,16 +84,32 @@ export async function bootstrap({
     config,
     safeConfig: redactConfig(config),
     businessConfig,
-    healthProbe
+    healthProbe,
+    lifecycle,
+    readyPromise,
+    workers: null
   };
 }
 
 export async function shutdown(runtime, signal = 'UNKNOWN') {
+  const shutdownGraceMs = runtime?.config?.http?.shutdownGraceMs ?? 10_000;
+  runtime?.lifecycle?.setState?.(LIFECYCLE_STATES.DRAINING, { reason: signal });
+
+  // 1. Stop background workers and wait for in-flight jobs to drain before touching DB
+  try {
+    await runtime?.workers?.stop?.({ timeoutMs: Math.min(5_000, shutdownGraceMs) });
+  } catch {
+    // Best-effort worker drain
+  }
+
+  // 2. Detach Socket.IO transport
   try {
     await runtime?.detachSocket?.();
   } catch {
     // Socket detach is best-effort during shutdown.
   }
+
+  // 3. Stop accepting new HTTP connections and drain in-flight HTTP requests
   const closeServer = runtime?.server?.listening
     ? new Promise((resolve, reject) =>
         runtime.server.close((error) => (error ? reject(error) : resolve()))
@@ -111,17 +121,18 @@ export async function shutdown(runtime, signal = 'UNKNOWN') {
       closeServer,
       new Promise((_, reject) => {
         timeoutId = setTimeout(
-          () =>
-            reject(
-              new Error(`HTTP shutdown timeout after ${runtime.config.http.shutdownGraceMs}ms`)
-            ),
-          runtime.config.http.shutdownGraceMs
+          () => reject(new Error(`HTTP shutdown timeout after ${shutdownGraceMs}ms`)),
+          shutdownGraceMs
         );
       })
     ]);
   } finally {
     clearTimeout(timeoutId);
+    // 4. Wait for active database transactions to settle before disconnecting MongoDB
+    await waitForActiveTransactions(Math.min(5_000, shutdownGraceMs)).catch(() => null);
+    // 5. Disconnect MongoDB last
     await disconnectMongo();
+    runtime?.lifecycle?.setState?.(LIFECYCLE_STATES.STOPPED, { reason: signal });
   }
   return { stopped: true, signal };
 }

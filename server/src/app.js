@@ -7,11 +7,12 @@ import { errorHandler, notFoundHandler } from './platform/http/error-handler.js'
 import { requestIdMiddleware } from './platform/http/request-id.js';
 import { requestPerformance } from './platform/http/request-performance.js';
 import { responseTimeout } from './platform/http/response-timeout.js';
+import { createLifecycleGate } from './platform/runtime/lifecycle.js';
 import { createHealthRouter } from './routes/health.routes.js';
 import { createV1Router } from './routes/v1.routes.js';
 import { createBackupRouter } from './platform/backup/backup.routes.js';
 
-export function createApp({ config, healthProbe, buildInfo, authDependencies }) {
+export function createApp({ config, healthProbe, buildInfo, authDependencies, lifecycle = null }) {
   const app = express();
   app.disable('x-powered-by');
   // DEP-04: Strict production security headers via Helmet
@@ -47,7 +48,10 @@ export function createApp({ config, healthProbe, buildInfo, authDependencies }) 
   app.use(responseTimeout(config.http.requestTimeoutMs));
   app.use(express.json({ limit: '256kb', strict: true }));
   app.use(express.urlencoded({ extended: false, limit: '32kb' }));
-  app.use(createHealthRouter({ healthProbe, buildInfo }));
+  app.use(createHealthRouter({ healthProbe, buildInfo, lifecycle }));
+  if (lifecycle) {
+    app.use(config.apiBasePath, createLifecycleGate(lifecycle));
+  }
   app.use(config.apiBasePath, createV1Router({ config }));
   app.use(config.apiBasePath, createBackupRouter({ config, authDependencies }));
   const staticRoot = process.env.STATIC_ROOT;

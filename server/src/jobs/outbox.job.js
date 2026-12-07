@@ -1,5 +1,6 @@
 import {
   claimOutboxBatch,
+  createWorkerId,
   markPublished,
   moveToDeadLetter,
   publishClaimedEvent,
@@ -8,29 +9,49 @@ import {
 import { publishRealtimeEvent } from '../modules/realtime/realtime.publisher.js';
 
 const MAX_ATTEMPTS = 10;
+const PROCESS_WORKER_ID = createWorkerId('outbox-worker');
 
 export async function tickOutbox(context = {}) {
+  const workerId = context.workerId ?? PROCESS_WORKER_ID;
   const claim = context.outboxJobsPort?.claim ?? claimOutboxBatch;
-  const batch = await claim({ workerId: 'outbox-worker', limit: 10 }, context);
-  const result = { claimed: batch.length, published: 0, retried: 0, dead: 0 };
+  const batch = await claim({ workerId, limit: 10 }, context);
+  const result = { claimed: batch.length, published: 0, retried: 0, dead: 0, ownershipLost: 0 };
   for (const event of batch) {
+    const fencedContext = {
+      ...context,
+      leaseOwner: event.leaseOwner ?? workerId,
+      fencingToken: event.fencingToken,
+      attempts: event.attempts ?? 1
+    };
     try {
       const publish = context.outboxJobsPort?.publish ?? publishClaimedEvent;
-      await publish(event, context);
+      await publish(event, fencedContext);
       const fanout = context.outboxJobsPort?.fanout ?? publishRealtimeEvent;
-      await fanout(event.toObject ? event.toObject() : event, context);
+      await fanout(event.toObject ? event.toObject() : event, fencedContext);
       const mark = context.outboxJobsPort?.mark ?? markPublished;
-      await mark(event._id, context);
-      result.published += 1;
+      const marked = await mark(event._id, fencedContext);
+      if (marked === null) {
+        result.ownershipLost += 1;
+      } else {
+        result.published += 1;
+      }
     } catch (error) {
       if ((event.attempts ?? 0) >= MAX_ATTEMPTS) {
         const bury = context.outboxJobsPort?.bury ?? moveToDeadLetter;
-        await bury(event._id, error, context);
-        result.dead += 1;
+        const buried = await bury(event._id, error, fencedContext);
+        if (buried === null) {
+          result.ownershipLost += 1;
+        } else {
+          result.dead += 1;
+        }
       } else {
         const retry = context.outboxJobsPort?.retry ?? scheduleRetry;
-        await retry(event._id, error, context);
-        result.retried += 1;
+        const retried = await retry(event._id, error, fencedContext);
+        if (retried === null) {
+          result.ownershipLost += 1;
+        } else {
+          result.retried += 1;
+        }
       }
     }
   }

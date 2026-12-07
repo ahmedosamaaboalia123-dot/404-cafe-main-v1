@@ -12,7 +12,19 @@ export async function tickReportExports(context = {}) {
     .lean();
   let processed = 0;
   let failed = 0;
+  let skipped = 0;
   for (const job of queued) {
+    if (typeof models.ReportExport.findOneAndUpdate === 'function') {
+      const claimed = await models.ReportExport.findOneAndUpdate(
+        { _id: job._id, status: 'QUEUED' },
+        { $set: { status: 'PROCESSING', startedAt: context.now ?? new Date() } },
+        { new: true }
+      );
+      if (!claimed) {
+        skipped += 1;
+        continue;
+      }
+    }
     try {
       await process(job._id, context);
       processed += 1;
@@ -27,5 +39,5 @@ export async function tickReportExports(context = {}) {
       }).catch(() => null);
     }
   }
-  return { queued: queued.length, processed, failed };
+  return { queued: queued.length, processed, failed, skipped };
 }

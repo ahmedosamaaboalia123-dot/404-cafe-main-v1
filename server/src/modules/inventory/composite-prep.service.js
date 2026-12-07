@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { nextSequence } from '../../platform/database/sequence.js';
 import { runInTransaction } from '../../platform/database/transaction.js';
 import { ApiError } from '../../platform/http/api-error.js';
 import { writeAudit } from '../../platform/audit/audit-writer.js';
@@ -95,30 +96,41 @@ export async function prepareCompositeMaterial(input, context = {}) {
         { ...context, ...tx, models }
       );
 
-      // 4. Audit & Outbox events
+      // 4. Audit & Outbox events inside the active business transaction
+      const txScope = { ...context, ...tx };
       if (typeof writeAudit === 'function' && context.actorId) {
         await writeAudit(
           {
-            actorId: context.actorId,
+            eventType: 'COMPOSITE_MATERIAL_PREPARED',
+            category: 'BUSINESS',
+            module: 'inventory',
             action: 'COMPOSITE_MATERIAL_PREPARED',
-            entityType: 'RawMaterial',
-            entityId: String(compositeMaterial._id),
-            metadata: {
+            actor: { type: context.actorType ?? 'EMPLOYEE', id: context.actorId },
+            entity: { type: 'RawMaterial', id: compositeMaterial._id },
+            result: 'SUCCESS',
+            severity: 'INFO',
+            metadataSafe: {
               batchId: String(batchResult.batch._id),
               outputQuantitySmall: totalOutputSmall,
               totalCost
-            }
+            },
+            requestId: context.requestId
           },
-          tx.session
+          txScope
         );
       }
 
       if (typeof enqueueDomainEvent === 'function') {
+        const outboxSequence = await nextSequence(
+          `outbox:RawMaterial:${String(compositeMaterial._id)}`,
+          txScope
+        );
         await enqueueDomainEvent(
           {
             aggregateType: 'RawMaterial',
             aggregateId: String(compositeMaterial._id),
             eventType: 'compositeMaterial.prepared',
+            sequence: outboxSequence,
             payload: {
               compositeMaterialId: String(compositeMaterial._id),
               batchId: String(batchResult.batch._id),
@@ -126,7 +138,7 @@ export async function prepareCompositeMaterial(input, context = {}) {
               totalCost
             }
           },
-          tx.session
+          txScope
         );
       }
 

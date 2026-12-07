@@ -4,10 +4,60 @@ import { useAuthStore } from "@/store/authStore";
 import { normalizeApiError } from "./apiError";
 import { assertEnvelope } from "./envelope";
 import { cancelAllPendingRequests } from "./requestCancellation";
-import { releaseFailedOperationKey } from "./idempotency";
+import {
+  clearAllOperations,
+  markOperationUnknownOutcome,
+  releaseFailedOperationKey,
+  setOperationPrincipal,
+} from "./idempotency";
 import { updateServerTimeSkew } from "../shared/utils/serverTimeSync";
 
 const stripTrailingSlash = (value) => String(value || "").replace(/\/+$/, "");
+const READ_ONLY_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+export function getHeaderValue(headers, name) {
+  if (!headers) return null;
+  if (typeof headers.get === "function") {
+    const val = headers.get(name) ?? headers.get(name.toLowerCase());
+    if (val) return String(val).trim();
+  }
+  const lower = name.toLowerCase();
+  for (const [k, v] of Object.entries(headers)) {
+    if (k.toLowerCase() === lower && v != null && String(v).trim()) {
+      return String(v).trim();
+    }
+  }
+  return null;
+}
+
+export function classifyRequest(config = {}) {
+  const url = String(config?.url || "");
+  if (/\/auth\/(?:login|refresh|logout)(?:$|\?)/.test(url)) {
+    return "AUTH";
+  }
+  const method = String(config?.method || "GET").toUpperCase();
+  if (READ_ONLY_METHODS.has(method)) {
+    return "READ_ONLY";
+  }
+  const idempotencyKey = getHeaderValue(config?.headers, "Idempotency-Key");
+  if (idempotencyKey) {
+    return "IDEMPOTENT_MUTATION";
+  }
+  return "UNPROTECTED_MUTATION";
+}
+
+function computeRetryDelayMs(attempt, headers) {
+  const retryAfterRaw = getHeaderValue(headers, "Retry-After");
+  if (retryAfterRaw) {
+    const seconds = Number(retryAfterRaw);
+    if (Number.isFinite(seconds) && seconds > 0) {
+      return Math.min(Math.round(seconds * 1000), 5_000);
+    }
+  }
+  const base = 800 * Math.pow(2, attempt);
+  const jitter = Math.floor(Math.random() * 250);
+  return Math.min(base + jitter, 5_000);
+}
 
 export function resolveV1BaseUrl(rawUrl = "/api") {
   const base = stripTrailingSlash(rawUrl) || "/api";
@@ -38,6 +88,8 @@ export function createV1Client({
     storage?.removeItem(appConfig.tokenKey);
     storage?.removeItem(appConfig.refreshTokenKey);
     storage?.removeItem("auth_session");
+    clearAllOperations();
+    setOperationPrincipal("anonymous");
     authStore?.getState?.().clearAuth?.();
     cancelAllPendingRequests();
     onSessionCleared?.();
@@ -109,6 +161,10 @@ export function createV1Client({
   };
 
   client.interceptors.request.use((config) => {
+    const currentUser = authStore?.getState?.()?.user;
+    if (currentUser?.id || currentUser?._id) {
+      setOperationPrincipal(String(currentUser.id || currentUser._id));
+    }
     const token = storage?.getItem(appConfig.tokenKey);
     config.headers = config.headers || {};
     if (token && !config.skipAdminAuth) config.headers.Authorization = `Bearer ${token}`;
@@ -132,17 +188,30 @@ export function createV1Client({
     },
     async (error) => {
       const request = error?.config;
-      const isColdStart503 =
+      const requestClass = classifyRequest(request);
+      const responseCode = error?.response?.data?.code || error?.response?.data?.error?.code;
+      const isRetryableStartup503 =
         error?.response?.status === 503 &&
-        (error?.response?.data?.status === "starting" || !error?.response?.data?.error?.code);
-      if (isColdStart503 && request && (request._coldStartRetries || 0) < 2) {
-        request._coldStartRetries = (request._coldStartRetries || 0) + 1;
-        await new Promise((resolve) => setTimeout(resolve, 1200));
+        (error?.response?.data?.status === "starting" ||
+          responseCode === "SERVICE_NOT_READY" ||
+          !responseCode);
+      const canSafeRetry =
+        requestClass === "READ_ONLY" || requestClass === "IDEMPOTENT_MUTATION";
+      if (
+        isRetryableStartup503 &&
+        canSafeRetry &&
+        request &&
+        (request._coldStartRetries || 0) < 2
+      ) {
+        const attempt = request._coldStartRetries || 0;
+        request._coldStartRetries = attempt + 1;
+        await new Promise((resolve) =>
+          setTimeout(resolve, computeRetryDelayMs(attempt, error?.response?.headers))
+        );
         return client(request);
       }
       const url = String(request?.url || "");
       const authRequest = /\/auth\/(?:login|refresh)$/.test(url);
-      const responseCode = error?.response?.data?.code || error?.response?.data?.error?.code;
       // EMP-S18: Discriminate terminal auth errors and break refresh loops immediately
       const isTerminalAuthError = [
         "DEVICE_BLOCKED",
@@ -191,15 +260,23 @@ export function createV1Client({
         clearSession();
       }
       const normalized = normalizeApiError(error);
-      // Preserve keys for ambiguous network failures (ECONNABORTED/timeout, 5xx, OPERATION_IN_PROGRESS);
-      // only rotate a confirmed rejected attempt where the server rolled back.
+      const idempotencyKey = getHeaderValue(request?.headers, "Idempotency-Key");
+      // Preserve keys for ambiguous network failures (ECONNABORTED/timeout, 5xx, OPERATION_IN_PROGRESS,
+      // UNKNOWN_OPERATION_OUTCOME, DUPLICATE_VALUE); ONLY release on confirmed server rollback
+      // (OPERATION_PREVIOUSLY_FAILED).
       if (
         error?.response?.status === 409 &&
-        ["OPERATION_PREVIOUSLY_FAILED", "DUPLICATE_VALUE"].includes(normalized.code)
+        normalized.code === "OPERATION_PREVIOUSLY_FAILED"
       ) {
-        const headers = request?.headers;
-        const key = headers?.get?.("Idempotency-Key") ?? headers?.["Idempotency-Key"] ?? headers?.["idempotency-key"];
-        releaseFailedOperationKey(key);
+        releaseFailedOperationKey(idempotencyKey);
+      } else if (
+        idempotencyKey &&
+        (normalized.code === "UNKNOWN_OPERATION_OUTCOME" ||
+          normalized.unknownOutcome ||
+          normalized.code === "REQUEST_TIMEOUT" ||
+          normalized.code === "NETWORK_ERROR")
+      ) {
+        markOperationUnknownOutcome(idempotencyKey);
       }
       return Promise.reject(normalized);
     },

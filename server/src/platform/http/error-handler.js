@@ -2,6 +2,7 @@ import { logger } from '../observability/logger.js';
 import { ApiError } from './api-error.js';
 
 export function notFoundHandler(req, res) {
+  if (res.headersSent || res.writableEnded) return;
   res.status(404).json({
     ok: false,
     error: { code: 'NOT_FOUND', messageAr: 'المسار غير موجود', retryable: false },
@@ -21,11 +22,15 @@ export function errorHandler(error, req, res, _next) {
       method: req.method,
       path: req.originalUrl
     });
+  const isExplicitApiError = mapped instanceof ApiError && Boolean(mapped.messageAr);
   res.status(status).json({
     ok: false,
     error: {
       code,
-      messageAr: status >= 500 ? 'حدث خطأ داخلي' : mapped.messageAr || mapped.message,
+      messageAr:
+        status >= 500 && !isExplicitApiError
+          ? 'حدث خطأ داخلي'
+          : mapped.messageAr || mapped.message || 'حدث خطأ داخلي',
       fieldErrors: mapped.fieldErrors ?? [],
       ...(mapped.details ? { details: mapped.details } : {}),
       retryable: Boolean(mapped.retryable)
@@ -56,6 +61,16 @@ export function mapMongoError(error) {
             ? (error.message.match(/index:\s+([^\s]+)\s+dup key/)?.[1] ?? null)
             : null
       }
+    });
+  }
+  if (error?.hasErrorLabel?.('UnknownTransactionCommitResult')) {
+    return new ApiError({
+      code: 'UNKNOWN_OPERATION_OUTCOME',
+      status: 503,
+      messageAr: 'تعذر تأكيد نتيجة العملية بعد الإرسال، يرجى التحقق قبل إعادة المحاولة',
+      retryable: false,
+      details: { unknownOutcome: true, reason: 'UNKNOWN_TRANSACTION_COMMIT_RESULT' },
+      cause: error
     });
   }
   if (error?.hasErrorLabel?.('TransientTransactionError')) {

@@ -6,6 +6,7 @@ import { AuditEvent } from '../audit/audit-event.model.js';
 import { OutboxEvent } from '../events/outbox-event.model.js';
 import { Sequence } from './sequence.model.js';
 import { OperationRequest } from '../idempotency/operation-request.model.js';
+import { JobLease } from '../jobs/job-lease.model.js';
 import {
   AuthSession,
   Employee,
@@ -93,6 +94,7 @@ const MODELS = [
   OutboxEvent,
   Sequence,
   OperationRequest,
+  JobLease,
   AuthSession,
   Employee,
   EmployeeDevice,

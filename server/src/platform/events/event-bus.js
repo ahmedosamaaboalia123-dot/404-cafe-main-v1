@@ -8,8 +8,11 @@ export function createEventBus() {
       return () => current.delete(handler);
     },
     async publish(event) {
-      const current = [...(handlers.get(event.eventType) ?? []), ...(handlers.get('*') ?? [])];
-      await Promise.all(current.map((handler) => handler(event)));
+      const uniqueHandlers = new Set([
+        ...(handlers.get(event.eventType) ?? []),
+        ...(handlers.get('*') ?? [])
+      ]);
+      await Promise.all([...uniqueHandlers].map((handler) => handler(event)));
     }
   });
 }
