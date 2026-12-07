@@ -270,7 +270,7 @@ export function toggleTableItemReadiness(orderId, itemId) {
   });
 
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(updatedOrders));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
   } catch (e) {
     console.error("Error updating item readiness:", e);
   }

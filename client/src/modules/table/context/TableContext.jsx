@@ -6,9 +6,17 @@ import {
   getActiveOrderByTableNumber,
   getOrdersByTableNumber,
 } from "../services/tableOrdersService";
-import { bootstrapV1TableGuest, cancelV1CurrentProposal, createV1TableService, getV1CurrentProposal, submitV1TableProposal } from "../services/tableGateway";
+import {
+  bootstrapV1TableGuest,
+  cancelV1CurrentProposal,
+  cancelV1TableService,
+  createV1TableService,
+  getV1ActiveTableServices,
+  getV1CurrentProposal,
+  submitV1TableProposal,
+} from "../services/tableGateway";
 import { tableSessionStorage } from "../services/tableSessionStorage";
-import { createTrackingSocket } from "@/services/realtime";
+import { createTrackingSocket, createTableSocket, connectTable } from "@/services/realtime";
 
 const TableContext = createContext(null);
 
@@ -31,6 +39,7 @@ export function TableProvider({ children }) {
 
   const [activeOrder, setActiveOrder] = useState(null);
   const [tableOrders, setTableOrders] = useState([]);
+  const [activeServices, setActiveServices] = useState([]);
   const [toastMessage, setToastMessage] = useState(null);
   const [isWaiterModalOpen, setIsWaiterModalOpen] = useState(false);
   const [isTableSelectorOpen, setIsTableSelectorOpen] = useState(false);
@@ -57,7 +66,37 @@ export function TableProvider({ children }) {
     }
   }, [params.tableId]);
 
-  useEffect(() => { if (!params.tableId) return; const stored = tableSessionStorage.read(params.tableId); if (stored) { setGuestAccess(stored); return; } bootstrapV1TableGuest({ tableNumber: Number(params.tableId) }).then((value) => { tableSessionStorage.save(params.tableId, value); setGuestAccess(value); setAccessError(""); }).catch((e) => setAccessError(e?.response?.data?.error?.messageAr || e.message)); }, [params.tableId]);
+  useEffect(() => {
+    if (!params.tableId) return;
+    const stored = tableSessionStorage.read(params.tableId);
+    if (stored) {
+      setGuestAccess(stored);
+      return;
+    }
+    bootstrapV1TableGuest({ tableNumber: Number(params.tableId) })
+      .then((value) => {
+        tableSessionStorage.save(params.tableId, value);
+        setGuestAccess(value);
+        setAccessError("");
+      })
+      .catch((e) => setAccessError(e?.response?.data?.error?.messageAr || e.message));
+  }, [params.tableId]);
+
+  // Gracefully handle token expiration / self-renewal (TSV-S12)
+  const renewGuestSession = useCallback(async () => {
+    if (!tableNumber) return null;
+    try {
+      tableSessionStorage.clear(tableNumber);
+      const value = await bootstrapV1TableGuest({ tableNumber: Number(tableNumber) });
+      tableSessionStorage.save(tableNumber, value);
+      setGuestAccess(value);
+      setAccessError("");
+      return value;
+    } catch (e) {
+      setAccessError(e?.response?.data?.error?.messageAr || e.message);
+      return null;
+    }
+  }, [tableNumber]);
 
   // Load orders for current table — real backend + local fallback
   const refreshTableData = useCallback(async () => {
@@ -68,7 +107,25 @@ export function TableProvider({ children }) {
     const localActive = getActiveOrderByTableNumber(tableNumber);
     setActiveOrder(localActive);
     if (tableToken) {
-      try { const result = await getV1CurrentProposal(tableToken); setCurrentProposal(result?.proposal || null); } catch { setCurrentProposal(null); }
+      try {
+        const result = await getV1CurrentProposal(tableToken);
+        setCurrentProposal(result?.proposal || null);
+      } catch (err) {
+        if (err?.response?.status === 401 && (err?.response?.data?.error?.code === 'TABLE_TOKEN_EXPIRED' || err?.response?.data?.error?.code === 'TABLE_TOKEN_INVALID')) {
+          await renewGuestSession();
+        } else {
+          setCurrentProposal(null);
+        }
+      }
+      // Try to load active service requests for this guest session (TSV-F13)
+      try {
+        const svcResult = await getV1ActiveTableServices(tableToken);
+        setActiveServices(Array.isArray(svcResult?.services) ? svcResult.services : []);
+      } catch (err) {
+        if (err?.response?.status === 401 && (err?.response?.data?.error?.code === 'TABLE_TOKEN_EXPIRED' || err?.response?.data?.error?.code === 'TABLE_TOKEN_INVALID')) {
+          await renewGuestSession();
+        }
+      }
       // Try to load real active order for this table (automatic tableNumber)
       try {
         const { getActiveTableOrder } = await import("../services/tableGateway");
@@ -85,7 +142,11 @@ export function TableProvider({ children }) {
             return [real, ...prev];
           });
         }
-      } catch {}
+      } catch (err) {
+        if (err?.response?.status === 401 && (err?.response?.data?.error?.code === 'TABLE_TOKEN_EXPIRED' || err?.response?.data?.error?.code === 'TABLE_TOKEN_INVALID')) {
+          await renewGuestSession();
+        }
+      }
     }
     })();
     refreshInFlight.current = task;
@@ -94,7 +155,7 @@ export function TableProvider({ children }) {
     } finally {
       refreshInFlight.current = null;
     }
-  }, [tableNumber, tableToken]);
+  }, [tableNumber, tableToken, renewGuestSession]);
 
   useEffect(() => {
     refreshTableData();
@@ -111,22 +172,34 @@ export function TableProvider({ children }) {
     };
   }, [tableNumber, refreshTableData]);
 
+  // Socket subscription for table guest updates (TSV-D09, TSV-S05, TSV-S20)
   useEffect(() => {
-    const trackingToken = activeOrder?.trackingToken;
-    if (!trackingToken) return undefined;
-    const socket = createTrackingSocket(trackingToken);
-    const handleOrderUpdate = (payload) => {
-      const updated = payload?.order;
-      if (!updated || String(updated.id) !== String(activeOrder.id)) return;
-      setActiveOrder(updated);
-      setTableOrders((current) => [updated, ...current.filter((order) => String(order.id) !== String(updated.id))]);
+    if (!tableToken || !tableNumber) return undefined;
+    const rooms = [`table:${tableNumber}`, ...(guestAccess?.session?.id ? [`guest-session:${guestAccess.session.id}`] : [])];
+    const connection = connectTable({
+      tableToken,
+      rooms,
+      onEvent: (event) => {
+        // Re-sync on relevant domain events
+        if (event?.aggregateType === 'TableServiceRequest' || event?.aggregateType === 'TableSession' || event?.aggregateType === 'TableOrderProposal' || event?.aggregateType === 'Order') {
+          void refreshTableData();
+        }
+      },
+      onResync: () => {
+        void refreshTableData();
+      }
+    });
+
+    const handleOnline = () => {
+      void refreshTableData();
     };
-    socket.on("order:updated", handleOrderUpdate);
+    window.addEventListener("online", handleOnline);
+
     return () => {
-      socket.off("order:updated", handleOrderUpdate);
-      socket.disconnect();
+      window.removeEventListener("online", handleOnline);
+      connection?.dispose?.();
     };
-  }, [activeOrder?.id, activeOrder?.trackingToken]);
+  }, [tableToken, tableNumber, guestAccess?.session?.id, refreshTableData]);
 
   useEffect(() => {
     try {
@@ -169,14 +242,16 @@ export function TableProvider({ children }) {
   // Waiter Call
   const triggerCallWaiter = async (reason = "طلب حضور الويتر", options = {}) => {
     const type = options.type || "CALL_WAITER";
+    const qty = type === "WATER_REQUEST" ? Math.max(1, Number(options.requestedQuantity) || 1) : undefined;
     const result = await createV1TableService(
       {
         type,
         details: reason,
-        ...(type === "WATER_REQUEST" ? { requestedQuantity: 1 } : {}),
+        ...(type === "WATER_REQUEST" ? { requestedQuantity: qty } : {}),
       },
       tableToken
     );
+    await refreshTableData();
     if (!options.silent) {
       showToast(`تم إرسال تنبيه للجرسون للحضور إلى طاولة رقم ${tableNumber} (${reason})`);
       setIsWaiterModalOpen(false);
@@ -187,8 +262,16 @@ export function TableProvider({ children }) {
   // Bill Request
   const triggerRequestBill = async (method = "كاش") => {
     await createV1TableService({ type: "BILL_REQUEST", details: method }, tableToken);
+    await refreshTableData();
     showToast(`🧾 تم إرسال طلب الحساب والفاتورة (${method}) لكاشير طاولة رقم ${tableNumber}`);
   };
+
+  const cancelGuestService = useCallback(async (serviceId, expectedVersion, reason) => {
+    const result = await cancelV1TableService(serviceId, { expectedVersion, reason }, tableToken);
+    await refreshTableData();
+    showToast("تم إلغاء الطلب بنجاح");
+    return result;
+  }, [tableToken, refreshTableData]);
 
   // Cart operations
   const addToTableCart = (product) => {
@@ -282,7 +365,9 @@ export function TableProvider({ children }) {
     changeTableNumber,
     activeOrder,
     tableOrders,
+    activeServices,
     refreshTableData,
+    cancelGuestService,
     toastMessage,
     showToast,
     isWaiterModalOpen,

@@ -1,6 +1,7 @@
 import { lazy } from "react";
 import { Navigate } from "react-router-dom";
 import ProtectedRoute from "@/routes/ProtectedRoute";
+import { PAGE_KEYS } from "@/modules/auth/permissions/pageKeys.js";
 
 
 
@@ -28,7 +29,7 @@ const TakeawayScreen = lazy(() => import("@/modules/admin/orders/pages/TakeawayS
 const TablesScreen = lazy(() => import("@/modules/admin/orders/pages/TablesScreen"));
 const OrderSalesPage = lazy(() => import("@/modules/admin/orders/pages/SalesPage"));
 const BusyCardPage = lazy(() => import("@/modules/admin/orders/pages/BusyCardPage"));
-const PreparationPage = lazy(() => import("@/modules/admin/orders/pages/PreparationPage"));
+const PreparationPage = lazy(() => import("@/modules/admin/preparation/pages/PreparationPage"));
 const OrderDetailsPage = lazy(() => import("@/modules/admin/orders/pages/OrderDetailsPage"));
 const OrderHistoryPage = lazy(() => import("@/modules/admin/orders/pages/OrderHistoryPage"));
 const CancellationRequestsPage = lazy(() => import("@/modules/admin/orders/pages/CancellationRequestsPage"));
@@ -43,6 +44,7 @@ const DelegatesPage = lazy(() => import("@/modules/admin/delegates/pages/Delegat
 const DelegateDetailsPage = lazy(() => import("@/modules/admin/delegates/pages/DelegateDetailsPage"));
 const AuditPage = lazy(() => import("@/modules/admin/audit/pages/AuditPage"));
 const ReviewsPage = lazy(() => import("@/modules/admin/reviews/pages/ReviewsPage"));
+const RestorePanel = lazy(() => import("@/modules/admin/backup/RestorePanel"));
 
 
 
@@ -71,7 +73,7 @@ const adminRoutes = {
 
             path:"dashboard",
 
-            element:<ProtectedRoute pageKey="dashboard"><DashboardPage/></ProtectedRoute>
+            element:<ProtectedRoute pageKey={PAGE_KEYS.DASHBOARD}><DashboardPage/></ProtectedRoute>
 
         },
 
@@ -81,7 +83,7 @@ const adminRoutes = {
 
             path:"products",
 
-            element:<ProtectedRoute pageKey="products"><ProductsPage/></ProtectedRoute>
+            element:<ProtectedRoute pageKey={PAGE_KEYS.PRODUCTS}><ProductsPage/></ProtectedRoute>
 
         },
 
@@ -90,7 +92,7 @@ const adminRoutes = {
 
             path:"inventory",
 
-            element:<ProtectedRoute pageKey="inventory"><InventoryPage/></ProtectedRoute>
+            element:<ProtectedRoute pageKey={PAGE_KEYS.INVENTORY}><InventoryPage/></ProtectedRoute>
 
         },
 
@@ -99,7 +101,7 @@ const adminRoutes = {
 
             path:"inventory/:id",
 
-            element:<ProtectedRoute pageKey="inventory"><MaterialDetailsPage/></ProtectedRoute>
+            element:<ProtectedRoute pageKey={PAGE_KEYS.INVENTORY}><MaterialDetailsPage/></ProtectedRoute>
 
         },
 
@@ -108,7 +110,7 @@ const adminRoutes = {
 
             path:"warnings",
 
-            element:<ProtectedRoute pageKey="warnings"><WarningsPage/></ProtectedRoute>
+            element:<ProtectedRoute pageKey={PAGE_KEYS.WARNINGS}><WarningsPage/></ProtectedRoute>
 
         },
 
@@ -117,7 +119,7 @@ const adminRoutes = {
 
             path:"invoices",
 
-            element:<ProtectedRoute pageKey="orders"><InvoicesPage/></ProtectedRoute>
+            element:<ProtectedRoute pageKey={PAGE_KEYS.ORDERS}><InvoicesPage/></ProtectedRoute>
 
         },
 
@@ -126,7 +128,7 @@ const adminRoutes = {
 
             path:"purchases",
 
-            element:<ProtectedRoute pageKey="purchases"><PurchasesPage/></ProtectedRoute>
+            element:<ProtectedRoute pageKey={PAGE_KEYS.PURCHASES}><PurchasesPage/></ProtectedRoute>
 
         },
 
@@ -135,7 +137,7 @@ const adminRoutes = {
 
             path:"employees",
 
-            element:<ProtectedRoute pageKey="employees" adminOnly><EmployeesPage/></ProtectedRoute>
+            element:<ProtectedRoute pageKey={PAGE_KEYS.EMPLOYEES} adminOnly><EmployeesPage/></ProtectedRoute>
 
         },
 
@@ -144,7 +146,7 @@ const adminRoutes = {
 
             path:"employees/:id",
 
-            element:<ProtectedRoute pageKey="employees" adminOnly><EmployeeDetailsPage/></ProtectedRoute>
+            element:<ProtectedRoute pageKey={PAGE_KEYS.EMPLOYEES} adminOnly><EmployeeDetailsPage/></ProtectedRoute>
 
         },
 
@@ -153,7 +155,7 @@ const adminRoutes = {
 
             path:"suppliers",
 
-            element:<ProtectedRoute pageKey="suppliers"><SuppliersPage/></ProtectedRoute>
+            element:<ProtectedRoute pageKey={PAGE_KEYS.SUPPLIERS}><SuppliersPage/></ProtectedRoute>
 
         },
 
@@ -162,7 +164,7 @@ const adminRoutes = {
 
             path:"suppliers/:id",
 
-            element:<ProtectedRoute pageKey="suppliers"><SupplierDetailsPage/></ProtectedRoute>
+            element:<ProtectedRoute pageKey={PAGE_KEYS.SUPPLIERS}><SupplierDetailsPage/></ProtectedRoute>
 
         },
 
@@ -171,7 +173,7 @@ const adminRoutes = {
 
             path:"returns",
 
-            element:<ProtectedRoute pageKey="purchase-returns"><ReturnsPage/></ProtectedRoute>
+            element:<ProtectedRoute pageKey={PAGE_KEYS.PURCHASE_RETURNS}><ReturnsPage/></ProtectedRoute>
 
         },
 
@@ -180,17 +182,17 @@ const adminRoutes = {
 
             path:"drawer",
 
-            element:<ProtectedRoute pageKey="drawer"><DrawerPage/></ProtectedRoute>
+            element:<ProtectedRoute pageKey={PAGE_KEYS.DRAWER}><DrawerPage/></ProtectedRoute>
 
         },
-        { path:"financial-reports", element:<ProtectedRoute pageKey="reports"><FinancialReportsPage/></ProtectedRoute> },
-        { path:"audit", element:<ProtectedRoute pageKey="audit"><AuditPage/></ProtectedRoute> },
-        { path:"reviews", element:<ProtectedRoute pageKey="reviews"><ReviewsPage/></ProtectedRoute> },
+        { path:"financial-reports", element:<ProtectedRoute pageKey={PAGE_KEYS.REPORTS}><FinancialReportsPage/></ProtectedRoute> },
+        { path:"audit", element:<ProtectedRoute pageKey={PAGE_KEYS.AUDIT}><AuditPage/></ProtectedRoute> },
+        { path:"reviews", element:<ProtectedRoute pageKey={PAGE_KEYS.REVIEWS}><ReviewsPage/></ProtectedRoute> },
         {
             path:"delegates",
             children: [
-                { index: true, element: <ProtectedRoute pageKey="delegates"><DelegatesPage/></ProtectedRoute> },
-                { path: ":id", element: <ProtectedRoute pageKey="delegates"><DelegateDetailsPage/></ProtectedRoute> },
+                { index: true, element: <ProtectedRoute pageKey={PAGE_KEYS.DELEGATES}><DelegatesPage/></ProtectedRoute> },
+                { path: ":id", element: <ProtectedRoute pageKey={PAGE_KEYS.DELEGATES}><DelegateDetailsPage/></ProtectedRoute> },
             ]
         },
 
@@ -201,31 +203,31 @@ const adminRoutes = {
 
             children: [
 
-                { index: true, element: <ProtectedRoute pageKey="orders"><OrdersHomePage /></ProtectedRoute> },
+                { index: true, element: <ProtectedRoute pageKey={PAGE_KEYS.ORDERS}><OrdersHomePage /></ProtectedRoute> },
 
-                { path: "online", element: <ProtectedRoute pageKey="orders"><OnlineScreen/></ProtectedRoute> },
+                { path: "online", element: <ProtectedRoute pageKey={PAGE_KEYS.ORDERS}><OnlineScreen/></ProtectedRoute> },
 
-                { path: "takeaway", element: <ProtectedRoute pageKey="orders"><TakeawayScreen/></ProtectedRoute> },
+                { path: "takeaway", element: <ProtectedRoute pageKey={PAGE_KEYS.ORDERS}><TakeawayScreen/></ProtectedRoute> },
 
-                { path: "tables", element: <ProtectedRoute pageKey="tables"><TablesScreen/></ProtectedRoute> },
+                { path: "tables", element: <ProtectedRoute pageKey={PAGE_KEYS.TABLES}><TablesScreen/></ProtectedRoute> },
 
-                { path: "tables/:tableNumber", element: <ProtectedRoute pageKey="tables"><TableSummaryPage/></ProtectedRoute> },
+                { path: "tables/:tableNumber", element: <ProtectedRoute pageKey={PAGE_KEYS.TABLES}><TableSummaryPage/></ProtectedRoute> },
 
-                { path: "tables/:tableNumber/order/:orderId/track", element: <ProtectedRoute pageKey="tables"><TableOrderTrackPage/></ProtectedRoute> },
+                { path: "tables/:tableNumber/order/:orderId/track", element: <ProtectedRoute pageKey={PAGE_KEYS.TABLES}><TableOrderTrackPage/></ProtectedRoute> },
 
-                { path: "sales/:type/:id", element: <ProtectedRoute pageKey="orders"><OrderSalesPage /></ProtectedRoute> },
+                { path: "sales/:type/:id", element: <ProtectedRoute pageKey={PAGE_KEYS.ORDERS}><OrderSalesPage /></ProtectedRoute> },
 
-                { path: "busy/:type/:id", element: <ProtectedRoute pageKey="orders"><BusyCardPage /></ProtectedRoute> },
+                { path: "busy/:type/:id", element: <ProtectedRoute pageKey={PAGE_KEYS.ORDERS}><BusyCardPage /></ProtectedRoute> },
 
-                { path: "preparation", element: <ProtectedRoute pageKey="preparation"><PreparationPage/></ProtectedRoute> },
+                { path: "preparation", element: <ProtectedRoute pageKey={PAGE_KEYS.PREPARATION}><PreparationPage/></ProtectedRoute> },
 
-                { path: "preparation/:orderId", element: <ProtectedRoute pageKey="preparation"><OrderDetailsPage/></ProtectedRoute> },
+                { path: "preparation/:orderId", element: <ProtectedRoute pageKey={PAGE_KEYS.PREPARATION}><OrderDetailsPage/></ProtectedRoute> },
 
-                { path: "history", element: <ProtectedRoute pageKey="orders"><OrderHistoryPage/></ProtectedRoute> },
-                { path: "cancellations", element: <ProtectedRoute pageKey="orders"><CancellationRequestsPage/></ProtectedRoute> },
-                { path: "table-proposals", element: <ProtectedRoute pageKey="tables"><TableProposalsPage/></ProtectedRoute> },
+                { path: "history", element: <ProtectedRoute pageKey={PAGE_KEYS.ORDERS}><OrderHistoryPage/></ProtectedRoute> },
+                { path: "cancellations", element: <ProtectedRoute pageKey={PAGE_KEYS.ORDERS}><CancellationRequestsPage/></ProtectedRoute> },
+                { path: "table-proposals", element: <ProtectedRoute pageKey={PAGE_KEYS.TABLES}><TableProposalsPage/></ProtectedRoute> },
 
-                { path: "table-services", element: <ProtectedRoute pageKey="table-services"><TableServicesPage/></ProtectedRoute> },
+                { path: "table-services", element: <ProtectedRoute pageKey={PAGE_KEYS.TABLE_SERVICES}><TableServicesPage/></ProtectedRoute> },
 
             ]
 
@@ -238,14 +240,19 @@ const adminRoutes = {
 
             children: [
 
-                { index: true, element: <ProtectedRoute pageKey="customers"><CustomersPage/></ProtectedRoute> },
+                { index: true, element: <ProtectedRoute pageKey={PAGE_KEYS.CUSTOMERS}><CustomersPage/></ProtectedRoute> },
 
-                { path: "marketing", element: <ProtectedRoute pageKey="customers"><MarketingMessagesPage/></ProtectedRoute> },
+                { path: "marketing", element: <ProtectedRoute pageKey={PAGE_KEYS.CUSTOMERS}><MarketingMessagesPage/></ProtectedRoute> },
 
-                { path: ":id", element: <ProtectedRoute pageKey="customers"><CustomerDetailsPage/></ProtectedRoute> },
+                { path: ":id", element: <ProtectedRoute pageKey={PAGE_KEYS.CUSTOMERS}><CustomerDetailsPage/></ProtectedRoute> },
 
             ]
 
+        },
+
+        {
+            path: "backup",
+            element: <ProtectedRoute pageKey={PAGE_KEYS.DASHBOARD}><RestorePanel/></ProtectedRoute>
         }
 
 

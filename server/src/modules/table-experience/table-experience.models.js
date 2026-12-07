@@ -3,8 +3,8 @@ import mongoose from 'mongoose';
 const guestSessionSchema = new mongoose.Schema(
   {
     guestSessionNumber: { type: String, required: true, unique: true },
-    tableId: { type: mongoose.Schema.Types.ObjectId, required: true, index: true },
-    tableNumber: { type: Number, required: true, min: 1, max: 20 },
+    tableId: { type: mongoose.Schema.Types.ObjectId, ref: 'Table', required: true, index: true },
+    tableNumber: { type: Number, required: true, min: 1 },
     tokenHash: { type: String, required: true, unique: true, select: false },
     qrVersion: { type: Number, required: true },
     status: {
@@ -16,17 +16,26 @@ const guestSessionSchema = new mongoose.Schema(
     expiresAt: { type: Date, required: true },
     lastSeenAt: Date,
     closedAt: Date,
-    operationRequestId: mongoose.Schema.Types.ObjectId
+    operationRequestId: { type: mongoose.Schema.Types.ObjectId, ref: 'OperationRequest' }
   },
   { timestamps: true, versionKey: 'version', optimisticConcurrency: true }
 );
-guestSessionSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+guestSessionSchema.index({ status: 1, expiresAt: 1 });
+guestSessionSchema.index({ tokenHash: 1, status: 1, expiresAt: 1 });
+guestSessionSchema.index(
+  { expiresAt: 1 },
+  {
+    expireAfterSeconds: 86400,
+    partialFilterExpression: { status: { $in: ['EXPIRED', 'REVOKED', 'CLOSED'] } }
+  }
+);
+guestSessionSchema.index({ operationRequestId: 1 }, { unique: true, sparse: true });
 
 const proposalItemSchema = new mongoose.Schema(
   {
-    productId: mongoose.Schema.Types.ObjectId,
-    productSizeId: mongoose.Schema.Types.ObjectId,
-    addonIds: [mongoose.Schema.Types.ObjectId],
+    productId: { type: mongoose.Schema.Types.ObjectId, ref: 'Product' },
+    productSizeId: { type: mongoose.Schema.Types.ObjectId, ref: 'ProductSize' },
+    addonIds: [{ type: mongoose.Schema.Types.ObjectId, ref: 'ProductAddon' }],
     productName: String,
     typeName: String,
     sizeName: String,
@@ -41,10 +50,10 @@ const proposalItemSchema = new mongoose.Schema(
 const proposalSchema = new mongoose.Schema(
   {
     proposalNumber: { type: String, required: true, unique: true },
-    guestSessionId: { type: mongoose.Schema.Types.ObjectId, required: true },
-    tableId: { type: mongoose.Schema.Types.ObjectId, required: true },
-    tableNumber: { type: Number, required: true, min: 1, max: 20 },
-    tableSessionId: mongoose.Schema.Types.ObjectId,
+    guestSessionId: { type: mongoose.Schema.Types.ObjectId, ref: 'TableGuestSession', required: true },
+    tableId: { type: mongoose.Schema.Types.ObjectId, ref: 'Table', required: true },
+    tableNumber: { type: Number, required: true, min: 1 },
+    tableSessionId: { type: mongoose.Schema.Types.ObjectId, ref: 'TableSession' },
     items: [proposalItemSchema],
     subtotal: mongoose.Schema.Types.Decimal128,
     status: {
@@ -62,13 +71,21 @@ const proposalSchema = new mongoose.Schema(
       default: 'WAITING_WAITER'
     },
     reviewNote: String,
-    confirmedOrderId: mongoose.Schema.Types.ObjectId,
-    operationRequestId: mongoose.Schema.Types.ObjectId
+    confirmedOrderId: { type: mongoose.Schema.Types.ObjectId, ref: 'Order' },
+    eventSequence: { type: Number, required: true, default: 0 },
+    operationRequestId: { type: mongoose.Schema.Types.ObjectId, ref: 'OperationRequest' }
   },
   { timestamps: true, versionKey: 'version', optimisticConcurrency: true }
 );
 proposalSchema.index({ guestSessionId: 1, status: 1, createdAt: -1 });
 proposalSchema.index({ tableId: 1, status: 1, createdAt: -1, _id: -1 });
+proposalSchema.index({ tableNumber: 1, status: 1, createdAt: -1, _id: -1 });
+proposalSchema.index({ status: 1, tableNumber: 1, createdAt: -1, _id: -1 });
+proposalSchema.index({ status: 1, createdAt: -1 });
+proposalSchema.index({ status: 1, createdAt: 1 });
+proposalSchema.index({ confirmedOrderId: 1 }, { sparse: true });
+proposalSchema.index({ tableSessionId: 1 }, { sparse: true });
+proposalSchema.index({ operationRequestId: 1 }, { unique: true, sparse: true });
 
 export const TableGuestSession =
   mongoose.models.TableGuestSession ?? mongoose.model('TableGuestSession', guestSessionSchema);

@@ -9,7 +9,9 @@ import { createDrawerController } from './drawer.controller.js';
 import {
   closeBody,
   idParams,
+  txParams,
   listQuery,
+  listTransactionsQuery,
   movementBody,
   openBody
 } from './drawer.validation.js';
@@ -25,7 +27,7 @@ export function createDrawerRouter(d) {
   r.get(
     '/cash-drawer-shifts/:id/transactions',
     requirePermission(AUTH_PERMISSIONS.DRAWER_READ),
-    validate({ params: idParams, query: listQuery.pick({ page: true, limit: true }) }),
+    validate({ params: idParams, query: listTransactionsQuery }),
     asyncHandler(c.transactions)
   );
   r.get(
@@ -75,6 +77,37 @@ export function createDrawerRouter(d) {
     requirePermission(AUTH_PERMISSIONS.DRAWER_READ),
     validate({ params: idParams }),
     asyncHandler(c.print)
+  );
+  // DRW-08 & DRW-S08: Instant Thermal Voucher Print Routes
+  r.get(
+    '/cash-drawer-shifts/:id/transactions/:txId/print',
+    requirePermission(AUTH_PERMISSIONS.DRAWER_READ),
+    validate({ params: txParams }),
+    asyncHandler(c.movementPrint)
+  );
+  r.get(
+    '/cash-drawer-transactions/:id/voucher',
+    requirePermission(AUTH_PERMISSIONS.DRAWER_READ),
+    validate({ params: idParams }),
+    asyncHandler(c.movementPrint)
+  );
+  // DRW-S08 cross-module: ESC/POS Drawer Kick Trigger
+  r.post(
+    '/cash-drawer/kick',
+    requirePermission(AUTH_PERMISSIONS.DRAWER_MOVE),
+    asyncHandler(c.kickDrawer)
+  );
+  r.get(
+    '/cash-drawer-shifts/:id/kpis',
+    requirePermission(AUTH_PERMISSIONS.DRAWER_READ),
+    validate({ params: idParams }),
+    asyncHandler(c.kpis)
+  );
+  // DRW-S12: Drawer Financial Invariants Health Watchdog Probe
+  r.get(
+    '/cash-drawer/health',
+    requirePermission(AUTH_PERMISSIONS.DRAWER_READ),
+    asyncHandler(c.health)
   );
   return r;
 }

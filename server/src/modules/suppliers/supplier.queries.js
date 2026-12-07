@@ -1,22 +1,84 @@
 import { buildPageMeta, buildSkipLimit, parsePage } from '../../platform/database/pagination.js';
 import { toApiString } from '../../platform/database/decimal.js';
 import { ApiError } from '../../platform/http/api-error.js';
-import { Supplier, SupplierAccount, SupplierAccountEntry } from './supplier.models.js';
+import { normalizeName } from '../../shared/utils/normalize-name.js';
+import { normalizePhone } from '../../shared/utils/normalize-phone.js';
+import { Supplier, SupplierAccount, SupplierAccountEntry, SupplierGlobalMetrics } from './supplier.models.js';
 import { toAccountDto, toEntryDto, toSupplierDto } from './supplier.mapper.js';
 
 const escaped = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+export async function getSuppliersGlobalMetrics(models = { Supplier, SupplierAccount, SupplierGlobalMetrics }) {
+  // O(1) Materialized singleton check if available (ISSUE-44)
+  if (typeof models.SupplierGlobalMetrics?.findById === 'function') {
+    const cached = await models.SupplierGlobalMetrics.findById('GLOBAL_SUPPLIER_METRICS').lean();
+    if (cached) {
+      return {
+        totalSuppliers: Number(cached.totalSuppliers ?? 0),
+        totalDebt: toApiString(cached.totalDebt ?? '0'),
+        totalReceivable: toApiString(cached.totalReceivable ?? '0')
+      };
+    }
+  }
+
+  const [activeSuppliersCount, balances] = await Promise.all([
+    models.Supplier.countDocuments({ status: { $ne: 'ARCHIVED' } }),
+    models.SupplierAccount.aggregate([
+      {
+        $group: {
+          _id: null,
+          totalDebt: { $sum: '$debtBalance' },
+          totalReceivable: { $sum: '$receivableBalance' }
+        }
+      }
+    ])
+  ]);
+  const totals = balances[0] ?? { totalDebt: '0', totalReceivable: '0' };
+  return {
+    totalSuppliers: activeSuppliersCount,
+    totalDebt: toApiString(totals.totalDebt),
+    totalReceivable: toApiString(totals.totalReceivable)
+  };
+}
+
 export async function getSuppliersScreen(filters = {}, context = {}) {
   const models = context.models ?? { Supplier, SupplierAccount };
   const { page, limit } = parsePage(filters);
   const { skip } = buildSkipLimit({ page, limit });
   const match = {};
-  if (filters.search)
-    match.$or = [
-      { name: { $regex: escaped(filters.search), $options: 'i' } },
-      { contactPerson: { $regex: escaped(filters.search), $options: 'i' } },
-      { phoneNormalized: { $regex: escaped(filters.search) } }
+
+  // Status filtering (ISSUE-12)
+  if (filters.status === 'ARCHIVED') {
+    match.status = 'ARCHIVED';
+  } else if (filters.status === 'ALL') {
+    // Return all without status restriction
+  } else {
+    // Default: active only
+    match.status = { $ne: 'ARCHIVED' };
+  }
+
+  // City filter (ISSUE-14)
+  if (filters.city) {
+    match.city = filters.city;
+  }
+
+  // Accelerated search via prefix on indexed normalizedName and phone (ISSUE-23)
+  if (filters.search) {
+    const rawSearch = filters.search.trim();
+    const norm = normalizeName(rawSearch);
+    const phoneNorm = normalizePhone(rawSearch).replace(/^\+/, '');
+
+    const orConditions = [
+      { normalizedName: { $regex: `^${escaped(norm)}`, $options: 'i' } },
+      { contactPerson: { $regex: escaped(rawSearch), $options: 'i' } }
     ];
-  const [rows, totalItems, balances, cities] = await Promise.all([
+    if (phoneNorm) {
+      orConditions.push({ phoneNormalized: { $regex: escaped(phoneNorm) } });
+    }
+    match.$or = orConditions;
+  }
+
+  const [rows, totalItems, globalMetrics, cities] = await Promise.all([
     models.Supplier.aggregate([
       { $match: match },
       { $sort: { createdAt: -1, _id: -1 } },
@@ -33,23 +95,16 @@ export async function getSuppliersScreen(filters = {}, context = {}) {
       { $set: { account: { $first: '$account' } } }
     ]),
     models.Supplier.countDocuments(match),
-    models.SupplierAccount.aggregate([
-      {
-        $group: {
-          _id: null,
-          totalDebt: { $sum: '$debtBalance' },
-          totalReceivable: { $sum: '$receivableBalance' }
-        }
-      }
-    ]),
+    getSuppliersGlobalMetrics(models),
     models.Supplier.distinct('city')
   ]);
-  const totals = balances[0] ?? { totalDebt: '0', totalReceivable: '0' };
+
   return {
     summary: {
-      totalSuppliers: totalItems,
-      totalDebt: toApiString(totals.totalDebt),
-      totalReceivable: toApiString(totals.totalReceivable)
+      totalSuppliers: globalMetrics.totalSuppliers,
+      matchedSuppliers: totalItems,
+      totalDebt: globalMetrics.totalDebt,
+      totalReceivable: globalMetrics.totalReceivable
     },
     filters: { cities: cities.sort() },
     suppliers: rows.map((row) => ({
@@ -59,6 +114,40 @@ export async function getSuppliersScreen(filters = {}, context = {}) {
     })),
     pageMeta: buildPageMeta({ page, limit, totalItems, sort: { createdAt: -1 } })
   };
+}
+
+export async function getSuppliersOptions(query = {}, context = {}) {
+  const models = context.models ?? { Supplier };
+  const search = query.search ? query.search.trim() : '';
+  const filter = { status: { $ne: 'ARCHIVED' } };
+
+  if (search) {
+    const norm = normalizeName(search);
+    const phoneNorm = normalizePhone(search).replace(/^\+/, '');
+    const or = [
+      { normalizedName: { $regex: `^${escaped(norm)}`, $options: 'i' } },
+      { contactPerson: { $regex: escaped(search), $options: 'i' } }
+    ];
+    if (phoneNorm) {
+      or.push({ phoneNormalized: { $regex: escaped(phoneNorm) } });
+    }
+    filter.$or = or;
+  }
+
+  const limit = Math.min(Number(query.limit) || 20, 50);
+  const items = await models.Supplier.find(filter)
+    .sort({ name: 1, _id: 1 })
+    .limit(limit)
+    .select({ name: 1, contactPerson: 1, phone: 1, city: 1, status: 1 })
+    .lean();
+
+  return items.map((item) => ({
+    id: String(item._id),
+    name: item.name,
+    contactPerson: item.contactPerson,
+    phone: item.phone,
+    city: item.city
+  }));
 }
 
 export async function getSupplierDetails(id, includes = [], context = {}) {
@@ -72,16 +161,23 @@ export async function getSupplierDetails(id, includes = [], context = {}) {
     result.account = toAccountDto(account);
   }
   if (includes.includes('recentEntries')) {
-    const entries = await models.SupplierAccountEntry.find({ supplierId: id })
-      .sort({ occurredOn: -1, sequenceNo: -1 })
-      .limit(10)
-      .lean();
+    const [entries, totalEntries] = await Promise.all([
+      models.SupplierAccountEntry.find({ supplierId: id })
+        .populate('recordedBy', 'name')
+        .populate('updatedBy', 'name')
+        .sort({ occurredOn: -1, sequenceNo: -1 })
+        .limit(10)
+        .lean(),
+      typeof models.SupplierAccountEntry.countDocuments === 'function'
+        ? models.SupplierAccountEntry.countDocuments({ supplierId: id })
+        : Promise.resolve(null)
+    ]);
     result.recentEntries = {
       items: entries.map(toEntryDto),
       pageMeta: buildPageMeta({
         page: 1,
         limit: 10,
-        totalItems: entries.length,
+        totalItems: totalEntries ?? entries.length,
         sort: { occurredOn: -1, sequenceNo: -1 }
       })
     };
@@ -116,6 +212,8 @@ export async function listSupplierEntries(supplierId, filters = {}, context = {}
     };
   const [entries, totalItems, account] = await Promise.all([
     models.SupplierAccountEntry.find(match)
+      .populate('recordedBy', 'name')
+      .populate('updatedBy', 'name')
       .sort({ occurredOn: -1, sequenceNo: -1, _id: -1 })
       .skip(skip)
       .limit(limit)
@@ -139,10 +237,10 @@ export async function listSupplierEntries(supplierId, filters = {}, context = {}
 export async function listSupplierSummaries(context = {}) {
   const model = context.supplierModels?.Supplier ?? Supplier;
   const suppliers = await model
-    .find({})
+    .find({ status: { $ne: 'ARCHIVED' } })
     .select({ name: 1, contactPerson: 1, phone: 1 })
     .sort({ name: 1, _id: 1 })
-    .limit(10)
+    .limit(200)
     .lean();
   return suppliers.map((supplier) => ({
     id: String(supplier._id),

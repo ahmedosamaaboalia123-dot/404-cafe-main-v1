@@ -1,0 +1,74 @@
+/* AUD-U01: Sovereign Audit Tabs Navigation Styles */
+/* Strict Industrial 0px Sharp Aesthetics (ADR-08 & ADR-42) */
+
+.audit-tabs-nav {
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+  border-bottom: 2px solid #332a24;
+  margin-bottom: 20px;
+  background-color: #faf8f5;
+  border-radius: 0px !important;
+}
+
+.audit-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 20px;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  color: #5c4e43;
+  background-color: transparent;
+  border: none;
+  border-bottom: 3px solid transparent;
+  margin-bottom: -2px;
+  cursor: pointer;
+  border-radius: 0px !important;
+  transition: all 0.15s ease-in-out;
+  outline: none;
+}
+
+.audit-tab-btn:hover {
+  color: #1a1410;
+  background-color: rgba(51, 42, 36, 0.05);
+}
+
+.audit-tab-btn:focus-visible {
+  outline: 2px solid #5a3825;
+  outline-offset: -2px;
+}
+
+.audit-tab-btn--active {
+  color: #ffffff;
+  background-color: #5a3825;
+  border-bottom-color: #332a24;
+}
+
+.audit-tab-btn--active:hover {
+  background-color: #4a2d1d;
+  color: #ffffff;
+}
+
+.audit-tab-icon {
+  flex-shrink: 0;
+}
+
+.audit-tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 0px !important;
+  background-color: rgba(0, 0, 0, 0.12);
+  color: inherit;
+  margin-right: 4px;
+}
+
+.audit-tab-btn--active .audit-tab-count {
+  background-color: rgba(255, 255, 255, 0.25);
+  color: #ffffff;
+}

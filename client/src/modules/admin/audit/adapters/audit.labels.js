@@ -21,6 +21,12 @@ export const EXTRA_EVENT_LABELS = Object.freeze({
   TABLE_SERVICE_CANCELLED: 'إلغاء خدمة طاولة', TABLE_SERVICE_ORDER_ATTACHED: 'ربط طلب بخدمة طاولة', TABLE_SESSION_CANCELLED: 'إلغاء جلسة طاولة',
   ROLE_UPDATED: 'تعديل دور وظيفي', ROLE_DELETED: 'حذف دور وظيفي', ROLE_PERMISSIONS_REPLACED: 'تعديل صلاحيات دور',
   EMPLOYEE_DEVICE_APPROVED: 'اعتماد جهاز موظف', EMPLOYEE_DEVICE_BLOCKED: 'حظر جهاز موظف', EMPLOYEE_DEVICE_PENDING: 'إعادة جهاز لانتظار الاعتماد',
+  PRODUCT_CREATED: 'إنشاء صنف جديد', PRODUCT_UPDATED: 'تعديل بيانات صنف', PRODUCT_DELETED: 'حذف صنف',
+  KITCHEN_TICKET_PRINTED: 'طباعة بون المطبخ', KITCHEN_ORDER_PREPARED: 'اكتمال تحضير الطلب بالمطبخ',
+  TABLE_TRANSFERRED: 'نقل طلب لطاولة أخرى', TABLE_MERGED: 'دمج طاولات',
+  AUDIT_EXPORT_CSV: 'تصدير سجل الرقابة CSV',
+  EMPLOYEE_CHECKIN: 'تسجيل حضور موظف', EMPLOYEE_CHECKOUT: 'تسجيل انصراف موظف',
+  CUSTOMER_CREATED: 'إضافة عميل جديد'
 });
 export function formatAuditTime(value) {
   if (!value || Number.isNaN(new Date(value).getTime())) return 'وقت غير متاح';

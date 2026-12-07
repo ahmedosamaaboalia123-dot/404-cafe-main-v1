@@ -5,7 +5,7 @@ const paymentSchema = new mongoose.Schema(
   {
     orderId: { type: mongoose.Schema.Types.ObjectId, required: true, index: true },
     paymentNo: { type: String, required: true, unique: true },
-    method: { type: String, enum: ['CASH'], required: true, default: 'CASH' },
+    method: { type: String, enum: ['CASH', 'CARD'], required: true, default: 'CASH' },
     collectionMode: { type: String, enum: ['DIRECT', 'COD'], required: true },
     status: {
       type: String,

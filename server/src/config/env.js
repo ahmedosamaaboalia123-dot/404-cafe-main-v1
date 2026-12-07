@@ -8,6 +8,7 @@ const booleanString = z.enum(['true', 'false']).transform((value) => value === '
 const corsOrigins = z
   .string()
   .default('http://localhost:3000')
+  .transform((value) => value.trim().replace(/^['"]+|['"]+$/g, ''))
   .superRefine((value, ctx) => {
     for (const part of value
       .split(',')
@@ -28,7 +29,7 @@ const envSchema = z.object({
     .regex(/^\/[a-z0-9/-]+$/)
     .default('/api/v1'),
   MONGODB_URI: z.string().min(1),
-  MONGODB_CONNECT_TIMEOUT_MS: z.coerce.number().int().min(100).max(30000).default(5000),
+  MONGODB_CONNECT_TIMEOUT_MS: z.coerce.number().int().min(100).max(60000).default(15000),
   HTTP_REQUEST_TIMEOUT_MS: z.coerce.number().int().min(500).max(30000).default(1000),
   HTTP_SHUTDOWN_GRACE_MS: z.coerce.number().int().min(1000).max(60000).default(10000),
   CORS_ORIGINS: corsOrigins,
@@ -51,8 +52,9 @@ const envSchema = z.object({
   CLOUDINARY_FOLDER: z.string().trim().default('products'),
   ENABLE_WORKERS: booleanString.default('true'),
   AUTH_ACCESS_SECRET: z.string().min(32).default('development-access-secret-change-me-32'),
-  AUTH_ACCESS_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(900),
-  AUTH_REFRESH_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(30)
+  AUTH_ACCESS_TTL_SECONDS: z.coerce.number().int().min(60).max(86400).default(3600),
+  AUTH_REFRESH_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(30),
+  AUTH_REFRESH_TTL_HOURS: z.coerce.number().min(1).max(2160).default(168)
 });
 
 export function loadEnv(source = process.env) {
@@ -64,10 +66,29 @@ export function loadEnv(source = process.env) {
   // The localhost default is a development convenience. In production an
   // explicit origin list is required so the API is never exposed to the wrong
   // website (or to no website) by accident.
-  if (result.data.NODE_ENV === 'production' && source.CORS_ORIGINS === undefined)
-    throw new Error(
-      'Invalid environment configuration: CORS_ORIGINS must be set explicitly in production'
-    );
+  if (result.data.NODE_ENV === 'production') {
+    if (source.CORS_ORIGINS === undefined) {
+      throw new Error(
+        'Invalid environment configuration: CORS_ORIGINS must be set explicitly in production'
+      );
+    }
+    if (
+      source.AUTH_ACCESS_SECRET === 'development-access-secret-change-me-32' ||
+      (typeof source.AUTH_ACCESS_SECRET === 'string' && source.AUTH_ACCESS_SECRET.includes('change-me'))
+    ) {
+      throw new Error(
+        'Invalid environment configuration: AUTH_ACCESS_SECRET cannot use the development placeholder in production'
+      );
+    }
+    if (
+      source.MEDIA_URL_SECRET === 'development-media-secret-change-me-32' ||
+      (typeof source.MEDIA_URL_SECRET === 'string' && source.MEDIA_URL_SECRET.includes('change-me'))
+    ) {
+      throw new Error(
+        'Invalid environment configuration: MEDIA_URL_SECRET cannot use the development placeholder in production'
+      );
+    }
+  }
   return Object.freeze({
     environment: result.data.NODE_ENV,
     port: result.data.PORT,
@@ -111,7 +132,9 @@ export function loadEnv(source = process.env) {
     auth: Object.freeze({
       accessSecret: result.data.AUTH_ACCESS_SECRET,
       accessTtlSeconds: result.data.AUTH_ACCESS_TTL_SECONDS,
-      refreshTtlDays: result.data.AUTH_REFRESH_TTL_DAYS
+      refreshTtlDays: result.data.AUTH_REFRESH_TTL_DAYS,
+      refreshTtlHours: result.data.AUTH_REFRESH_TTL_HOURS,
+      refreshTtlMs: result.data.AUTH_REFRESH_TTL_HOURS * 3_600_000
     }),
     workersEnabled: result.data.ENABLE_WORKERS
   });
@@ -130,4 +153,23 @@ export function redactConfig(config) {
     },
     auth: { ...config.auth, accessSecret: '[REDACTED]' }
   };
+}
+
+/**
+ * Strict production startup validation gate (DEP-05)
+ * Halts server boot immediately if required production secrets are absent or weak.
+ */
+export function assertProductionReadiness(source = process.env) {
+  if (source.NODE_ENV !== 'production') return true;
+  if (!source.AUTH_ACCESS_SECRET || source.AUTH_ACCESS_SECRET.length < 32 || source.AUTH_ACCESS_SECRET.includes('change-me')) {
+    throw new Error('Production boot failure: AUTH_ACCESS_SECRET must be explicitly set to a 32+ char secure secret');
+  }
+  if (!source.MEDIA_URL_SECRET || source.MEDIA_URL_SECRET.length < 32 || source.MEDIA_URL_SECRET.includes('change-me')) {
+    throw new Error('Production boot failure: MEDIA_URL_SECRET must be explicitly set to a 32+ char secure secret');
+  }
+  if (!source.MONGODB_URI || !source.MONGODB_URI.startsWith('mongodb')) {
+    throw new Error('Production boot failure: MONGODB_URI is required and must be a valid MongoDB connection string');
+  }
+  const config = loadEnv(source);
+  return true;
 }

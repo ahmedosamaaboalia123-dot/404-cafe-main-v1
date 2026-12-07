@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   X,
@@ -9,12 +9,26 @@ import {
   Coffee,
 } from "lucide-react";
 import { useTable } from "../context/TableContext";
-import { AVAILABLE_TABLES } from "../data/tableData";
+import { AVAILABLE_TABLES, fetchLiveTables } from "../data/tableData";
 
 export default function TableSelectorModal({ isOpen, onClose }) {
   const navigate = useNavigate();
   const { tableNumber, changeTableNumber } = useTable();
   const [selectedSection, setSelectedSection] = useState("all");
+  const [tablesList, setTablesList] = useState(AVAILABLE_TABLES);
+
+  // TBL-U15: Fetch dynamic live table configurations from server
+  useEffect(() => {
+    let mounted = true;
+    fetchLiveTables().then((live) => {
+      if (mounted && Array.isArray(live) && live.length > 0) {
+        setTablesList(live);
+      }
+    });
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   if (!isOpen) return null;
 
@@ -24,7 +38,7 @@ export default function TableSelectorModal({ isOpen, onClose }) {
     { id: "terrace", title: "التراس الخارجي" },
   ];
 
-  const filteredTables = AVAILABLE_TABLES.filter((tbl) => {
+  const filteredTables = tablesList.filter((tbl) => {
     if (selectedSection === "inside") return tbl.section.includes("الداخلية");
     if (selectedSection === "terrace") return tbl.section.includes("الخارجي") || tbl.section.includes("المذاكرة");
     return true;

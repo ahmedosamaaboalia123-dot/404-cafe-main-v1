@@ -19,7 +19,7 @@
 .employee-detail-card {
   background: #fff;
   border: 1px solid #eadfd3;
-  border-radius: 14px;
+  border-radius: 0px;
   padding: 16px;
   box-shadow: 0 3px 14px #573b2510;
 }
@@ -42,20 +42,32 @@
   margin-inline-start: auto;
   background: #f4ece4;
   padding: 3px 9px;
-  border-radius: 20px;
+  border-radius: 0px;
   font-size: 11px;
 }
 
 .employee-summary {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
   gap: 10px;
+}
+
+@media (max-width: 768px) {
+  .employee-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
+
+@media (max-width: 420px) {
+  .employee-summary {
+    grid-template-columns: 1fr !important;
+  }
 }
 
 .employee-summary > article {
   background: #fff;
   border: 1px solid #eadfd3;
-  border-radius: 12px;
+  border-radius: 0px;
   padding: 13px;
   display: grid;
   gap: 4px;
@@ -66,8 +78,16 @@
   color: #806e62;
 }
 
-.employee-summary strong {
+.employee-summary strong,
+.employee-table-scroll td.tabular-cell,
+.employee-date input,
+.password-reveal,
+.employee-wage,
+.employee-time {
   font-size: 18px;
+  font-family: var(--font-mono, "SF Mono", "Consolas", monospace);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
 }
 
 .employee-filters {
@@ -84,6 +104,21 @@
   flex: 1 1 180px;
 }
 
+.employee-filters input,
+.employee-filters select,
+.employee-filters button,
+.employee-form-card input,
+.employee-form-card select,
+.employee-form-card button,
+.employee-table-card input,
+.employee-table-card select,
+.employee-table-card button,
+.employee-fieldset-inputs input,
+.employee-fieldset-inputs select,
+.employee-fieldset-inputs button {
+  border-radius: 0px !important;
+}
+
 .employee-date {
   display: grid;
   gap: 5px;
@@ -94,7 +129,7 @@
 .employee-date input {
   min-height: 38px;
   border: 1px solid #dfd2c5;
-  border-radius: 9px;
+  border-radius: 0px;
   padding: 7px 10px;
   font: inherit;
   background: #fff;
@@ -130,90 +165,216 @@
 
 .employee-table-scroll {
   width: 100%;
-  overflow: auto;
+  overflow-x: auto;
+  overflow-y: hidden;
   border: 1px solid #eee4da;
-  border-radius: 10px;
+  border-radius: 0px;
 }
 
 .employee-table-scroll table {
   width: 100%;
-  min-width: 720px;
+  min-width: 1080px;
   border-collapse: collapse;
-  font-size: 11.5px;
+  font-size: 12px;
+  font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
 .employee-table-scroll th,
 .employee-table-scroll td {
-  padding: 10px;
+  height: 38px;
+  max-height: 40px;
+  padding: 6px 10px;
   text-align: right;
   white-space: nowrap;
   border-bottom: 1px solid #eee4da;
   vertical-align: middle;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
 }
 
 .employee-table-scroll th {
-  background: #f8f3ed;
-  color: #685448;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #f5ede4;
+  color: #4b2f22;
+  box-shadow: inset 0 -1px 0 #dfd2c5;
+}
+
+/* EMP-U02: Zebra striping for dense accounting tables */
+.employee-table-scroll tbody tr:nth-child(even) {
+  background: #faf6f2;
+}
+
+.employee-table-scroll tbody tr:hover {
+  background: #f0e6dc !important;
+}
+
+/* EMP-U06: Fieldset industrial styling for touch screens */
+.employee-fieldsets-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  align-items: stretch;
+  margin-bottom: 14px;
+}
+
+@media (max-width: 900px) {
+  .employee-fieldsets-row {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+}
+
+.employee-fieldset {
+  border: 1px solid #dfd2c5;
+  border-radius: 0px !important;
+  padding: 14px 16px;
+  margin-bottom: 0;
+  background: #fdfbf8;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  height: 100%;
+}
+
+.employee-fieldset legend {
+  font-size: 12px;
+  font-weight: 700;
+  color: #4b2f22;
+  padding: 3px 10px;
+  background: #fff;
+  border: 1px solid #dfd2c5;
+  border-radius: 0px;
+}
+
+.employee-fieldset-inputs {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 8px;
+  flex: 1;
+}
+
+.employee-fieldset-inputs .input-field input,
+.employee-fieldset-inputs .select-field select,
+.employee-fieldset-inputs select {
+  border-radius: 0px !important;
+  height: 38px;
+  min-height: 38px;
+  font-size: 13px;
+  border-color: #dfd2c5;
+}
+
+.employee-fieldset-inputs .input-field input:focus,
+.employee-fieldset-inputs .select-field select:focus {
+  border-color: #4b2f22;
+  box-shadow: 0 0 0 1px #4b2f22;
+}
+
+.employee-fieldset-inputs .input-field label,
+.employee-fieldset-inputs .select-field label {
+  font-size: 12px;
+  font-weight: 700;
+  color: #4b2f22;
+  margin-bottom: 2px;
+}
+
+/* EMP-U14: Skeleton bar shimmer loader */
+.skeleton-bar {
+  background: linear-gradient(90deg, #f0e6dc 25%, #faf6f2 50%, #f0e6dc 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.5s infinite;
+  border-radius: 0px;
+}
+
+@keyframes shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
 }
 
 .employee-status,
 .device-status,
 .attendance-status {
   display: inline-flex;
-  padding: 4px 9px;
-  border-radius: 20px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0px !important;
+  padding: 2px 7px;
+  font-size: 11px;
   font-weight: 700;
+  border: 1px solid transparent;
+  line-height: 1.3;
 }
 
+/* EMP-U12: WCAG 2.1 AA certified high-contrast badge colors */
 .employee-status--active,
 .device-status--approved,
 .attendance-status--closed {
-  background: #e7f6ec;
-  color: #247342;
+  background: #edf7f0;
+  color: #0d5322;
+  border-color: #9ad4a6;
 }
 
 .employee-status--inactive,
+.employee-status--locked,
 .device-status--blocked {
-  background: #fdecec;
-  color: #b22f34;
+  background: #faeaeb;
+  color: #8a1318;
+  border-color: #f2b8bb;
 }
 
 .device-status--pending,
 .attendance-status--open {
-  background: #fff3d9;
-  color: #9a651c;
+  background: #fff4d4;
+  color: #6d4400;
+  border-color: #f5d580;
 }
 
 .employee-view {
-  border: 0;
-  border-radius: 9px;
-  min-height: 34px;
-  padding: 7px 13px;
+  border: 1px solid #dfd2c5;
+  border-radius: 0px !important;
+  min-height: 28px;
+  max-height: 30px;
+  padding: 3px 8px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 5px;
   cursor: pointer;
   font: inherit;
+  font-size: 11.5px;
   font-weight: 700;
   background: #f4ece4;
   color: #4b2f22;
+  white-space: nowrap;
+  flex-shrink: 0;
+  box-sizing: border-box;
+}
+
+.employee-view:hover:not(:disabled) {
+  background: #eadfd3;
 }
 
 .employee-delete {
   border: 1px solid #f3c1c1;
-  border-radius: 9px;
-  min-height: 44px;
-  padding: 7px 13px;
+  border-radius: 0px !important;
+  min-height: 28px;
+  max-height: 30px;
+  padding: 3px 8px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 5px;
   cursor: pointer;
   font: inherit;
+  font-size: 11.5px;
   font-weight: 700;
   background: #fdecec;
   color: #b3261e;
+  white-space: nowrap;
+  flex-shrink: 0;
+  box-sizing: border-box;
 }
 
 .employee-delete:hover:not(:disabled) {
@@ -236,7 +397,7 @@
 .device-actions input {
   min-height: 34px;
   border: 1px solid #dfd2c5;
-  border-radius: 9px;
+  border-radius: 0px;
   padding: 5px 9px;
   font: inherit;
   font-size: 11px;
@@ -252,7 +413,7 @@
 
 .employee-alert {
   padding: 9px 12px;
-  border-radius: 9px;
+  border-radius: 0px;
   font-size: 12px;
 }
 
@@ -289,7 +450,7 @@
   display: grid;
   gap: 8px;
   border: 1px dashed #dfd2c5;
-  border-radius: 10px;
+  border-radius: 0px;
   padding: 10px;
 }
 
@@ -311,7 +472,7 @@
 
 .role-catalog__group {
   border: 1px solid #eadfd3;
-  border-radius: 10px;
+  border-radius: 0px;
   padding: 10px;
   display: grid;
   gap: 6px;
@@ -362,7 +523,6 @@
     grid-template-columns: 1fr;
   }
 
-  .employee-view,
   .device-actions input {
     min-height: 44px;
   }
@@ -405,18 +565,11 @@
 }
 
 .employee-table-scroll table {
-  min-width: 680px;
-}
-
-/* Let the long free-text columns wrap so the table needs less sideways scroll. */
-.employee-table-scroll td:nth-child(3),
-.employee-table-scroll td:nth-child(4) {
-  white-space: normal;
-  min-width: 150px;
-  max-width: 280px;
+  min-width: 1080px !important;
 }
 
 .employee-summary > article,
+.employee-fieldsets-row > *,
 .employee-form-grid > *,
 .employee-detail-grid > * {
   min-width: 0;

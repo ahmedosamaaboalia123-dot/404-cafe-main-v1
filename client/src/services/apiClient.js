@@ -147,6 +147,15 @@ apiClient.interceptors.response.use(
         signalAvailable();
     }
 
+    // Silent retry for server cold-start 503 (e.g. LiteSpeed waking Node after idle).
+    const isColdStart503 =
+        error.response?.status === 503 &&
+        (error.response?.data?.status === "starting" || !error.response?.data?.error?.code);
+    if(isColdStart503 && error.config && (error.config._coldStartRetries || 0) < 2){
+        error.config._coldStartRetries = (error.config._coldStartRetries || 0) + 1;
+        return sleep(1200).then(() => apiClient(error.config));
+    }
+
     // One silent retry for transient network drops before surfacing the error.
     if(noResponse && canAutoRetry(error.config)){
         error.config._networkRetried = true;
@@ -156,12 +165,17 @@ apiClient.interceptors.response.use(
 
     const originalRequest = error.config;
     const isAuthRequest = originalRequest?.url?.includes("/auth/login") || originalRequest?.url?.includes("/auth/refresh");
+    const isGuestRequest = Boolean(
+        originalRequest?.headers?.["X-Table-Token"] ||
+        originalRequest?.headers?.["x-table-token"] ||
+        originalRequest?.url?.includes("/table-experience/")
+    );
 
     // Session lifecycle is owned by v1Client: refresh through the shared
     // single-flight (safe with refresh rotation) and never wipe stored
     // tokens from this legacy client, so a stale parallel request cannot
     // burn the rotated refresh token or log a valid session out.
-    if(error.response?.status === 401 && !isAuthRequest && !originalRequest?._retry){
+    if(error.response?.status === 401 && !isAuthRequest && !isGuestRequest && !originalRequest?._retry){
         originalRequest._retry = true;
 
         return sharedRefresh()

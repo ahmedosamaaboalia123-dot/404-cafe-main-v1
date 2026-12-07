@@ -1,35 +1,240 @@
-.drawer-page{direction:rtl;min-width:0;color:#30251f}.drawer-shell{display:grid;gap:13px;padding:14px 20px 28px}.drawer-card,.drawer-head,.drawer-open-card,.drawer-forms form{background:#fff;border:1px solid #eadfd3;border-radius:14px;padding:15px;box-shadow:0 3px 14px #573b2510}.drawer-alert{padding:9px 12px;border-radius:9px;font-size:12px}.drawer-alert.error{background:#fdecec;color:#a72d31}.drawer-alert.success{background:#e7f6ec;color:#247342}.drawer-open-card{max-width:520px;width:100%;margin:35px auto;text-align:center;display:grid;justify-items:center;gap:8px}.drawer-open-card h2,.drawer-open-card p{margin:0}.drawer-open-card p{font-size:12px;color:#806e62}.drawer-open-card form{width:min(100%,330px);display:grid;gap:10px;margin-top:10px}.drawer-open-card label,.drawer-forms label{display:grid;gap:5px;text-align:right;font-size:11px;font-weight:700}.drawer-open-card input,.drawer-forms input{width:100%;min-height:38px;border:1px solid #dfd2c5;border-radius:9px;padding:7px 10px;font:inherit}.drawer-open-card button,.drawer-forms button,.drawer-head-actions button{border:0;border-radius:9px;min-height:38px;padding:7px 12px;display:inline-flex;align-items:center;justify-content:center;gap:6px;background:#4b2f22;color:#fff;font:inherit;font-weight:700;cursor:pointer}.drawer-head{display:flex;align-items:center;justify-content:space-between;gap:12px}.drawer-head h2{font-size:16px;margin:4px 0}.drawer-head p{font-size:11px;margin:0;color:#806e62}.drawer-live{display:inline-flex;background:#e7f6ec;color:#247342;border-radius:20px;padding:3px 9px;font-size:10px;font-weight:700}.drawer-head-actions{display:flex;gap:7px}.drawer-head-actions button{background:#f4ece4;color:#4b2f22}.drawer-head-actions .close{background:#4b2f22;color:#fff}.drawer-metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.drawer-metrics article{background:#fff;border:1px solid #eadfd3;border-radius:12px;padding:13px;display:grid;gap:4px}.drawer-metrics span{font-size:11px;color:#806e62}.drawer-metrics strong{font-size:18px}.drawer-metrics .in strong,.green{color:#247342}.drawer-metrics .out strong,.red{color:#b22f34}.drawer-metrics .balance{background:#4b2f22;color:#fff}.drawer-metrics .balance span{color:#e7d9ce}.drawer-forms{display:grid;grid-template-columns:1fr 1fr;gap:10px}.drawer-forms form{display:grid;grid-template-columns:1fr 1fr auto;gap:9px;align-items:end}.drawer-forms h3{grid-column:1/-1;display:flex;align-items:center;gap:7px;font-size:13px;margin:0}.drawer-forms h3 svg{width:17px;color:#247342}.drawer-forms .expense{background:#b22f34}.drawer-card h3{font-size:13px;margin:0 0 11px}.drawer-table-scroll{width:100%;overflow:auto;border:1px solid #eee4da;border-radius:10px}.drawer-table-scroll table{width:100%;min-width:850px;border-collapse:collapse;font-size:11px}.drawer-table-scroll th,.drawer-table-scroll td{padding:9px 10px;text-align:right;white-space:nowrap;border-bottom:1px solid #eee4da}.drawer-table-scroll th{background:#f8f3ed;color:#685448}.drawer-status{display:inline-flex;padding:4px 9px;border-radius:20px;font-weight:700}.drawer-status.open{background:#e7f6ec;color:#247342}.drawer-status.closed{background:#eee9e4;color:#6e625a}.drawer-empty{text-align:center;color:#88766b;font-size:11px}@media(max-width:1000px){.drawer-metrics{grid-template-columns:repeat(2,1fr)}.drawer-forms{grid-template-columns:1fr}}@media(max-width:600px){.drawer-shell{padding:10px}.drawer-head{align-items:flex-start;flex-direction:column}.drawer-head-actions{width:100%}.drawer-head-actions button{flex:1;min-height:44px}.drawer-metrics{grid-template-columns:1fr 1fr}.drawer-metrics strong{font-size:15px}.drawer-forms form{grid-template-columns:1fr}.drawer-forms button,.drawer-open-card button{min-height:44px}.drawer-card,.drawer-head,.drawer-open-card,.drawer-forms form{padding:12px}}@media(max-width:380px){.drawer-metrics{grid-template-columns:1fr}}
-
 /* ==========================================================================
-   RESPONSIVE / MOBILE HARDENING
-   --------------------------------------------------------------------------
-   Fixes:
-   - the movement form used a 3-track grid for 4 inputs + button, so the 4th
-     field and the submit button wrapped onto a second, ragged row;
-   - money inputs were 38px tall (below the 44px touch target rule);
-   - the two 11-column tables relied on nowrap at a fixed 850px min-width, which
-     forced wide horizontal scrolling and could push the page itself sideways;
-   - summary cards could overflow at 320-360px.
+   DRAWER PAGE STYLES - 404 COFFEE MANAGEMENT SYSTEM
+   Strict Enterprise ERP Standards (ADR-08, ADR-09, ADR-10)
+   - 0px Sharp Industrial Border Radius
+   - 38px-40px Row Heights for High Density Tables
+   - Tabular Numerals font-variant-numeric: tabular-nums
    ========================================================================== */
 
-/* Never let a grid/flex child force the page wider than the viewport. */
-.drawer-shell,
-.drawer-card,
-.drawer-head,
-.drawer-open-card,
-.drawer-forms,
-.drawer-forms form {
+.drawer-page {
+  direction: rtl;
   min-width: 0;
-  max-width: 100%;
+  color: #30251f;
+  font-feature-settings: 'tnum' 1, 'cv05' 1, 'zero' 1;
 }
 
 .drawer-shell {
-  overflow-x: clip;
+  display: grid;
+  gap: 12px;
+  padding: 14px 20px 28px;
+  min-width: 0;
+  max-width: 100%;
+  width: 100%;
 }
 
-/* Movement form: 2x2 fields + a full-width submit button, at every width. */
+.tab-pane {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.drawer-card,
+.drawer-head,
+.drawer-open-card,
 .drawer-forms form {
+  background: #fff;
+  border: 1px solid #EDE3DA;
+  border-radius: 0px !important;
+  padding: 15px;
+  box-shadow: 0 1px 3px rgba(43, 33, 27, 0.05);
+}
+
+.drawer-alert {
+  padding: 9px 12px;
+  border-radius: 0px !important;
+  font-size: 12px;
+  border: 1px solid transparent;
+}
+
+.drawer-alert.error {
+  background: #fdecec;
+  color: #a72d31;
+  border-color: #f5c6cb;
+}
+
+.drawer-alert.success {
+  background: #e7f6ec;
+  color: #247342;
+  border-color: #c3e6cb;
+}
+
+.drawer-open-card {
+  max-width: 520px;
+  width: 100%;
+  margin: 25px auto;
+  text-align: center;
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+}
+
+.drawer-open-card h2,
+.drawer-open-card p {
+  margin: 0;
+}
+
+.drawer-open-card p {
+  font-size: 12px;
+  color: #806e62;
+}
+
+.drawer-open-card form {
+  width: min(100%, 340px);
+  display: grid;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.drawer-open-card label,
+.drawer-forms label {
+  display: grid;
+  gap: 5px;
+  text-align: right;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.drawer-open-card input,
+.drawer-forms input,
+.drawer-forms select {
+  width: 100%;
+  min-height: 38px;
+  border: 1px solid #dfd2c5;
+  border-radius: 0px !important;
+  padding: 7px 10px;
+  font: inherit;
+  background: #fff;
+}
+
+.drawer-open-card button,
+.drawer-forms button,
+.drawer-head-actions button {
+  border: 0;
+  border-radius: 0px !important;
+  min-height: 38px;
+  padding: 7px 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: #4b2f22;
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.drawer-open-card button:hover,
+.drawer-forms button:hover,
+.drawer-head-actions button:hover {
+  background: #361f14;
+}
+
+.drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.drawer-head h2 {
+  font-size: 16px;
+  margin: 4px 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.drawer-head p {
+  font-size: 11px;
+  margin: 0;
+  color: #806e62;
+}
+
+.drawer-live {
+  display: inline-flex;
+  background: #e7f6ec;
+  color: #247342;
+  border-radius: 0px !important;
+  border: 1px solid #c3e6cb;
+  padding: 2px 8px;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.drawer-head-actions {
+  display: flex;
+  gap: 7px;
+}
+
+.drawer-head-actions button {
+  background: #f4ece4;
+  color: #4b2f22;
+}
+
+.drawer-head-actions .close {
+  background: #4b2f22;
+  color: #fff;
+}
+
+.drawer-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+}
+
+.drawer-metrics article {
+  background: #fff;
+  border: 1px solid #EDE3DA;
+  border-radius: 0px !important;
+  padding: 12px 14px;
+  display: grid;
+  gap: 4px;
+}
+
+.drawer-metrics span {
+  font-size: 11px;
+  color: #806e62;
+}
+
+.drawer-metrics strong {
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+}
+
+.drawer-metrics .in strong,
+.green {
+  color: #247342;
+  font-variant-numeric: tabular-nums;
+}
+
+.drawer-metrics .out strong,
+.red {
+  color: #b22f34;
+  font-variant-numeric: tabular-nums;
+}
+
+.drawer-metrics .balance {
+  background: #4b2f22;
+  color: #fff;
+  border-color: #4b2f22;
+}
+
+.drawer-metrics .balance span {
+  color: #e7d9ce;
+}
+
+.drawer-forms {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.drawer-forms form {
+  display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
   align-items: end;
 }
 
@@ -38,73 +243,271 @@
   width: 100%;
 }
 
-/* Tables scroll inside their card, never on the page. */
+.drawer-forms h3 {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  margin: 0;
+}
+
+.drawer-forms h3 svg {
+  width: 17px;
+  color: #247342;
+}
+
+.drawer-forms .expense {
+  background: #b22f34;
+}
+
+.drawer-forms .expense:hover {
+  background: #8e2327;
+}
+
+.drawer-card h3 {
+  font-size: 13px;
+  margin: 0 0 11px;
+}
+
+/* High Density Tables - 38px-40px Row Heights (ADR-10) */
 .drawer-table-scroll {
-  min-width: 0;
-  max-width: 100%;
+  width: 100%;
   overflow-x: auto;
+  border: 1px solid #EDE3DA;
+  border-radius: 0px !important;
   overscroll-behavior-x: contain;
   -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin !important;
+  scrollbar-color: #8b5a32 #f3ece5 !important;
+}
+
+.drawer-table-scroll::-webkit-scrollbar {
+  display: block !important;
+  height: 8px !important;
+  width: 8px !important;
+}
+
+.drawer-table-scroll::-webkit-scrollbar-track {
+  background: #f8f3ed !important;
+}
+
+.drawer-table-scroll::-webkit-scrollbar-thumb {
+  background: #8b5a32 !important;
+  border-radius: 4px;
 }
 
 .drawer-table-scroll table {
-  min-width: 640px;
-  font-size: 11.5px;
+  width: 100%;
+  min-width: 850px;
+  border-collapse: collapse;
+  font-size: 12px;
 }
 
-/* Let the free-text column wrap so the table needs far less horizontal scroll. */
+.drawer-table-scroll th,
+.drawer-table-scroll td {
+  height: 38px;
+  padding: 4px 10px;
+  text-align: right;
+  white-space: nowrap;
+  border-bottom: 1px solid #EDE3DA;
+  box-sizing: border-box;
+  font-variant-numeric: tabular-nums;
+}
+
+.drawer-table-scroll th {
+  background: #F8F3ED;
+  color: #685448;
+  font-weight: 700;
+  height: 38px;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+
+.drawer-table-scroll tbody tr:hover {
+  background: #F5EFE8;
+}
+
 .drawer-table-scroll td:nth-child(4) {
   white-space: normal;
-  min-width: 160px;
-  max-width: 320px;
+  min-width: 150px;
+  max-width: 300px;
 }
 
-.drawer-metrics article {
-  min-width: 0;
-  overflow-wrap: anywhere;
+.drawer-status {
+  display: inline-flex;
+  padding: 2px 7px;
+  border-radius: 0px !important;
+  font-weight: 700;
+  font-size: 10.5px;
+  border: 1px solid transparent;
 }
 
-.drawer-metrics strong {
-  overflow-wrap: anywhere;
-  line-height: 1.25;
+.drawer-status.open {
+  background: #e7f6ec;
+  color: #247342;
+  border-color: #c3e6cb;
+}
+
+.drawer-status.closed {
+  background: #eee9e4;
+  color: #6e625a;
+  border-color: #dfd7cf;
+}
+
+/* DRW-U07: High-Contrast Sharp Reconciliation Status Badges */
+.drawer-status.matched {
+  background: #dcfce7;
+  color: #15803d;
+  border-color: #86efac;
+}
+
+.drawer-status.shortage {
+  background: #fee2e2;
+  color: #b91c1c;
+  border-color: #fca5a5;
+  font-weight: 800;
+}
+
+.drawer-status.surplus {
+  background: #fef3c7;
+  color: #b45309;
+  border-color: #fde68a;
+  font-weight: 800;
+}
+
+.drawer-status.pending {
+  background: #f1f5f9;
+  color: #475569;
+  border-color: #cbd5e1;
+}
+
+.drawer-method-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 6px;
+  font-size: 10px;
+  font-weight: 700;
+  border-radius: 0px !important;
+  border: 1px solid transparent;
+}
+
+.drawer-method-badge.cash {
+  background: #e7f6ec;
+  color: #247342;
+  border-color: #c3e6cb;
+}
+
+.drawer-method-badge.card {
+  background: #e8f0fe;
+  color: #1967d2;
+  border-color: #c2d7fa;
+}
+
+.drawer-method-badge.instapay {
+  background: #fef3e6;
+  color: #b05b00;
+  border-color: #fbdcb5;
+}
+
+.drawer-method-badge.wallet {
+  background: #f3e8fd;
+  color: #7627bb;
+  border-color: #e1c5f8;
+}
+
+.drawer-difference-hint {
+  background: #fbf5ee;
+  border: 1px dashed #d5bfae;
+  padding: 7px 11px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #5a4234;
+  border-radius: 0px !important;
+  margin: 6px 0;
+}
+
+.drawer-empty {
+  text-align: center;
+  color: #88766b;
+  font-size: 12px;
+  padding: 20px;
+}
+
+/* ==========================================================================
+   DRW-U02: High-Density ERP Multi-Tab Navigation
+   ========================================================================== */
+.drawer-tabs {
+  display: flex;
+  gap: 2px;
+  background: #ede3da;
+  border-bottom: 2px solid #4b2f22;
+  padding: 0;
+  border-radius: 0px !important;
+  margin-bottom: 8px;
+}
+
+.drawer-tab-btn {
+  padding: 8px 16px;
+  font-size: 12px;
+  font-weight: 700;
+  border: 0;
+  border-radius: 0px !important;
+  background: #e3ded8;
+  color: #5c4738;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: background 0.15s, color 0.15s;
+}
+
+.drawer-tab-btn:hover {
+  background: #d8cfc5;
+}
+
+.drawer-tab-btn.active {
+  background: #4b2f22;
+  color: #ffffff;
+}
+
+.drawer-tab-btn .tab-badge {
+  background: rgba(255, 255, 255, 0.2);
+  padding: 1px 6px;
+  font-size: 10px;
+  border-radius: 0px !important;
+}
+
+/* ==========================================================================
+   DRW-U14: Sticky First Column in Wide Drawer Tables
+   ========================================================================== */
+.drawer-table-scroll table th:first-child,
+.drawer-table-scroll table td:first-child {
+  position: sticky;
+  right: 0;
+  z-index: 2;
+  box-shadow: -2px 0 4px rgba(43, 33, 27, 0.08);
+}
+
+.drawer-table-scroll table th:first-child {
+  z-index: 4;
+}
+
+/* ==========================================================================
+   DRW-U03: Cash Denominations Pad Styles
+   ========================================================================== */
+.cash-denom-pad,
+.cash-denom-pad * {
+  border-radius: 0px !important;
 }
 
 @media (max-width: 1000px) {
-  .drawer-forms form {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 760px) {
-  .drawer-open-card {
-    margin: 20px auto;
-  }
-
   .drawer-metrics {
-    gap: 8px;
+    grid-template-columns: repeat(2, 1fr);
   }
-
-  .drawer-metrics article {
-    padding: 10px;
-  }
-
-  /* Compact but still legible money labels/values. */
-  .drawer-metrics span {
-    font-size: 10.5px;
-  }
-
-  .drawer-metrics strong {
-    font-size: 14px;
-  }
-
-  .drawer-table-scroll table {
-    min-width: 560px;
-    font-size: 11px;
-  }
-
-  .drawer-table-scroll th,
-  .drawer-table-scroll td {
-    padding: 8px;
+  .drawer-forms {
+    grid-template-columns: 1fr;
   }
 }
 
@@ -113,64 +516,422 @@
     padding: 10px 10px 24px;
     gap: 10px;
   }
-
-  .drawer-card,
-  .drawer-head,
-  .drawer-open-card,
-  .drawer-forms form {
-    padding: 12px;
-  }
-
   .drawer-head {
     align-items: flex-start;
     flex-direction: column;
   }
-
   .drawer-head-actions {
     width: 100%;
   }
-
   .drawer-head-actions button {
     flex: 1;
     min-height: 44px;
   }
-
-  /* Single-column forms: vertical stacking is easier to hit with a thumb. */
   .drawer-forms form {
     grid-template-columns: minmax(0, 1fr);
   }
-
   .drawer-forms form > button,
   .drawer-open-card button {
     min-height: 44px;
   }
-
-  /* Amount fields keep the 44px touch target (they were 38px). */
   .drawer-open-card input,
-  .drawer-forms input {
+  .drawer-forms input,
+  .drawer-forms select {
     min-height: 44px;
-    font-size: 16px; /* prevents iOS zoom-on-focus */
-  }
-
-  .drawer-open-card label,
-  .drawer-forms label {
-    font-size: 11.5px;
+    font-size: 16px;
   }
 }
 
-@media (max-width: 400px) {
-  .drawer-metrics {
-    grid-template-columns: 1fr 1fr;
-  }
+/* ==========================================================================
+   Pre-Close Guard Banner & Blocking Modal Triggers (DRW-U22 / ADR-08 / ADR-41)
+   ========================================================================== */
+.drawer-preclose-guard-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: #fff8e6;
+  color: #8c5800;
+  border: 1px solid #ffd57e;
+  border-right: 4px solid #f59e0b;
+  border-radius: 0px !important;
+  padding: 12px 16px;
+  margin-bottom: 12px;
+  text-align: right;
+  font-size: 13px;
+}
 
-  .drawer-table-scroll table {
-    min-width: 480px;
+.drawer-preclose-guard-banner .guard-banner-content p {
+  margin: 4px 0 0;
+  color: #714200;
+}
+
+.drawer-preclose-guard-banner .guard-banner-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.drawer-preclose-guard-banner .guard-link-btn {
+  display: inline-block;
+  padding: 5px 12px;
+  background: #f59e0b;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  border-radius: 0px !important;
+  transition: background 0.15s ease;
+}
+
+.drawer-preclose-guard-banner .guard-link-btn:hover {
+  background: #d97706;
+}
+
+.btn-trigger-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: auto !important;
+  min-width: 200px;
+  height: 42px;
+  padding: 0 20px;
+  background: #a72d31 !important;
+  color: #ffffff !important;
+  font-size: 13.5px;
+  font-weight: 700;
+  border: 1px solid #8e2327 !important;
+  border-radius: 0px !important;
+  cursor: pointer;
+  margin: 0 !important;
+  white-space: nowrap !important;
+  flex-shrink: 0 !important;
+  box-shadow: 0 2px 6px rgba(167, 45, 49, 0.25);
+  transition: all 0.2s ease;
+}
+
+.btn-trigger-close:hover:not(:disabled) {
+  background: #8e2327 !important;
+  box-shadow: 0 4px 10px rgba(167, 45, 49, 0.35);
+}
+
+.btn-trigger-close:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  filter: grayscale(0.6);
+}
+
+.drawer-metrics article.balance.blind strong {
+  font-size: 11px;
+  color: #888;
+  font-weight: 600;
+}
+
+/* Thermal cash voucher: the same sheet is displayed in the modal and mounted
+   in #print-root during printing by PrintPortal. */
+.voucher-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.65);
+}
+
+.voucher-modal-container {
+  width: min(380px, 100%);
+  max-height: 90dvh;
+  overflow-y: auto;
+  padding: 20px;
+  border: 1px solid #111827;
+  background: #fff;
+}
+
+.thermal-voucher-sheet__type {
+  padding: 4px 0;
+  color: #fff;
+  background: #b91c1c;
+}
+
+.thermal-voucher-sheet__type[data-direction='in'] {
+  background: #15803d;
+}
+
+.thermal-voucher-sheet__reference { margin-top: 6px; font-size: 11px; }
+.thermal-voucher-sheet__date { margin-top: 2px; font-size: 10px; color: #4b5563; }
+
+.thermal-voucher-sheet__amount {
+  margin: 12px 0;
+  padding: 10px;
+  border: 2px solid #111827;
+  background: #f9fafb;
+  text-align: center;
+  font-size: 18px;
+  font-weight: 900;
+}
+
+.thermal-voucher-sheet__signatures {
+  display: grid;
+  gap: 18px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed #000;
+  font-size: 10px;
+}
+
+.voucher-modal-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.voucher-modal-actions button {
+  flex: 1;
+  min-height: 40px;
+  border: 1px solid #111827;
+  background: #111827;
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.voucher-modal-actions button + button {
+  background: #fff;
+  color: #374151;
+  border-color: #d1d5db;
+}
+
+/* ======================================================================
+   DRW-U13: Standard 80mm Thermal Print Styles & Sheet Classes
+   Continuous roll layout, monospace numbers, zero margins, sharp lines
+   ====================================================================== */
+
+.print-sheet__doc {
+  width: 74mm;
+  margin: 0 auto;
+  padding: 4mm 2mm;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Courier New", monospace;
+  font-size: 11px;
+  line-height: 1.35;
+  color: #000000;
+  background: #ffffff;
+}
+
+.print-sheet__head {
+  text-align: center;
+  border-bottom: 1px dashed #000000;
+  padding-bottom: 3mm;
+  margin-bottom: 3mm;
+}
+
+.print-sheet__brand {
+  font-size: 16px;
+  font-weight: 900;
+  letter-spacing: 0.5px;
+}
+
+.print-sheet__sub {
+  font-size: 11px;
+  font-weight: 700;
+  margin-top: 1mm;
+  color: #222;
+}
+
+.print-sheet__title {
+  font-size: 13px;
+  font-weight: 800;
+  margin: 2mm 0;
+  color: #000;
+}
+
+.print-sheet__meta {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1.5mm;
+  border-bottom: 1px dashed #000;
+  padding-bottom: 3mm;
+  margin-bottom: 3mm;
+}
+
+.print-sheet__meta div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.print-sheet__meta .label {
+  font-weight: 700;
+  color: #333;
+}
+
+.print-sheet__meta .value {
+  font-weight: 600;
+}
+
+.print-sheet__block {
+  margin-top: 3mm;
+}
+
+.print-sheet__table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 2mm;
+  font-size: 10px;
+}
+
+.print-sheet__table th,
+.print-sheet__table td {
+  padding: 1.5mm 1mm;
+  border-bottom: 1px dotted #ccc;
+  text-align: right;
+}
+
+.print-sheet__table th {
+  border-bottom: 1px solid #000;
+  font-weight: 800;
+}
+
+.print-sheet__table tfoot td {
+  border-top: 1px solid #000;
+  border-bottom: 1px solid #000;
+  font-weight: 800;
+  padding-top: 2mm;
+}
+
+.print-sheet__num {
+  font-variant-numeric: tabular-nums;
+  font-family: "Courier New", monospace;
+  text-align: right;
+}
+
+.print-sheet__empty {
+  text-align: center;
+  color: #666;
+  padding: 3mm 0;
+  font-style: italic;
+}
+
+@media print {
+  @page {
+    size: 80mm auto;
+    margin: 0mm;
+  }
+  html, body {
+    width: 80mm;
+    margin: 0;
+    padding: 0;
+    background: #fff !important;
+  }
+  .print-sheet__doc {
+    width: 74mm;
+    margin: 0 auto;
+    padding: 2mm 0;
   }
 }
 
-@media (max-width: 340px) {
-  .drawer-metrics {
-    grid-template-columns: 1fr;
+/* ==========================================================================
+   SP-35 ADDITIONS: Dense UI, Floating Toasts, BiDi Isolation & POS Ergonomics
+   ========================================================================== */
+
+/* DRW-U16: High-Density Empty States */
+.drawer-empty-state {
+  padding: 24px 16px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 0px !important;
+}
+
+/* DRW-U17: Floating Viewport Toasts */
+.drawer-toast-container {
+  position: fixed;
+  bottom: 24px;
+  left: 24px;
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 420px;
+  width: calc(100% - 48px);
+  pointer-events: none;
+}
+
+.drawer-toast {
+  pointer-events: auto;
+  padding: 10px 14px;
+  border-radius: 0px !important;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  font-size: 12.5px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border: 1px solid transparent;
+}
+
+.drawer-toast.error {
+  background: #fdecec;
+  color: #a72d31;
+  border-color: #f5c6cb;
+}
+
+.drawer-toast.success {
+  background: #e7f6ec;
+  color: #247342;
+  border-color: #c3e6cb;
+}
+
+/* DRW-U18: Live Shift Timer & Pulsing Alerts */
+.live-shift-timer {
+  border-radius: 0px !important;
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes timerPulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.85;
+    transform: scale(1.02);
   }
 }
+
+.timer-pulse {
+  animation: timerPulse 2s infinite ease-in-out;
+}
+
+/* DRW-U19: RTL BiDi Numerical Isolation */
+.bidi-money,
+.drawer-num-isolated {
+  direction: ltr !important;
+  unicode-bidi: isolate !important;
+  display: inline-block;
+  font-variant-numeric: tabular-nums;
+  font-family: inherit;
+}
+
+/* DRW-U20: POS Ergonomics & 44px Minimum Touch Targets */
+@media (pointer: coarse), (max-width: 1024px) {
+  .drawer-page button,
+  .drawer-page input,
+  .drawer-page select,
+  .drawer-tab-btn,
+  .pos-touch-target {
+    min-height: 44px !important;
+    min-width: 44px !important;
+    padding-top: 10px !important;
+    padding-bottom: 10px !important;
+    font-size: 13px !important;
+  }
+}
+
 

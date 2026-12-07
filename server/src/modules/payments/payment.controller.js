@@ -1,6 +1,7 @@
 import { sendCreated, sendSuccess } from '../../platform/http/response.js';
 import { paymentDto } from './payment.mapper.js';
 import {
+  collectCard,
   collectCash,
   settleCodPayment
 } from './payment.service.js';
@@ -18,11 +19,13 @@ const resultDto = (x) => ({
 });
 export function createPaymentController(d) {
   return {
-    collect: async (r, s) =>
-      sendCreated(
+    collect: async (r, s) => {
+      const fn = r.validated.body.method === 'CARD' ? collectCard : collectCash;
+      return sendCreated(
         s,
-        resultDto(await collectCash(r.validated.params.id, r.validated.body, ctx(r, d)))
-      ),
+        resultDto(await fn(r.validated.params.id, r.validated.body, ctx(r, d)))
+      );
+    },
     settle: async (r, s) =>
       sendSuccess(
         s,

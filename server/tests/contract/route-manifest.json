@@ -40,12 +40,28 @@
     "path": "/api/v1/audit-events/:id"
   },
   {
+    "method": "GET",
+    "path": "/api/v1/audit-events/export-csv"
+  },
+  {
     "method": "POST",
     "path": "/api/v1/audit-events/exports"
   },
   {
     "method": "GET",
     "path": "/api/v1/audit-events/exports/:id"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/audit/events"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/audit/health"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/audit/orders"
   },
   {
     "method": "POST",
@@ -93,6 +109,10 @@
   },
   {
     "method": "GET",
+    "path": "/api/v1/cash-drawer-shifts/:id/kpis"
+  },
+  {
+    "method": "GET",
     "path": "/api/v1/cash-drawer-shifts/:id/print-data"
   },
   {
@@ -101,7 +121,31 @@
   },
   {
     "method": "GET",
+    "path": "/api/v1/cash-drawer-shifts/:id/transactions/:txId/print"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/cash-drawer-transactions/:id/voucher"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/cash-drawer/health"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/cash-drawer/kick"
+  },
+  {
+    "method": "GET",
     "path": "/api/v1/catalog"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/catalog/barcode/:code"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/catalog/offline-bundle"
   },
   {
     "method": "POST",
@@ -118,6 +162,10 @@
   {
     "method": "POST",
     "path": "/api/v1/customer-marketing/templates"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/customer-marketing/templates/:id"
   },
   {
     "method": "GET",
@@ -216,6 +264,10 @@
     "path": "/api/v1/employee-devices/:id/revoke"
   },
   {
+    "method": "PATCH",
+    "path": "/api/v1/employee-devices/:id/status"
+  },
+  {
     "method": "POST",
     "path": "/api/v1/employees"
   },
@@ -238,6 +290,10 @@
   {
     "method": "PUT",
     "path": "/api/v1/employees/:id/permission-matrix"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/employees/:id/unlock"
   },
   {
     "method": "GET",
@@ -290,6 +346,10 @@
   {
     "method": "POST",
     "path": "/api/v1/invoices/:id/print-events"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/materials/:id/dependency-graph"
   },
   {
     "method": "GET",
@@ -420,8 +480,16 @@
     "path": "/api/v1/preparation-screen"
   },
   {
+    "method": "GET",
+    "path": "/api/v1/preparation/batch-summary"
+  },
+  {
     "method": "POST",
     "path": "/api/v1/preparation/order-items/:itemId/ready"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/preparation/order-items/:itemId/revert"
   },
   {
     "method": "GET",
@@ -434,6 +502,38 @@
   {
     "method": "POST",
     "path": "/api/v1/preparation/orders/:id/ready-all"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/preparation/orders/:id/revert"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/preparation/orders/delta"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/preparation/stations/health"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/preparation/stations/heartbeat"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/preparation/stations/token"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/product-addons"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/product-addons"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/product-addons/:id"
   },
   {
     "method": "PATCH",
@@ -465,6 +565,14 @@
   },
   {
     "method": "GET",
+    "path": "/api/v1/products-catalog/export"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/products-catalog/import"
+  },
+  {
+    "method": "GET",
     "path": "/api/v1/products-screen"
   },
   {
@@ -484,6 +592,10 @@
     "path": "/api/v1/products/:id/addons"
   },
   {
+    "method": "PATCH",
+    "path": "/api/v1/products/:id/availability"
+  },
+  {
     "method": "POST",
     "path": "/api/v1/products/:id/sizes"
   },
@@ -501,7 +613,23 @@
   },
   {
     "method": "GET",
+    "path": "/api/v1/products/barcode/:code"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/products/bulk"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/products/offline-bundle"
+  },
+  {
+    "method": "GET",
     "path": "/api/v1/products/public/top"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/products/recipes/emergency-swap"
   },
   {
     "method": "POST",
@@ -584,6 +712,10 @@
     "path": "/api/v1/purchase-returns/:id/print-data"
   },
   {
+    "method": "POST",
+    "path": "/api/v1/purchase-returns/:id/void"
+  },
+  {
     "method": "GET",
     "path": "/api/v1/purchases-screen"
   },
@@ -652,6 +784,10 @@
     "path": "/api/v1/roles/:id/permissions"
   },
   {
+    "method": "GET",
+    "path": "/api/v1/sizes/:id/recipe/revisions"
+  },
+  {
     "method": "DELETE",
     "path": "/api/v1/supplier-account-entries/:id"
   },
@@ -666,6 +802,10 @@
   {
     "method": "POST",
     "path": "/api/v1/suppliers"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/suppliers-options"
   },
   {
     "method": "GET",
@@ -690,6 +830,14 @@
   {
     "method": "POST",
     "path": "/api/v1/suppliers/:id/account-entries"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/suppliers/:id/archive"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/suppliers/:id/unarchive"
   },
   {
     "method": "GET",
@@ -725,6 +873,10 @@
   },
   {
     "method": "GET",
+    "path": "/api/v1/table-experience/services/active"
+  },
+  {
+    "method": "GET",
     "path": "/api/v1/table-order-proposals"
   },
   {
@@ -753,11 +905,31 @@
   },
   {
     "method": "POST",
+    "path": "/api/v1/table-service-requests/:id/acknowledge"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/table-service-requests/:id/cancel"
+  },
+  {
+    "method": "POST",
     "path": "/api/v1/table-service-requests/:id/resolve"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/table-services"
   },
   {
     "method": "GET",
     "path": "/api/v1/table-services-screen"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/table-services/:id/cancel"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/table-services/active"
   },
   {
     "method": "GET",
@@ -780,6 +952,14 @@
     "path": "/api/v1/table-sessions/:id/print-data"
   },
   {
+    "method": "POST",
+    "path": "/api/v1/table-sessions/:id/transfer"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/table-sessions/:id/void-item"
+  },
+  {
     "method": "GET",
     "path": "/api/v1/tables-board"
   },
@@ -794,6 +974,22 @@
   {
     "method": "POST",
     "path": "/api/v1/tables/:id/admin-orders"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/tables/:id/release-reservation"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/tables/:id/reserve"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/tables/:id/summary"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/tables/:id/unreserve"
   },
   {
     "method": "GET",

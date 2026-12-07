@@ -14,8 +14,10 @@ import { useTable } from "../context/TableContext";
 import WaiterSuccessPopup from "./WaiterSuccessPopup";
 
 export default function CallWaiterModal({ isOpen, onClose }) {
-  const { tableNumber, triggerCallWaiter } = useTable();
+  const { tableNumber, triggerCallWaiter, activeServices = [], cancelGuestService } = useTable();
   const [pendingId, setPendingId] = React.useState(null);
+  const [waterQty, setWaterQty] = React.useState(1);
+  const [cancellingId, setCancellingId] = React.useState(null);
   const [error, setError] = React.useState(null);
   const [success, setSuccess] = React.useState(null);
 
@@ -26,12 +28,29 @@ export default function CallWaiterModal({ isOpen, onClose }) {
     setPendingId(act.id);
     setError(null);
     try {
-      await triggerCallWaiter(act.title, { silent: true, type: act.type });
+      await triggerCallWaiter(act.title, {
+        silent: true,
+        type: act.type,
+        ...(act.type === "WATER_REQUEST" ? { requestedQuantity: waterQty } : {}),
+      });
       setSuccess(act.title);
     } catch (e) {
       setError(e?.response?.data?.error?.messageAr || e?.message || "تعذر إرسال الطلب، حاول مرة أخرى");
     } finally {
       setPendingId(null);
+    }
+  };
+
+  const handleCancelService = async (srv) => {
+    if (cancellingId) return;
+    setCancellingId(srv.id);
+    setError(null);
+    try {
+      await cancelGuestService(srv.id, srv.version ?? 0, "تم الإلغاء من الزائر");
+    } catch (e) {
+      setError(e?.response?.data?.error?.messageAr || e?.message || "تعذر إلغاء الطلب");
+    } finally {
+      setCancellingId(null);
     }
   };
 
@@ -148,6 +167,28 @@ export default function CallWaiterModal({ isOpen, onClose }) {
                   </div>
 
                   <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                    {act.type === "WATER_REQUEST" && (
+                      <div
+                        onClick={(e) => e.stopPropagation()}
+                        style={{ display: "flex", alignItems: "center", gap: "4px", background: "#FAF6F0", border: "1px solid #E8DDCE", borderRadius: "6px", padding: "2px 4px" }}
+                      >
+                        <button
+                          type="button"
+                          onClick={(e) => { e.stopPropagation(); setWaterQty((q) => Math.max(1, q - 1)); }}
+                          style={{ width: "22px", height: "22px", border: "none", background: "#FFF", borderRadius: "4px", fontWeight: 800, cursor: "pointer" }}
+                        >
+                          -
+                        </button>
+                        <span style={{ minWidth: "16px", textAlign: "center", fontSize: "0.78rem", fontWeight: 800 }}>{waterQty}</span>
+                        <button
+                          type="button"
+                          onClick={(e) => { e.stopPropagation(); setWaterQty((q) => Math.min(10, q + 1)); }}
+                          style={{ width: "22px", height: "22px", border: "none", background: "#FFF", borderRadius: "4px", fontWeight: 800, cursor: "pointer" }}
+                        >
+                          +
+                        </button>
+                      </div>
+                    )}
                     <span
                       style={{
                         fontSize: "0.72rem",
@@ -166,6 +207,54 @@ export default function CallWaiterModal({ isOpen, onClose }) {
               );
             })}
           </div>
+
+          {activeServices.length > 0 && (
+            <div style={{ marginTop: "14px", borderTop: "1px solid #E8DDCE", paddingTop: "12px" }}>
+              <div style={{ fontSize: "0.82rem", fontWeight: 800, color: "var(--tbl-espresso-dark)", marginBottom: "8px" }}>
+                نداءاتي النشطة ({activeServices.length})
+              </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                {activeServices.map((srv) => (
+                  <div
+                    key={srv.id}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: "8px",
+                      padding: "8px 10px",
+                      borderRadius: "8px",
+                      background: "#FAF6F0",
+                      border: "1px solid #E8DDCE",
+                    }}
+                  >
+                    <div style={{ fontSize: "0.8rem" }}>
+                      <strong>{srv.details || srv.type}</strong>
+                      {srv.requestedQuantity ? ` • الكمية: ${srv.requestedQuantity}` : ""}
+                      {srv.repeatCount > 0 ? ` • مكرر ×${srv.repeatCount}` : ""}
+                    </div>
+                    <button
+                      type="button"
+                      disabled={cancellingId === srv.id}
+                      onClick={() => handleCancelService(srv)}
+                      style={{
+                        padding: "4px 10px",
+                        borderRadius: "6px",
+                        border: "1px solid #DC2626",
+                        background: "#FEF2F2",
+                        color: "#B91C1C",
+                        fontSize: "0.75rem",
+                        fontWeight: 700,
+                        cursor: "pointer",
+                      }}
+                    >
+                      {cancellingId === srv.id ? "جاري..." : "إلغاء"}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>

@@ -90,6 +90,7 @@ export const endpoints = {
    activeOrder: "/v1/table-experience/active-order",
       cancelProposal: "/v1/table-experience/order-proposals/cancel",
       services: "/v1/table-experience/services",
+      activeServices: "/v1/table-experience/services/active",
       cancelService: (id) => `/v1/table-experience/services/${id}/cancel`,
       reviews: (orderId) => `/v1/table-experience/orders/${orderId}/reviews`,
     },

@@ -7,12 +7,16 @@ const money = z
 export const idParams = z.object({ id }).strict();
 export const collectBody = z
   .object({
-    method: z.literal('CASH'),
-    collectionMode: z.enum(['DIRECT', 'COD']),
+    method: z.enum(['CASH', 'CARD']).default('CASH'),
+    collectionMode: z.enum(['DIRECT', 'COD']).default('DIRECT'),
     amount: money,
     expectedOrderVersion: z.number().int().min(0)
   })
-  .strict();
+  .strict()
+  .refine((v) => v.method !== 'CARD' || v.collectionMode === 'DIRECT', {
+    message: 'الدفع بالبطاقة متاح للتحصيل المباشر فقط',
+    path: ['collectionMode']
+  });
 export const settleBody = z.object({ expectedPaymentVersion: z.number().int().min(0) }).strict();
 export const paymentListQuery = z
   .object({

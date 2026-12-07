@@ -1,0 +1,82 @@
+/* AUD-F10: Audit Date Filter Styles */
+/* Sharp 0px Industrial ERP Aesthetic */
+
+.audit-date-filter {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.audit-date-filter__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.audit-date-filter__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #3b2a1d;
+}
+
+.audit-date-filter__icon {
+  color: #8c5d3b;
+}
+
+.audit-date-filter__clear-btn {
+  background: transparent;
+  border: none;
+  color: #a04030;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 0 4px;
+  border-radius: 0px !important;
+}
+
+.audit-date-filter__clear-btn:hover {
+  text-decoration: underline;
+}
+
+.audit-date-filter__inputs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.audit-date-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background-color: #ffffff;
+  border: 1px solid #d4c8be;
+  border-radius: 0px !important;
+  padding: 2px 6px;
+  height: 32px;
+  box-sizing: border-box;
+}
+
+.audit-date-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: #6b5a4e;
+  user-select: none;
+}
+
+.audit-date-input {
+  border: none;
+  background: transparent;
+  font-size: 11px;
+  color: #2b221c;
+  font-family: inherit;
+  outline: none;
+  cursor: pointer;
+}
+
+.audit-date-field:focus-within {
+  border-color: #8c5d3b;
+  box-shadow: 0 0 0 1px #8c5d3b;
+}

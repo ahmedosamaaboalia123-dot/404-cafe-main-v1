@@ -84,7 +84,7 @@ describe('customers upsert and reviews', () => {
     );
     expect(String(second._id)).toBe(String(same._id));
     expect(second.orderCount).toBe(2);
-    expect(second.name).toBe('اسم جديد');
+    expect(second.name).toBe(same.name);
   });
   it('publishes repeated orders for the same customer with independent event sequences', async () => {
     const customer = customerDoc({

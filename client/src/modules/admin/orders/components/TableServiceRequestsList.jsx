@@ -1,50 +1,132 @@
-import { Bell, Check, Clock, ShoppingCart } from "lucide-react";
+import { Component, useState, useEffect, useCallback, useRef } from "react";
 import { useNavigate } from "react-router-dom";
-import { formatDecimal } from "@/shared/utils/decimal";
+import { Inbox } from "lucide-react";
+import ServiceCard from "./ServiceCard";
 
-const typeText = { CALL_WAITER: "مناداة جرسون", WATER_REQUEST: "طلب مياه", PARTY_SURPRISE: "تجهيز مفاجأة حفلة", BILL_REQUEST: "طلب الحساب", REPORT_PROBLEM: "ظهور مشكلة" };
-const money = (value) => `${formatDecimal(value, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ج.م`;
+// TSV-C04: Reuse a single AudioContext instance to prevent hardware resource leaks
+let sharedAudioCtx = null;
 
-function ServiceOrder({ order }) {
-  const items = Array.isArray(order.items) ? order.items : [];
-  return <div className="service-order">
-    <div className="service-order-head">
-      <span className="service-order-ref">{order.proposalNumber}{order.orderNumber ? ` ← ${order.orderNumber}` : ""}</span>
-      <span className="service-order-count">{order.quantityCount} قطعة</span>
-      <strong className="service-order-total">{money(order.subtotal)}</strong>
-    </div>
-    <ul className="service-order-items">
-      {items.map((item, index) => <li key={`${item.productName}-${index}`}>
-        <span className="service-order-qty">{item.quantity}×</span>
-        <span className="service-order-name">{item.productName}{item.sizeName ? ` — ${item.sizeName}` : ""}</span>
-        <span className="service-order-line">{money(item.lineSubtotal)}</span>
-        {item.notes ? <span className="service-order-note">{item.notes}</span> : null}
-      </li>)}
-    </ul>
-  </div>;
+// Web Audio synthesizer for chime alert without external assets (TBL-S14)
+function playChime() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    if (!sharedAudioCtx) sharedAudioCtx = new AudioCtx();
+    if (sharedAudioCtx.state === "suspended") void sharedAudioCtx.resume();
+    const ctx = sharedAudioCtx;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(587.33, ctx.currentTime); // D5
+    osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.15); // A5
+    gain.gain.setValueAtTime(0.3, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.4);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.4);
+  } catch {
+    // Audio autoplay restrictions ignored gracefully
+  }
 }
 
-export default function TableServiceRequestsList({ title, services, finished = false, pendingId, onStatusChange }) {
+// TSV-C05: Timer Multiplexing - Single shared wall-clock time hook instead of per-card setInterval
+function useSharedNow(enabled, intervalMs = 1000) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    if (!enabled) return;
+    const interval = setInterval(() => {
+      setNow(Date.now());
+    }, intervalMs);
+    return () => clearInterval(interval);
+  }, [enabled, intervalMs]);
+  return now;
+}
+
+// TSV-S15: Isolate corrupted service card documents to prevent WSOD
+class ServiceCardErrorBoundary extends Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false };
+  }
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <article className="service-card service-card--urgent" dir="rtl">
+          <div className="service-info">
+            <span className="service-type">تعذر عرض هذا الطلب</span>
+            <span className="service-table">يرجى تحديث الصفحة أو مراجعة السجل</span>
+          </div>
+        </article>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+export default function TableServiceRequestsList({
+  title,
+  services,
+  finished = false,
+  pendingId,
+  onStatusChange,
+  onCancel
+}) {
   const navigate = useNavigate();
-  const transferToSales = (service) => {
+  // Single ticker for the whole list of cards (TSV-C05)
+  const sharedNow = useSharedNow(!finished);
+
+  // TSV-D17: Play audio alert only for newly arrived OPEN service IDs (no infinite loop)
+  const alertedIdsRef = useRef(new Set());
+  useEffect(() => {
+    if (finished) return;
+    const newOpen = services.filter((s) => s.status === "OPEN" && !alertedIdsRef.current.has(s.id));
+    if (newOpen.length > 0) {
+      newOpen.forEach((s) => alertedIdsRef.current.add(s.id));
+      playChime();
+    }
+  }, [services, finished]);
+
+  const transferToSales = useCallback((service) => {
     const items = Array.isArray(service.order?.items) ? service.order.items : [];
     if (!service.tableId || !items.length) return;
     navigate(`/admin/orders/sales/table/${service.tableId}`, {
-      state: { prefillItems: items, fromServiceId: service.id },
+      state: { prefillItems: items, fromServiceId: service.id, fromServiceVersion: service.version }
     });
-  };
-  return <section className="services-section"><h3>{title} ({services.length})</h3><div className="services-list">
-    {services.length ? services.map((service) => <article key={service.id} className={`service-card ${finished ? "service-card--done" : "service-card--active"}`}>
-      <div className={`service-icon ${finished ? "done" : ""}`}>{finished ? <Check size={20}/> : <Bell size={20}/>}</div>
-      <div className="service-info"><span className="service-type">{service.purpose === "ORDER_REVIEW" ? "عميل يريد الطلب — مراجعة طلب" : (typeText[service.type] || service.reason || service.type)}</span><span className="service-table">طاولة {service.tableNumber}{service.purpose === "ORDER_REVIEW" ? " • سلة" : ""}</span></div>
-      <div className="service-time"><Clock size={14}/>{service.priority === "HIGH" ? "أولوية عالية" : service.purpose === "ORDER_REVIEW" ? "مراجعة طلب" : service.serviceRequestNumber}</div>
-      {!finished && <button className="btn-mark-done" disabled={pendingId === service.id} onClick={() => onStatusChange(service.id, service.version, "تم التعامل مع الطلب")}><Check size={16}/>{pendingId === service.id ? "جاري..." : "تم التعامل"}</button>}
-      {!finished && service.purpose === "ORDER_REVIEW" && service.tableId && Array.isArray(service.order?.items) && service.order.items.length > 0 && (
-        <button className="btn-transfer-sales" onClick={() => transferToSales(service)}>
-          <ShoppingCart size={16}/> نقل إلى صفحة البيع
-        </button>
-      )}
-      {service.order ? <ServiceOrder order={service.order}/> : null}
-    </article>) : <div className="empty-msg">لا توجد طلبات</div>}
-  </div></section>;
+  }, [navigate]);
+
+
+  return (
+    <section className="services-section" dir="rtl">
+      <h3>
+        {title} ({services.length})
+      </h3>
+      <div className="services-list">
+        {services.length ? (
+          services.map((service) => (
+            <ServiceCardErrorBoundary key={service.id}>
+              <ServiceCard
+                service={service}
+                finished={finished}
+                pendingId={pendingId}
+                sharedNow={sharedNow}
+                onStatusChange={onStatusChange}
+                onCancel={onCancel}
+                onTransfer={transferToSales}
+              />
+            </ServiceCardErrorBoundary>
+          ))
+        ) : (
+          <div className="empty-msg">
+            <Inbox size={32} />
+            <strong>لا توجد نداءات معلقة حالياً</strong>
+            <span>ستظهر نداءات الطاولات وطلبات الحساب هنا فور إرسالها من الزبائن</span>
+          </div>
+        )}
+      </div>
+    </section>
+  );
 }

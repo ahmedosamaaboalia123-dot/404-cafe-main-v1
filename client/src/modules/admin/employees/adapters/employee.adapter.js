@@ -9,9 +9,13 @@ export const ATTENDANCE_STATUSES = Object.freeze({ OPEN: "مفتوح", CLOSED: "
 const cleanEmployee = (employee = {}) => ({
   ...employee,
   id: str(employee.id),
+  employeeCode: employee.employeeCode ?? null, // EMP-F13: Unique business employee code
   name: employee.name || "",
   position: employee.position || "",
+  phone: employee.phone ?? null,
+  wage: Number(employee.wage ?? 0),
   roleId: str(employee.roleId),
+  roleName: employee.roleName ?? null,
   status: employee.status || "ACTIVE",
   statusLabel: EMPLOYEE_STATUSES[employee.status] || employee.status || "—",
   schedule: employee.schedule ? { ...employee.schedule } : null,
@@ -27,6 +31,7 @@ const cleanDevice = (device = {}) => ({
   name: device.name ?? null,
   browser: device.browser ?? null,
   os: device.os ?? null,
+  fingerprintHash: device.fingerprintHash ?? null,
   status: device.status || "PENDING",
   statusLabel: DEVICE_STATUSES[device.status] || device.status || "—",
   firstSeenAt: device.firstSeenAt ?? null,
@@ -140,15 +145,15 @@ export function toAttendanceDetails(data = {}) {
   };
 }
 
-const SYSTEM_ROLE_LABELS = Object.freeze({ Admin: "ادمن", Employee: "موظف" });
+const SYSTEM_ROLE_LABELS = Object.freeze({ Admin: "مدير النظام (Admin)", Employee: "موظف عام" });
 
 export function toRoleOptions(roles = []) {
   return (Array.isArray(roles) ? roles : [])
-    .filter((role) => {
-      if (!Object.prototype.hasOwnProperty.call(SYSTEM_ROLE_LABELS, role?.name)) return false;
-      if (role?.isSystem === undefined) return true;
-      return role.isSystem === true;
+    .map((role) => {
+      const id = str(role.id || role._id);
+      const name = role?.name || "";
+      const label = SYSTEM_ROLE_LABELS[name] || name;
+      return { value: id, label, level: role?.level ?? 0, isSystem: Boolean(role?.isSystem) };
     })
-    .map((role) => ({ value: str(role.id || role._id), label: SYSTEM_ROLE_LABELS[role.name] }))
     .filter((role) => role.value);
 }

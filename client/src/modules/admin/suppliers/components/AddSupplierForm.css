@@ -1,20 +1,68 @@
 .add-supplier-card {
   background: #FFFFFF;
-  border-radius: 20px;
-  padding: 18px 20px;
-  box-shadow: 0 4px 20px rgba(60, 40, 20, 0.05);
+  border-radius: 0px;
+  padding: 16px 20px;
+  box-shadow: 0 2px 10px rgba(43, 33, 27, 0.04);
   border: 1px solid #EDE3DA;
-  margin-bottom: 18px;
+  margin-bottom: 16px;
   direction: rtl;
   text-align: right;
+}
+
+.add-supplier-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background-color: rgba(43, 33, 27, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  backdrop-filter: blur(2px);
+  direction: rtl;
+  text-align: right;
+}
+
+.add-supplier-modal-content {
+  background: #FFFFFF;
+  border-radius: 0px;
+  border: 1px solid #EDE3DA;
+  width: 100%;
+  max-width: 600px;
+  padding: 24px;
+  box-shadow: 0 10px 30px rgba(43, 33, 27, 0.2);
+  animation: modalFadeIn 0.2s ease-out;
+}
+
+@keyframes modalFadeIn {
+  from { opacity: 0; transform: translateY(-10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.modal-close-btn {
+  background: transparent;
+  border: none;
+  color: #8B7B6B;
+  cursor: pointer;
+  padding: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: color 0.15s ease;
+}
+
+.modal-close-btn:hover {
+  color: #2B211B;
 }
 
 /* Header */
 .form-card-header {
   display: flex;
   align-items: center;
-  justify-content: flex-start;
-  margin-bottom: 14px;
+  justify-content: space-between;
+  margin-bottom: 16px;
+  border-bottom: 1px solid #F4EDE6;
+  padding-bottom: 12px;
 }
 
 .form-header-title {
@@ -27,11 +75,11 @@
 }
 
 .header-plus-icon {
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
+  width: 30px;
+  height: 30px;
+  border-radius: 0px;
   background-color: #F8F3ED;
-  color: #2B211B;
+  color: #6B3F1D;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -44,169 +92,108 @@
 
 .form-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 10px 12px;
-  margin-bottom: 16px;
-}
-
-@media (max-width: 1050px) {
-  .form-grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
-  .form-group.span-3-cols {
-    grid-column: span 1;
-  }
-}
-
-@media (max-width: 640px) {
-  .form-grid {
-    grid-template-columns: 1fr;
-  }
-  .form-group.span-3-cols {
-    grid-column: span 1;
-  }
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 16px;
+  margin-bottom: 18px;
 }
 
 .form-group {
   display: flex;
   flex-direction: column;
-  gap: 5px;
-}
-
-.form-group.span-3-cols {
-  grid-column: span 3;
+  gap: 6px;
 }
 
 .form-label {
-  font-size: 11.5px;
-  font-weight: 700;
+  font-size: 13px;
+  font-weight: 600;
   color: #2B211B;
 }
 
 .required-star {
-  color: #D9383A;
-  margin-right: 2px;
+  color: #9B342E;
 }
 
 .form-input {
-  width: 100%;
-  height: 44px;
-  padding: 0 16px;
-  border-radius: 10px;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 0px;
   border: 1px solid #EDE3DA;
   background-color: #FAFAFA;
-  font-family: var(--font-family, 'Cairo', sans-serif);
-  font-size: 12.5px;
+  font-family: inherit;
+  font-size: 13.5px;
   color: #2B211B;
   outline: none;
-  transition: all 0.2s ease;
+  transition: border-color 0.15s ease;
   box-sizing: border-box;
 }
 
 .form-input:focus {
   border-color: #6B3F1D;
   background-color: #FFFFFF;
-  box-shadow: 0 0 0 3px rgba(107, 63, 29, 0.08);
 }
 
-.form-input::placeholder {
-  color: #A3968A;
+.form-api-error {
+  margin: 0 0 16px 0;
+  padding: 10px 14px;
+  background-color: #FDF2F2;
+  border: 1px solid #F8D7DA;
+  border-radius: 0px;
+  color: #9B342E;
+  font-size: 13px;
+  font-weight: 600;
 }
 
-/* Custom Select Dropdown */
-.select-wrapper {
-  position: relative;
-  width: 100%;
-}
-
-.form-select {
-  width: 100%;
-  height: 44px;
-  padding: 0 16px 0 36px;
-  border-radius: 10px;
-  border: 1px solid #EDE3DA;
-  background-color: #FAFAFA;
-  font-family: var(--font-family, 'Cairo', sans-serif);
-  font-size: 13.5px;
-  color: #2B211B;
-  outline: none;
-  cursor: pointer;
-  appearance: none;
-  -webkit-appearance: none;
-  transition: all 0.2s ease;
-  box-sizing: border-box;
-}
-
-.form-select:focus {
-  border-color: #6B3F1D;
-  background-color: #FFFFFF;
-  box-shadow: 0 0 0 3px rgba(107, 63, 29, 0.08);
-}
-
-.select-chevron {
-  position: absolute;
-  left: 14px;
-  top: 50%;
-  transform: translateY(-50%);
-  color: #8B7B6B;
-  pointer-events: none;
-}
-
-/* Action Buttons Bar */
 .form-actions-bar {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 16px;
-  padding-top: 8px;
+  gap: 12px;
+  justify-content: flex-end;
 }
 
 .save-supplier-btn {
-  height: 46px;
-  padding: 0 36px;
-  border-radius: 12px;
+  height: 40px;
+  padding: 0 20px;
   background-color: #6B3F1D;
   color: #FFFFFF;
   border: none;
-  font-family: var(--font-family, 'Cairo', sans-serif);
-  font-size: 14.5px;
-  font-weight: 700;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  white-space: nowrap;
-}
-
-.save-supplier-btn:hover {
-  background-color: #553117;
-  box-shadow: 0 4px 14px rgba(107, 63, 29, 0.28);
-  transform: translateY(-1px);
-}
-
-.cancel-supplier-btn {
-  height: 46px;
-  padding: 0 32px;
-  border-radius: 12px;
-  background-color: #F8F3ED;
-  color: #2B211B;
-  border: 1px solid #EDE3DA;
-  font-family: var(--font-family, 'Cairo', sans-serif);
-  font-size: 14.5px;
+  border-radius: 0px;
+  font-family: inherit;
+  font-size: 13.5px;
   font-weight: 600;
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  gap: 10px;
+  gap: 8px;
   cursor: pointer;
-  transition: all 0.2s ease;
-  white-space: nowrap;
+  transition: background-color 0.15s ease;
 }
 
-.cancel-supplier-btn:hover {
-  background-color: #EDE3DA;
+.save-supplier-btn:hover:not(:disabled) {
+  background-color: #553116;
+}
+
+.save-supplier-btn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.cancel-supplier-btn {
+  height: 40px;
+  padding: 0 16px;
+  background-color: transparent;
+  color: #8B7B6B;
+  border: 1px solid #EDE3DA;
+  border-radius: 0px;
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.cancel-supplier-btn:hover:not(:disabled) {
+  background-color: #F8F3ED;
   color: #2B211B;
-  transform: translateY(-1px);
 }

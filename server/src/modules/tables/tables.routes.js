@@ -11,8 +11,12 @@ import {
   cancelSessionBody,
   closeSessionBody,
   idParams,
+  releaseReservationBody,
+  reserveTableBody,
   sessionItemsBody,
-  tableStatusBody
+  tableStatusBody,
+  transferSessionBody,
+  voidItemBody
 } from './tables.validation.js';
 
 export function createTablesRouter(d) {
@@ -26,11 +30,35 @@ export function createTablesRouter(d) {
     validate({ params: idParams }),
     asyncHandler(c.table)
   );
+  r.get(
+    '/tables/:id/summary',
+    requirePermission(AUTH_PERMISSIONS.TABLES_READ),
+    validate({ params: idParams }),
+    asyncHandler(c.summary)
+  );
   r.patch(
     '/tables/:id',
     requirePermission(AUTH_PERMISSIONS.TABLES_MANAGE),
     validate({ params: idParams, body: tableStatusBody }),
     idempotentAsyncHandler('tables.status', c.status)
+  );
+  r.post(
+    '/tables/:id/reserve',
+    requirePermission(AUTH_PERMISSIONS.TABLES_MANAGE),
+    validate({ params: idParams, body: reserveTableBody }),
+    idempotentAsyncHandler('tables.reserve', c.reserve)
+  );
+  r.post(
+    '/tables/:id/release-reservation',
+    requirePermission(AUTH_PERMISSIONS.TABLES_MANAGE),
+    validate({ params: idParams, body: releaseReservationBody }),
+    idempotentAsyncHandler('tables.release-reservation', c.releaseReservation)
+  );
+  r.post(
+    '/tables/:id/unreserve',
+    requirePermission(AUTH_PERMISSIONS.TABLES_MANAGE),
+    validate({ params: idParams, body: releaseReservationBody }),
+    idempotentAsyncHandler('tables.unreserve', c.releaseReservation)
   );
   r.post(
     '/tables/:id/admin-orders',
@@ -49,6 +77,18 @@ export function createTablesRouter(d) {
     requirePermission(AUTH_PERMISSIONS.TABLES_MANAGE),
     validate({ params: idParams, body: sessionItemsBody }),
     idempotentAsyncHandler('tables.add-items', c.addItems)
+  );
+  r.post(
+    '/table-sessions/:id/void-item',
+    requirePermission(AUTH_PERMISSIONS.TABLES_MANAGE),
+    validate({ params: idParams, body: voidItemBody }),
+    idempotentAsyncHandler('tables.void-item', c.voidItem)
+  );
+  r.post(
+    '/table-sessions/:id/transfer',
+    requirePermission(AUTH_PERMISSIONS.TABLES_MANAGE),
+    validate({ params: idParams, body: transferSessionBody }),
+    idempotentAsyncHandler('tables.transfer', c.transfer)
   );
   r.post(
     '/table-sessions/:id/cancel',

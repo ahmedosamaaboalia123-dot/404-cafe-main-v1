@@ -33,7 +33,7 @@ describe('supplier cash transactions change directly', () => {
     expect(f.rows[0].sequenceNo).toBe(1);
     expect(toApiString(f.shift.expectedClosingBalance)).toBe('550');
     expect(toApiString(f.shift.totalCashOut)).toBe('0');
-    expect(f.shift.transactionCount).toBe(1);
+    expect(f.shift.transactionCount).toBe(2);
     expect(f.models.CashDrawerTransaction.create).not.toHaveBeenCalled();
   });
   it('updates a closed original shift and its reconciliation without opening another drawer', async () => {

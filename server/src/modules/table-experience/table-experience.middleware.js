@@ -29,11 +29,21 @@ export async function resolveGuestSession(rawToken, context = {}) {
   if (!session || session.status !== 'ACTIVE') throw invalid();
   if (now > session.expiresAt) {
     session.status = 'EXPIRED';
-    await session.save();
+    if (typeof models.TableGuestSession.updateOne === 'function') {
+      await models.TableGuestSession.updateOne(
+        { _id: session._id },
+        { $set: { status: 'EXPIRED' } }
+      ).catch(() => {});
+    }
     throw expired();
   }
   session.lastSeenAt = now;
-  await session.save();
+  if (typeof models.TableGuestSession.updateOne === 'function') {
+    await models.TableGuestSession.updateOne(
+      { _id: session._id },
+      { $set: { lastSeenAt: now } }
+    ).catch(() => {});
+  }
   return session;
 }
 

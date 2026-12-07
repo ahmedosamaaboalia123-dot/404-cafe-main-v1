@@ -44,6 +44,11 @@ export default function CustomerInvoiceSheet({ order }) {
 
   const statusBadge = getStatusBadge(order);
   const StatusIcon = statusBadge.icon;
+  const pricing = order.pricing || order.totals || {};
+  const orderReference = order.invoiceNumber || order.orderNumber || order.id || "—";
+  const issuedAt = order.finalizedAt || order.createdAt;
+  const issuedAtText = order.dateFormatted || (issuedAt ? new Date(issuedAt).toLocaleString("ar-EG") : "—");
+  const money = (value) => `${Number(value || 0).toFixed(2)} ج.م`;
 
   return (
     <div className="invoice-printable-body print-sheet">
@@ -54,15 +59,11 @@ export default function CustomerInvoiceSheet({ order }) {
           <span className="brand-coffee-tag">COFFEE</span>
           <span className="brand-est-tag">EST. 2025</span>
         </div>
-        <h2 className="invoice-main-heading">فاتورة إلكترونية ضريبية مبسطة</h2>
+        <h2 className="invoice-main-heading">{order.invoiceNumber ? "فاتورة" : "ملخص الطلب"}</h2>
         <p className="invoice-sub-branch">
           {order.branch || "فرع إيتاي البارود - البحيرة (شارع الجمهورية)"}
         </p>
-        <div className="invoice-tax-meta-row">
-          <span>الرقم الضريبي: 404-892-311</span>
-          <span className="meta-separator">•</span>
-          <span>س.ت: 2025/1198</span>
-        </div>
+        {order.invoiceNumber && <div className="invoice-tax-meta-row"><span>رقم الفاتورة: {order.invoiceNumber}</span></div>}
       </div>
 
       <div className="invoice-dashed-divider" />
@@ -71,12 +72,12 @@ export default function CustomerInvoiceSheet({ order }) {
       <div className="invoice-order-meta-grid">
         <div className="invoice-meta-item">
           <span className="meta-lbl">رقم الطلب / الفاتورة</span>
-          <strong className="meta-val highlight-order-id">{order.id}</strong>
+          <strong className="meta-val highlight-order-id">{orderReference}</strong>
         </div>
 
         <div className="invoice-meta-item">
           <span className="meta-lbl">تاريخ ووقت الطلب</span>
-          <strong className="meta-val">{order.dateFormatted}</strong>
+          <strong className="meta-val">{issuedAtText}</strong>
         </div>
 
         <div className="invoice-meta-item">
@@ -196,13 +197,10 @@ export default function CustomerInvoiceSheet({ order }) {
                     </td>
                     <td className="td-qty font-bold text-center">× {item.quantity}</td>
                     <td className="td-unit-price">
-                      {Number(item.unitPrice || item.price || 0).toFixed(2)} EGP
+                      {money(item.unitPrice ?? item.price)}
                     </td>
                     <td className="td-total font-bold text-coffee-primary">
-                      {Number(
-                        item.totalPrice ?? (item.unitPrice || item.price || 0) * (item.quantity || 1)
-                      ).toFixed(2)}{" "}
-                      EGP
+                      {money(item.totalPrice ?? (item.unitPrice || item.price || 0) * (item.quantity || 1))}
                     </td>
                   </tr>
                 );
@@ -218,36 +216,36 @@ export default function CustomerInvoiceSheet({ order }) {
       <div className="invoice-financial-summary">
         <div className="summary-row">
           <span className="summary-lbl">المجموع الفرعي (الأصناف):</span>
-          <span className="summary-val">{Number(order.pricing?.subtotal || 0).toFixed(2)} EGP</span>
+          <span className="summary-val">{money(pricing.subtotal)}</span>
         </div>
 
-        {order.pricing?.serviceFee > 0 && (
+        {Number(pricing.serviceFee) > 0 && (
           <div className="summary-row">
             <span className="summary-lbl">رسوم الخدمة والتجهيز:</span>
-            <span className="summary-val">{Number(order.pricing.serviceFee).toFixed(2)} EGP</span>
+            <span className="summary-val">{money(pricing.serviceFee)}</span>
           </div>
         )}
 
-        {order.pricing?.deliveryFee > 0 && (
+        {Number(pricing.deliveryFee) > 0 && (
           <div className="summary-row">
             <span className="summary-lbl">خدمة التوصيل:</span>
-            <span className="summary-val">{Number(order.pricing.deliveryFee).toFixed(2)} EGP</span>
+            <span className="summary-val">{money(pricing.deliveryFee)}</span>
           </div>
         )}
 
-        {order.pricing?.vat > 0 && (
+        {Number(pricing.vat ?? pricing.tax) > 0 && (
           <div className="summary-row">
-            <span className="summary-lbl">ضريبة القيمة المضافة (14%):</span>
-            <span className="summary-val">{Number(order.pricing.vat).toFixed(2)} EGP</span>
+            <span className="summary-lbl">ضريبة القيمة المضافة:</span>
+            <span className="summary-val">{money(pricing.vat ?? pricing.tax)}</span>
           </div>
         )}
 
-        {order.pricing?.discount > 0 && (
+        {Number(pricing.discount) > 0 && (
           <div className="summary-row discount-row">
             <span className="summary-lbl">
-              الخصم الترويجي {order.pricing?.discountCode ? `(${order.pricing.discountCode})` : ""}:
+              الخصم الترويجي {pricing.discountCode ? `(${pricing.discountCode})` : ""}:
             </span>
-            <span className="summary-val">- {Number(order.pricing.discount).toFixed(2)} EGP</span>
+            <span className="summary-val">- {money(pricing.discount)}</span>
           </div>
         )}
 
@@ -257,8 +255,7 @@ export default function CustomerInvoiceSheet({ order }) {
             <span className="total-tax-note">شامل جميع الضرائب والرسوم</span>
           </div>
           <div className="total-price-value">
-            <span className="price-num">{Number(order.pricing?.total || 0).toFixed(2)}</span>
-            <span className="price-cur">EGP</span>
+            <span className="price-num">{money(pricing.total)}</span>
           </div>
         </div>
       </div>
@@ -269,12 +266,12 @@ export default function CustomerInvoiceSheet({ order }) {
           <div className="invoice-qr-graphic">
             <QrCode size={56} className="text-coffee-primary" />
           </div>
-          <span className="qr-caption">امسح للتحقق من صحة الفاتورة</span>
+          <span className="qr-caption">احتفظ برقم الطلب عند الاستعلام</span>
         </div>
 
         <div className="invoice-thankyou-text">
           <p className="thank-primary">شكراً لاختياركم 404 كافيه! نتمنى لكم يوماً رائعاً ☕</p>
-          <p className="thank-sub">لأي استفسارات أو شكاوى يرجى الاتصال بنا على: 01098765432</p>
+          <p className="thank-sub">يرجى الرجوع لفرع 404 كافيه في حال وجود استفسار.</p>
         </div>
       </div>
     </div>

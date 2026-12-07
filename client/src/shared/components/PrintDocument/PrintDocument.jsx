@@ -19,7 +19,6 @@ export default function PrintDocument({ printData: suppliedData, loadPrintData, 
   const printData = suppliedData ?? loadedData;
   const ensureData = async () => {
     if (suppliedData) return suppliedData;
-    if (loadedData) return loadedData;
     const data = await loadPrintData?.();
     if (!data) throw new Error("بيانات الطباعة غير متاحة");
     flushSync(() => setLoadedData(data));

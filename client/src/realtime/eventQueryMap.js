@@ -1,18 +1,19 @@
 const mappings = [
   [/^Order/, [["orders"], ["dashboard"]]],
   [/^DeliveryAssignment/, [["orders"], ["delegates"], ["customers"]]],
+  [/^(Table|table)/i, [["orders"], ["tables"], ["table-proposals"], ["table-services"]]],
   [/^Table(Session|OrderProposal)/, [["orders"], ["tables"]]],
   [/^TableServiceRequest/, [["table-services"], ["orders"]]],
   [/^Supplier/, [["suppliers"], ["drawer"]]],
   [/^(RawMaterial|Inventory|Batch)/, [["raw-materials"], ["warnings"], ["products"]]],
-  [/^Purchase/, [["purchases"], ["purchase-returns"], ["raw-materials"]]],
+  [/^Purchase/, [["purchases"], ["purchase-returns"], ["raw-materials"], ["suppliers"], ["warnings"]]],
   [/^CashDrawer/, [["drawer"], ["dashboard"], ["reports"]]],
   [/^(Employee|Role|Attendance)/, [["employees"], ["attendance"], ["admin", "bootstrap"]]],
   [/^(Customer|OrderReview)/, [["customers"], ["reviews"]]],
 ];
 
 export function queryKeysForEvent(event) {
-  const type = String(event?.aggregateType || event?.type || "");
+  const type = String(event?.aggregateType || event?.eventType || event?.type || "");
   return mappings.flatMap(([pattern, keys]) => pattern.test(type) ? keys : []);
 }
 

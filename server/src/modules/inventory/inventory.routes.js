@@ -11,6 +11,7 @@ import {
   createMaterialBody,
   deleteMaterialBody,
   idParams,
+  materialDetailsQuery,
   materialsQuery,
   prioritiesBody,
   unitsQuery,
@@ -45,7 +46,7 @@ export function createInventoryRouter(dependencies) {
   router.get(
     '/raw-materials/:id',
     requirePermission(AUTH_PERMISSIONS.INVENTORY_READ),
-    validate({ params: idParams }),
+    validate({ params: idParams, query: materialDetailsQuery }),
     asyncHandler(controller.details)
   );
   router.patch(

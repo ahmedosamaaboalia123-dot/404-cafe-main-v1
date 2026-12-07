@@ -8,7 +8,8 @@ const TableOrderTrackingPage = lazy(() => import("@/modules/table/orders/pages/T
 const ProductDetailsPage = lazy(() => import("@/modules/customer/product-details/pages/ProductDetailsPage"));
 const TableFeedbackPage = lazy(() => import("@/modules/table/feedback/pages/TableFeedbackPage"));
 const TableWaiterServicesPage = lazy(() => import("@/modules/table/pages/TableWaiterServicesPage"));
+const TableChatbotPage = lazy(() => import("@/modules/table/chatbot/pages/TableChatbotPage"));
 export const tableRoutes = { path: "table", element: <TableLayout/>, children: [
   { index: true, element: <Navigate to="/table/1" replace /> },
-  { path: ":tableId", children: [{ index: true, element: <TableMainPage/> }, { path: "menu", element: <TableMenuPage/> }, { path: "menu/product/:id", element: <ProductDetailsPage/> }, { path: "orders", children: [{ index: true, element: <TableOrdersPage/> }, { path: ":orderId/track", element: <TableOrderTrackingPage/> }] }, { path: "feedback", element: <TableFeedbackPage/> }, { path: "services", element: <TableWaiterServicesPage/> }] }
+  { path: ":tableId", children: [{ index: true, element: <TableMainPage/> }, { path: "menu", element: <TableMenuPage/> }, { path: "menu/product/:id", element: <ProductDetailsPage/> }, { path: "orders", children: [{ index: true, element: <TableOrdersPage/> }, { path: ":orderId/track", element: <TableOrderTrackingPage/> }] }, { path: "feedback", element: <TableFeedbackPage/> }, { path: "services", element: <TableWaiterServicesPage/> }, { path: "chatbot", element: <TableChatbotPage/> }] }
 ] };

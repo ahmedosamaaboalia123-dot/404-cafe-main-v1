@@ -1,0 +1,68 @@
+/* AUD-F13: Audit Result Filter Styles */
+/* Sharp 0px Industrial ERP Aesthetic */
+
+.audit-result-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.audit-result-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  background-color: #ffffff;
+  border: 1px solid #d4c8be;
+  border-radius: 0px !important;
+  font-size: 11px;
+  font-weight: 600;
+  color: #3b2a1d;
+  cursor: pointer;
+  height: 32px;
+  box-sizing: border-box;
+  transition: all 0.15s ease-in-out;
+}
+
+.audit-result-pill:hover {
+  background-color: #f7f3ee;
+  border-color: #a8988d;
+}
+
+.audit-result-pill--active {
+  background-color: #332a24;
+  color: #ffffff;
+  border-color: #332a24;
+}
+
+.audit-result-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.audit-result-select-wrap {
+  display: inline-flex;
+  align-items: center;
+}
+
+.audit-result-select {
+  height: 32px;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #3b2a1d;
+  background-color: #ffffff;
+  border: 1px solid #d4c8be;
+  border-radius: 0px !important;
+  outline: none;
+  cursor: pointer;
+  box-sizing: border-box;
+}
+
+.audit-result-select:focus {
+  border-color: #8c5d3b;
+  box-shadow: 0 0 0 1px #8c5d3b;
+}

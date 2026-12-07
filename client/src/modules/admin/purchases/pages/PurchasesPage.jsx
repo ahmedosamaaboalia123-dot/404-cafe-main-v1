@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useLocation } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { ShoppingCart } from "lucide-react";
 import PageHeader from "@/shared/components/PageHeader/PageHeader";
@@ -13,8 +14,25 @@ import "./PurchasesPage.css";
 
 export default function PurchasesPage() {
   const permissions = useAuthStore((state) => state.permissions);
+  const location = useLocation();
   const canCreate = can(permissions, "purchases.manage");
-  const [activeTab, setActiveTab] = useState(canCreate ? "create" : "groups");
+  const prefilledLowStock = location.state?.prefilledLowStock || [];
+  const initialPrefilledLines = prefilledLowStock.map((m) => {
+    const deficitSmall = Math.max(0, Number(m.maxStockSmall || m.minStockSmall || 1000) - Number(m.stockSmall || 0));
+    const factor = Number(m.conversionFactor || 1);
+    const quantityLarge = factor > 0 ? (deficitSmall / factor).toFixed(2) : "1";
+    return {
+      key: `${Date.now()}-${m.id}`,
+      materialId: String(m.id),
+      materialName: m.name,
+      quantityLarge: String(Number(quantityLarge) > 0 ? quantityLarge : "1"),
+      largeUnitPrice: String(m.lastPurchasePrice || "50"),
+      unitHint: "",
+      priceHint: m.lastPurchasePrice,
+    };
+  });
+
+  const [activeTab, setActiveTab] = useState(prefilledLowStock.length > 0 || canCreate ? "create" : "groups");
   const [openGroupId, setOpenGroupId] = useState(null);
   const queryClient = useQueryClient();
 
@@ -61,9 +79,13 @@ export default function PurchasesPage() {
               </button>
             </div>
             {activeTab === "create" && canCreate ? (
-              <CreateGroupForm onCreated={openDetails} />
+              <CreateGroupForm
+                key={initialPrefilledLines.length > 0 ? "prefilled" : "normal"}
+                prefilledItems={initialPrefilledLines}
+                onCreated={openDetails}
+              />
             ) : (
-              <GroupsTable onOpen={openDetails} />
+              <GroupsTable onOpen={openDetails} onCreateNew={canCreate ? () => setActiveTab("create") : null} />
             )}
           </>
         )}

@@ -15,16 +15,34 @@ const orderInputItem = z
   })
   .strict();
 
+const paymentSplitItem = z
+  .object({
+    method: z.enum(['CASH', 'CARD']),
+    amount: z
+      .union([
+        z.string().regex(/^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/),
+        z.number().positive()
+      ])
+      .transform((v) => String(v))
+  })
+  .passthrough();
+
 export const adminOrderBody = z
   .object({
     items: z.array(orderInputItem).min(1).max(50),
+    guestCount: z.number().int().min(1).max(50).optional(),
+    capacity: z.number().int().min(1).max(50).optional(),
+    customerId: id.optional(),
+    customerName: z.string().trim().max(100).optional(),
+    customerPhone: z.string().trim().max(20).optional(),
     expectedTableVersion: version
   })
-  .strict();
+  .passthrough();
 
 export const sessionItemsBody = z
   .object({
     items: z.array(orderInputItem).min(1).max(50),
+    roundNumber: z.number().int().min(1).max(100).optional(),
     expectedSessionVersion: version,
     expectedOrderVersion: version
   })
@@ -41,17 +59,31 @@ export const closeSessionBody = z
   .object({
     payment: z
       .object({
-        method: z.literal('CASH'),
+        method: z.enum(['CASH', 'CARD', 'SPLIT']),
         amount: z
-          .string()
-          .regex(/^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/)
-          .refine((v) => Number(v) > 0)
+          .union([
+            z.string().regex(/^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/),
+            z.number().positive()
+          ])
+          .transform((v) => String(v))
+          .optional(),
+        splits: z.array(paymentSplitItem).min(1).max(10).optional(),
+        paidAmount: z.union([z.string(), z.number()]).optional(),
+        changeAmount: z.union([z.string(), z.number()]).optional(),
+        customerId: id.optional(),
+        customerName: z.string().trim().max(100).optional(),
+        customerPhone: z.string().trim().max(20).optional()
       })
-      .strict()
+      .passthrough()
       .optional(),
-    expectedVersion: version
+    expectedVersion: version,
+    customerId: id.optional(),
+    customerName: z.string().trim().max(100).optional(),
+    customerPhone: z.string().trim().max(20).optional(),
+    guestCount: z.number().int().min(1).max(50).optional(),
+    capacity: z.number().int().min(1).max(50).optional()
   })
-  .strict();
+  .passthrough();
 
 export const tableStatusBody = z
   .object({
@@ -64,3 +96,38 @@ export const tableStatusBody = z
     message: 'إخراج الطاولة من الخدمة يتطلب سببًا',
     path: ['reason']
   });
+
+export const transferSessionBody = z
+  .object({
+    targetTableId: id,
+    expectedSessionVersion: version,
+    reason: z.string().trim().max(500).optional()
+  })
+  .strict();
+
+export const reserveTableBody = z
+  .object({
+    customerName: z.string().trim().min(2).max(100),
+    customerPhone: z.string().trim().min(7).max(20),
+    guestCount: z.number().int().min(1).max(50).default(2),
+    reservedAt: z.string().or(z.date()),
+    reservedUntil: z.string().or(z.date()).optional(),
+    notes: z.string().trim().max(500).optional(),
+    expectedVersion: version
+  })
+  .strict();
+
+export const releaseReservationBody = z
+  .object({
+    expectedVersion: version
+  })
+  .strict();
+
+export const voidItemBody = z
+  .object({
+    orderItemId: id,
+    reason: z.string().trim().min(3).max(500),
+    expectedSessionVersion: version,
+    expectedOrderVersion: version
+  })
+  .strict();

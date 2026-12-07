@@ -18,11 +18,20 @@ const delegateSchema = new mongoose.Schema(
     maxActiveOrders: { type: Number, required: true, default: 5, min: 1, max: 50 },
     activeOrderCount: { type: Number, required: true, default: 0, min: 0 },
     deliveredCount: { type: Number, required: true, default: 0, min: 0 },
+    vehicleType: {
+      type: String,
+      enum: ['MOTORCYCLE', 'CAR', 'BICYCLE', 'WALKING'],
+      default: 'MOTORCYCLE'
+    },
+    plateNumber: { type: String, trim: true },
+    licenseNumber: { type: String, trim: true },
     operationRequestId: mongoose.Schema.Types.ObjectId
   },
   { timestamps: true, versionKey: 'version', optimisticConcurrency: true }
 );
 delegateSchema.index({ status: 1, createdAt: -1, _id: -1 });
+delegateSchema.index({ status: 1, normalizedName: 1, createdAt: -1 });
+delegateSchema.index({ operationRequestId: 1 }, { unique: true, sparse: true });
 
 const assignmentSchema = new mongoose.Schema(
   {
@@ -47,6 +56,15 @@ const assignmentSchema = new mongoose.Schema(
     cashSettledTotal: money,
     reason: String,
     supersededBy: mongoose.Schema.Types.ObjectId,
+    statusTimeline: [
+      {
+        _id: false,
+        status: { type: String, required: true },
+        changedAt: { type: Date, required: true, default: Date.now },
+        changedBy: mongoose.Schema.Types.ObjectId,
+        reason: String
+      }
+    ],
     operationRequestId: mongoose.Schema.Types.ObjectId
   },
   { timestamps: true, versionKey: 'version', optimisticConcurrency: true }
@@ -59,6 +77,8 @@ assignmentSchema.index(
   }
 );
 assignmentSchema.index({ delegateId: 1, status: 1, createdAt: -1, _id: -1 });
+assignmentSchema.index({ supersededBy: 1 }, { sparse: true });
+assignmentSchema.index({ operationRequestId: 1 }, { unique: true, sparse: true });
 
 const confirmationSchema = new mongoose.Schema(
   {
@@ -73,6 +93,9 @@ const confirmationSchema = new mongoose.Schema(
   },
   { timestamps: true, versionKey: false }
 );
+confirmationSchema.index({ source: 1, confirmedAt: -1 });
+confirmationSchema.index({ confirmedByEmployeeId: 1, confirmedAt: -1 }, { sparse: true });
+confirmationSchema.index({ operationRequestId: 1 }, { unique: true, sparse: true });
 
 export const Delegate = mongoose.models.Delegate ?? mongoose.model('Delegate', delegateSchema);
 export const DeliveryAssignment =

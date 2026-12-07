@@ -4,6 +4,7 @@ import { loadBusinessConfig } from './config/business.js';
 import { loadEnv, redactConfig } from './config/env.js';
 import { attachSocketTransport } from './modules/realtime/socket-transport.js';
 import { ensureSystemRoles } from './modules/employees/role.service.js';
+import { getEmployeesHealthProbe } from './modules/employees/employees.public-service.js';
 import {
   connectMongo,
   disconnectMongo,
@@ -27,13 +28,36 @@ export async function bootstrap({
           queryMaxTimeMs: Math.max(100, config.http.requestTimeoutMs - 100)
         });
         await ensureSystemRoles();
+
+        // Auto-close any shifts open > 24 hours that are stuck
+        try {
+          const { CashDrawerShift } = await import('./modules/drawer/drawer.models.js');
+          const stuckShifts = await CashDrawerShift.find({
+            status: 'OPEN',
+            openedAt: { $lt: new Date(Date.now() - 24 * 3600 * 1000) }
+          });
+          for (const s of stuckShifts) {
+            s.status = 'CLOSED';
+            s.closedAt = new Date();
+            s.actualClosingBalance = s.expectedClosingBalance || s.openingBalance;
+            s.reconciliationStatus = 'MATCHED';
+            s.closingNotes = 'إغلاق إداري قسري آلي لوردية متجاوزة الحد التشغيلي';
+            await s.save();
+            console.log(`[Auto-Close] Shift ${s.shiftNo} closed successfully.`);
+          }
+        } catch (e) {
+          console.warn('[Auto-Close] Warning:', e?.message);
+        }
       } catch (error) {
         markMongoConnectionFailure(error);
         console.error({ code: 'DB_CONNECT_FAILED', message: error?.message });
       }
     })();
   }
-  const healthProbe = async () => ({ mongodb: { ...getMongoHealth(), required: true } });
+  const healthProbe = async () => ({
+    mongodb: { ...getMongoHealth(), required: true },
+    employees: { ...(await getEmployeesHealthProbe()), required: false }
+  });
   const buildInfo = {
     apiVersion: 'v1',
     schemaVersion: 1,

@@ -10,7 +10,7 @@ export function resolveSocketUrl() {
   return api || globalThis.location?.origin || "http://localhost:5000";
 }
 
-export function createRoomConnection({ socket, rooms, onEvent, onSnapshot, onError, sync = syncRoom, syncHeaders = {} }) {
+export function createRoomConnection({ socket, rooms, onEvent, onSnapshot, onError, sync = syncRoom, syncHeaders = {}, onResync }) {
   const roomList = [...new Set((rooms || []).filter(Boolean))].slice(0, 20);
   let active = true;
   let syncing = null;
@@ -32,7 +32,11 @@ export function createRoomConnection({ socket, rooms, onEvent, onSnapshot, onErr
     return syncing;
   };
   const recover = () => catchUp()?.catch((error) => onError?.(error));
-  const handleConnect = () => { socket.emit("subscribe", roomList); void recover(); };
+  const handleConnect = () => {
+    socket.emit("subscribe", roomList);
+    void recover();
+    onResync?.();
+  };
   const handleEvent = (event) => {
     const decision = acceptEvent(roomList.join("|"), event);
     if (!decision.accepted) return;
@@ -40,9 +44,19 @@ export function createRoomConnection({ socket, rooms, onEvent, onSnapshot, onErr
     onEvent?.(event);
     if (decision.gap) void recover();
   };
-  socket.on("connect", handleConnect); socket.on("event", handleEvent);
+  socket.on("connect", handleConnect);
+  socket.on("reconnect", handleConnect);
+  socket.on("event", handleEvent);
   if (socket.connected) handleConnect();
-  return { catchUp, dispose() { active = false; socket.off("connect", handleConnect); socket.off("event", handleEvent); } };
+  return {
+    catchUp,
+    dispose() {
+      active = false;
+      socket.off("connect", handleConnect);
+      socket.off("reconnect", handleConnect);
+      socket.off("event", handleEvent);
+    }
+  };
 }
 
 let adminSocket;

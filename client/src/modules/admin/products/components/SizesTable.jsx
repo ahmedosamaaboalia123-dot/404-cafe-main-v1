@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { isConflict } from "@/api/apiError";
 import { ConflictDialog, ConfirmAction, Money } from "@/shared/components";
+import { useMaterialsScreen } from "@/modules/admin/inventory/hooks/inventory.queries";
 import { useDeleteProductSize, useReplaceRecipe, useUpdateProductSize } from "../hooks/product.mutations";
 import { firstProductFormError, productSizeUpdateSchema, recipeSchema } from "../schemas/product.schema";
 
@@ -27,7 +28,7 @@ export function SizeIngredients({ recipe }) {
   );
 }
 
-function SizeRowEditor({ productId, types, size, recipe, onReload }) {
+function SizeRowEditor({ productId, types, size, recipe, onReload, onClose }) {
   const originalType = String(size.typeId);
   const [form, setForm] = useState({
     typeId: types.some((item) => String(item.id) === originalType) ? originalType : (types[0]?.id ? String(types[0].id) : ""),
@@ -36,16 +37,52 @@ function SizeRowEditor({ productId, types, size, recipe, onReload }) {
     quantities: Object.fromEntries(
       (recipe?.ingredients || []).map((item) => [String(item.materialId), String(item.quantitySmall)]),
     ),
+    lossPercents: Object.fromEntries(
+      (recipe?.ingredients || []).map((item) => [String(item.materialId), String(item.lossPercent ?? item.prepLossPercent ?? "0")]),
+    ),
   });
+  const [customMaterialId, setCustomMaterialId] = useState("");
+  const [customMaterials, setCustomMaterials] = useState(() =>
+    (recipe?.ingredients || []).map((item) => ({
+      id: String(item.materialId),
+      name: item.materialName || String(item.materialId),
+      smallUnitName: item.unitName || "",
+    })),
+  );
   const [error, setError] = useState("");
   const updateSize = useUpdateProductSize(productId);
   const replaceRecipe = useReplaceRecipe(productId);
 
   const activeType = types.find((item) => String(item.id) === String(form.typeId));
-  const allowedMaterials = activeType?.allowedMaterials || [];
+  const typeAllowedMaterials = activeType?.allowedMaterials || [];
+  const materialsQuery = useMaterialsScreen(
+    { page: 1, limit: 100 },
+    { enabled: typeAllowedMaterials.length === 0 }
+  );
+  const allInventoryMaterials = materialsQuery.data?.materials || [];
+  const allInventoryUnits = materialsQuery.data?.filters?.units || [];
+  const allowedMaterials =
+    typeAllowedMaterials.length > 0 ? typeAllowedMaterials : customMaterials;
   const materialsById = new Map(allowedMaterials.map((material) => [String(material.id), material]));
   const setQuantity = (id, value) =>
     setForm((current) => ({ ...current, quantities: { ...current.quantities, [id]: value } }));
+  const setLossPercent = (id, value) =>
+    setForm((current) => ({ ...current, lossPercents: { ...current.lossPercents, [id]: value } }));
+
+  const addCustomMaterial = () => {
+    if (!customMaterialId) return;
+    const found = allInventoryMaterials.find((m) => String(m.id) === String(customMaterialId));
+    if (!found) return;
+    if (!customMaterials.some((m) => String(m.id) === String(found.id))) {
+      const smallUnitName =
+        allInventoryUnits.find((u) => String(u.id) === String(found.smallUnitId))?.nameAr || "";
+      setCustomMaterials((prev) => [
+        ...prev,
+        { id: String(found.id), name: found.name, smallUnitName },
+      ]);
+    }
+    setCustomMaterialId("");
+  };
 
   const ready = Boolean(form.typeId) && Boolean(materialsById.size);
   const conflictSize = updateSize.isError && isConflict(updateSize.error);
@@ -57,6 +94,7 @@ function SizeRowEditor({ productId, types, size, recipe, onReload }) {
       .map((material) => ({
         materialId: String(material.id),
         quantitySmall: String(form.quantities[String(material.id)] ?? "").trim(),
+        lossPercent: String(form.lossPercents?.[String(material.id)] ?? "0").trim(),
       }))
       .filter((item) => item.quantitySmall !== "");
     if (allowedMaterials.length > 0 && ingredients.length === 0) {
@@ -64,6 +102,7 @@ function SizeRowEditor({ productId, types, size, recipe, onReload }) {
       return false;
     }
     if (ingredients.length === 0) {
+      onClose?.();
       onReload?.();
       return true;
     }
@@ -78,7 +117,12 @@ function SizeRowEditor({ productId, types, size, recipe, onReload }) {
         ingredients: parsed.data.ingredients,
         ...(recipe ? { expectedVersion: Number(recipe.version ?? 0) } : {}),
       },
-      { onSuccess: () => onReload?.() },
+      {
+        onSuccess: () => {
+          onClose?.();
+          onReload?.();
+        },
+      },
     );
     return true;
   };
@@ -103,6 +147,7 @@ function SizeRowEditor({ productId, types, size, recipe, onReload }) {
       {
         onSuccess: () => {
           if (!ready) {
+            onClose?.();
             onReload?.();
           } else if (saveQuantities()) {
             return;
@@ -139,24 +184,58 @@ function SizeRowEditor({ productId, types, size, recipe, onReload }) {
             سعر البيع
             <input aria-label="تعديل سعر البيع" inputMode="decimal" value={form.sellingPrice} disabled={pending} onChange={(event) => setForm({ ...form, sellingPrice: event.target.value })} />
           </label>
+          {typeAllowedMaterials.length === 0 && allInventoryMaterials.length > 0 && (
+            <div style={{ gridColumn: "1 / -1", display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+              <select
+                aria-label="إضافة خامة لتعديل الوصفة"
+                value={customMaterialId}
+                disabled={pending}
+                onChange={(e) => setCustomMaterialId(e.target.value)}
+              >
+                <option value="">+ إضافة خامة أخرى للوصفة</option>
+                {allInventoryMaterials.map((mat) => (
+                  <option key={mat.id} value={mat.id}>{mat.name}</option>
+                ))}
+              </select>
+              <button type="button" className="sizes-secondary" disabled={pending || !customMaterialId} onClick={addCustomMaterial}>
+                إدراج الخامة
+              </button>
+            </div>
+          )}
           {allowedMaterials.length > 0 && (
             <fieldset className="sizes-quantities">
-              <legend>المكونات (الوحدة الصغيرة)</legend>
+              <legend>المكونات وفاقد التحضير</legend>
               {allowedMaterials.map((material) => (
-                <label key={material.id} className="sizes-quantity">
-                  <span>
+                <div key={material.id} className="sizes-quantity" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                  <span style={{ minWidth: 120 }}>
                     <strong>{material.name}</strong>
-                    {material.smallUnitName && <small>({material.smallUnitName})</small>}
+                    {material.smallUnitName && <small> ({material.smallUnitName})</small>}
                   </span>
-                  <input
-                    inputMode="decimal"
-                    placeholder="0"
-                    aria-label={`تعديل كمية ${material.name}`}
-                    value={String(form.quantities[String(material.id)] ?? "")}
-                    disabled={pending}
-                    onChange={(event) => setQuantity(material.id, event.target.value)}
-                  />
-                </label>
+                  <label style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                    <span style={{ fontSize: "0.8rem", color: "#64748b" }}>الكمية:</span>
+                    <input
+                      inputMode="decimal"
+                      placeholder="0"
+                      aria-label={`تعديل كمية ${material.name}`}
+                      style={{ width: 80 }}
+                      value={String(form.quantities[String(material.id)] ?? "")}
+                      disabled={pending}
+                      onChange={(event) => setQuantity(material.id, event.target.value)}
+                    />
+                  </label>
+                  <label style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                    <span style={{ fontSize: "0.8rem", color: "#64748b" }}>% فاقد:</span>
+                    <input
+                      inputMode="decimal"
+                      placeholder="0"
+                      aria-label={`تعديل نسبة فاقد ${material.name}`}
+                      style={{ width: 60 }}
+                      value={String(form.lossPercents[String(material.id)] ?? "")}
+                      disabled={pending}
+                      onChange={(event) => setLossPercent(material.id, event.target.value)}
+                    />
+                  </label>
+                </div>
               ))}
             </fieldset>
           )}
@@ -164,7 +243,7 @@ function SizeRowEditor({ productId, types, size, recipe, onReload }) {
             <button type="submit" className="sizes-primary" disabled={pending}>
               {pending ? "جاري الحفظ..." : "حفظ"}
             </button>
-            <button type="button" className="sizes-secondary" disabled={pending} onClick={() => onReload?.()}>
+            <button type="button" className="sizes-secondary" disabled={pending} onClick={() => onClose?.()}>
               إلغاء
             </button>
           </div>
@@ -174,19 +253,19 @@ function SizeRowEditor({ productId, types, size, recipe, onReload }) {
             </p>
           )}
         </form>
+        <ConflictDialog
+          open={conflictSize}
+          onClose={updateSize.resetAttempt}
+          onReload={async () => { updateSize.resetAttempt(); onClose?.(); await onReload?.(); }}
+          pending={false}
+        />
+        <ConflictDialog
+          open={conflictRecipe}
+          onClose={replaceRecipe.resetAttempt}
+          onReload={async () => { replaceRecipe.resetAttempt(); onClose?.(); await onReload?.(); }}
+          pending={false}
+        />
       </td>
-      <ConflictDialog
-        open={conflictSize}
-        onClose={updateSize.resetAttempt}
-        onReload={async () => { updateSize.resetAttempt(); await onReload?.(); }}
-        pending={false}
-      />
-      <ConflictDialog
-        open={conflictRecipe}
-        onClose={replaceRecipe.resetAttempt}
-        onReload={async () => { replaceRecipe.resetAttempt(); await onReload?.(); }}
-        pending={false}
-      />
     </tr>
   );
 }
@@ -236,7 +315,20 @@ export default function SizesTable({ productId, types, sizes, recipeBySize, cost
                 <td data-label="سعر البيع"><Money value={size.sellingPrice} /></td>
                 <td data-label="المكونات"><SizeIngredients recipe={recipe} /></td>
                 <td data-label="التكلفة">{cost?.cost == null ? "—" : <Money value={cost.cost} />}</td>
-                <td data-label="الربح">{cost?.profit == null ? "—" : <Money value={cost.profit} />}</td>
+                <td data-label="الربح">
+                  <div style={{ display: "grid", gap: 4 }}>
+                    <span>{cost?.profit == null ? "—" : <Money value={cost.profit} />}</span>
+                    {cost?.stockHealth && (
+                      <small
+                        className={`status-badge ${
+                          cost.stockHealth === "HEALTHY" ? "active" : "withdrawn"
+                        }`}
+                      >
+                        {cost.stockHealthLabel || cost.stockHealth}
+                      </small>
+                    )}
+                  </div>
+                </td>
                 {canManage && (
                   <td data-label="إجراءات">
                     <div className="details-row-actions">
@@ -266,6 +358,7 @@ export default function SizesTable({ productId, types, sizes, recipeBySize, cost
                   size={size}
                   recipe={recipe}
                   onReload={onReload}
+                  onClose={() => setEditingId(null)}
                 />
               ),
             ];

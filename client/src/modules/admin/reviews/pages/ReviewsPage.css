@@ -1,26 +1,656 @@
-.reviews-page{width:100%;min-height:100vh;background:#f8f6f0;direction:rtl;padding-bottom:28px}
-.reviews-page .page-header{margin-bottom:0}
-.reviews-filters{display:grid;grid-template-columns:repeat(2,minmax(0,220px)) auto;gap:10px;align-items:end;margin:14px 24px 0;padding:14px;background:#fff;border:1px solid #eadfd3;border-radius:12px}
-.reviews-filters__actions{display:flex;align-items:flex-end}
-.reviews-chips{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:14px 24px 0}
-.reviews-chip{padding:12px;background:#fff;border:1px solid #eadfd3;border-radius:12px;display:grid;gap:4px;text-align:center}
-.reviews-chip span{font-size:12px;color:#79695d}
-.reviews-chip strong{font-size:18px;color:#35271f}
-.reviews-card{margin:14px 24px 0;padding:14px;background:#fff;border:1px solid #eadfd3;border-radius:12px}
-.reviews-card h2{margin:0 0 10px;font-size:16px;color:#35271f}
-.reviews-table-wrap{overflow:auto;border:1px solid #eee4db;border-radius:10px}
-.reviews-table{width:100%;min-width:820px;border-collapse:collapse;font-size:12px}
-.reviews-table th,.reviews-table td{padding:10px;border-bottom:1px solid #eee4db;text-align:right;vertical-align:top}
-.reviews-table th{background:#f8f3ed;white-space:nowrap}
-.reviews-stars{color:#b97a1f;letter-spacing:2px;white-space:nowrap}
-.reviews-comment{max-width:280px;white-space:pre-wrap}
-.reviews-expand-btn{min-height:44px;min-width:64px;padding:6px 12px;border:1px solid #dfd1c4;border-radius:9px;background:#fff;color:#6b3f1d;cursor:pointer;font:inherit;font-size:12px}
-.reviews-expand-btn:hover{background:#f8f3ed}
-.reviews-row--expanded>td{background:#fdfaf6}
-.review-manage{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-.review-form{display:grid;gap:10px;padding:12px;border:1px solid #eee4db;border-radius:10px;background:#fff}
-.review-form h3{margin:0;font-size:14px;color:#35271f}
-.review-form .button{justify-self:start}
-.reviews-error{color:#b42318;font-size:13px;margin:0}
-.reviews-muted{color:#79695d;font-size:13px}
-@media(max-width:760px){.reviews-filters,.reviews-chips,.reviews-card{margin-inline:12px}.reviews-filters{grid-template-columns:1fr}.review-manage{grid-template-columns:1fr}.reviews-filters__actions .button,.review-form .button{width:100%}}
+/* ==========================================================================
+   Reviews & Ratings Page Styling (Sharp Industrial ERP Theme)
+   ========================================================================== */
+
+.reviews-page {
+  width: 100%;
+  min-height: 100%;
+  background: #f8fafc;
+  direction: rtl;
+  padding-bottom: 40px;
+  font-family: inherit;
+  color: #1e293b;
+}
+
+.reviews-container {
+  width: min(100%, 1440px);
+  margin: 0 auto;
+  padding: 20px 32px 40px;
+}
+
+/* --------------------------------------------------------------------------
+   KPI 4-Card Row - Sharp Edges
+   -------------------------------------------------------------------------- */
+.rev-kpi-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.rev-kpi-card {
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 0;
+  padding: 18px 20px;
+  box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.03);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 124px;
+  transition: transform 0.15s ease, border-color 0.15s ease;
+}
+
+.rev-kpi-card:hover {
+  transform: translateY(-2px);
+  border-color: #94a3b8;
+}
+
+.rev-kpi-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #475569;
+  margin-bottom: 6px;
+}
+
+.rev-kpi-val-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+
+.rev-kpi-val {
+  font-size: 26px;
+  font-weight: 800;
+  color: #0f172a;
+  letter-spacing: -0.02em;
+}
+
+.rev-kpi-note {
+  font-size: 12px;
+  color: #64748b;
+}
+
+/* Card Accent Borders */
+.rev-kpi-card--gold {
+  border-top: 3px solid #f59e0b;
+}
+
+.rev-kpi-card--blue {
+  border-top: 3px solid #2563eb;
+}
+
+.rev-kpi-card--emerald {
+  border-top: 3px solid #059669;
+}
+
+.rev-kpi-card--gray {
+  border-top: 3px solid #64748b;
+}
+
+/* --------------------------------------------------------------------------
+   Stars Component
+   -------------------------------------------------------------------------- */
+.rev-stars {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.rev-star {
+  transition: transform 0.1s ease;
+}
+
+.rev-star--filled {
+  fill: #f59e0b;
+  color: #f59e0b;
+}
+
+.rev-star--empty {
+  fill: #e2e8f0;
+  color: #cbd5e1;
+}
+
+.rev-star-score {
+  font-size: 12px;
+  font-weight: 700;
+  color: #475569;
+  margin-inline-start: 4px;
+}
+
+/* --------------------------------------------------------------------------
+   Toolbar & Filters - Sharp Edges
+   -------------------------------------------------------------------------- */
+.rev-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 0;
+  padding: 12px 18px;
+  margin-bottom: 20px;
+}
+
+.rev-toolbar-tabs {
+  display: flex;
+  align-items: center;
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  border-radius: 0;
+  padding: 2px;
+  gap: 0;
+}
+
+.rev-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  font-size: 12px;
+  font-weight: 700;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: #64748b;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.rev-tab-btn.active {
+  background: #0f172a;
+  color: #ffffff;
+}
+
+.rev-toolbar-controls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.rev-select-wrap {
+  min-width: 190px;
+}
+
+.rev-select-wrap .select-field {
+  border-radius: 0 !important;
+}
+
+.rev-btn-reset {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 0;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.rev-btn-reset:hover {
+  background: #0f172a;
+  color: #ffffff;
+  border-color: #0f172a;
+}
+
+/* --------------------------------------------------------------------------
+   Dense ERP Table Card - Sharp Edges
+   -------------------------------------------------------------------------- */
+.rev-table-card {
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 0;
+  box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.03);
+}
+
+.rev-table-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 20px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.rev-table-header h3 {
+  font-size: 15px;
+  font-weight: 800;
+  color: #0f172a;
+  margin: 0;
+}
+
+.rev-table-count {
+  font-size: 12px;
+  color: #64748b;
+}
+
+.rev-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.rev-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: right;
+  font-size: 13px;
+}
+
+.rev-table thead th {
+  background: #f8fafc;
+  color: #475569;
+  font-size: 11.5px;
+  font-weight: 800;
+  padding: 12px 14px;
+  border-bottom: 2px solid #e2e8f0;
+  white-space: nowrap;
+}
+
+.rev-table tbody td {
+  padding: 14px;
+  border-bottom: 1px solid #f1f5f9;
+  vertical-align: middle;
+}
+
+.rev-table tbody tr:hover {
+  background: #fdfdfd;
+}
+
+/* Cells */
+.rev-cell-id {
+  font-weight: 700;
+  color: #94a3b8;
+  font-variant-numeric: tabular-nums;
+}
+
+.rev-order-tag {
+  display: inline-block;
+  padding: 2px 8px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1d4ed8;
+  font-weight: 700;
+  font-size: 11.5px;
+  border-radius: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.rev-muted-tag {
+  color: #94a3b8;
+  font-size: 12px;
+}
+
+.rev-customer-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rev-avatar-box {
+  width: 26px;
+  height: 26px;
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  border-radius: 0;
+  display: grid;
+  place-items: center;
+  color: #475569;
+  flex: 0 0 26px;
+}
+
+.rev-customer-name {
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.rev-cell-comment {
+  max-width: 320px;
+}
+
+.rev-comment-text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #334155;
+  word-break: break-word;
+}
+
+.rev-comment-empty {
+  font-size: 12px;
+  color: #94a3b8;
+  font-style: italic;
+}
+
+/* Status Pill */
+.rev-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  font-size: 11.5px;
+  font-weight: 700;
+  border-radius: 0;
+  border: 1px solid transparent;
+}
+
+.rev-status-pill--visible {
+  background: #ecfdf5;
+  color: #065f46;
+  border-color: #a7f3d0;
+}
+
+.rev-status-pill--hidden {
+  background: #f1f5f9;
+  color: #475569;
+  border-color: #cbd5e1;
+}
+
+/* Date */
+.rev-date-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #64748b;
+  font-variant-numeric: tabular-nums;
+}
+
+.rev-date-icon {
+  color: #94a3b8;
+}
+
+/* Action Button */
+.rev-btn-manage {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 0;
+  color: #1e293b;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.rev-btn-manage:hover {
+  background: #0f172a;
+  color: #ffffff;
+  border-color: #0f172a;
+}
+
+/* Empty State */
+.rev-empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 48px 24px;
+  text-align: center;
+}
+
+.rev-empty-icon {
+  color: #cbd5e1;
+  margin-bottom: 12px;
+}
+
+.rev-empty-state strong {
+  font-size: 15px;
+  color: #1e293b;
+  margin-bottom: 4px;
+}
+
+.rev-empty-state p {
+  font-size: 12.5px;
+  color: #64748b;
+  margin: 0;
+}
+
+.rev-pagination-wrap {
+  padding: 14px 20px;
+  border-top: 1px solid #e2e8f0;
+}
+
+/* No Access Box */
+.rev-no-access-box {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 24px;
+  padding: 20px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #b91c1c;
+  font-size: 13.5px;
+  font-weight: 700;
+  border-radius: 0;
+}
+
+/* --------------------------------------------------------------------------
+   Review Manage Modal - Sharp Industrial Modal
+   -------------------------------------------------------------------------- */
+.rev-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.55);
+  backdrop-filter: blur(2px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 9999;
+  padding: 16px;
+}
+
+.rev-modal-card {
+  width: min(100%, 540px);
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 0;
+  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.15), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
+  overflow: hidden;
+  animation: revModalIn 0.15s ease-out;
+}
+
+@keyframes revModalIn {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.rev-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 20px;
+  background: #f8fafc;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.rev-modal-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #0f172a;
+}
+
+.rev-modal-title h3 {
+  font-size: 15px;
+  font-weight: 800;
+  margin: 0;
+}
+
+.rev-modal-close {
+  background: transparent;
+  border: none;
+  color: #64748b;
+  cursor: pointer;
+  padding: 4px;
+  display: grid;
+  place-items: center;
+  transition: color 0.15s;
+}
+
+.rev-modal-close:hover {
+  color: #0f172a;
+}
+
+/* Modal Review Preview */
+.rev-modal-preview {
+  padding: 14px 20px;
+  background: #f1f5f9;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.rev-modal-preview-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.rev-user-badge {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #334155;
+}
+
+.rev-modal-preview-comment {
+  margin: 0;
+  font-size: 12.5px;
+  color: #1e293b;
+  font-style: italic;
+  line-height: 1.4;
+}
+
+/* Modal Tabs */
+.rev-modal-tabs {
+  display: flex;
+  border-bottom: 1px solid #e2e8f0;
+  background: #ffffff;
+}
+
+.rev-modal-tab {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 12px;
+  background: #ffffff;
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #64748b;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.rev-modal-tab.active {
+  color: #0f172a;
+  border-bottom-color: #8b5e34;
+  background: #fdfaf6;
+}
+
+/* Modal Body & Form */
+.rev-modal-body {
+  padding: 20px;
+}
+
+.rev-admin-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.rev-admin-form .input-field,
+.rev-admin-form .select-field,
+.rev-admin-form input,
+.rev-admin-form select {
+  border-radius: 0 !important;
+}
+
+.rev-error-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #b91c1c;
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 0;
+  margin: 0;
+}
+
+.rev-modal-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.rev-modal-actions button {
+  border-radius: 0 !important;
+}
+
+/* --------------------------------------------------------------------------
+   Responsive Breakpoints
+   -------------------------------------------------------------------------- */
+@media (max-width: 1024px) {
+  .rev-kpi-row {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 768px) {
+  .reviews-container {
+    padding: 16px 14px 36px;
+  }
+
+  .rev-kpi-row {
+    grid-template-columns: 1fr;
+  }
+
+  .rev-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .rev-toolbar-tabs {
+    width: 100%;
+  }
+
+  .rev-tab-btn {
+    flex: 1;
+    justify-content: center;
+  }
+
+  .rev-toolbar-controls {
+    width: 100%;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .rev-select-wrap {
+    width: 100%;
+  }
+}

@@ -1,11 +1,21 @@
 import { z } from "zod";
 
-const isoDateTime = z.string().datetime({ offset: true, message: "التاريخ والوقت غير صحيحين" });
+const isoDateTime = z
+  .string()
+  .refine((val) => !Number.isNaN(new Date(val).getTime()), {
+    message: "التاريخ والوقت غير صحيحين"
+  });
 
 export const auditFilterSchema = z.object({
+  tab: z.enum(['orders', 'events']).optional(),
+  orderNo: z.coerce.number().int().positive().optional(),
   module: z.string().trim().max(60).optional(),
   eventType: z.string().trim().max(120).optional(),
   actorId: z.string().trim().max(100).optional(),
+  actorType: z.string().trim().max(30).optional(),
+  entityType: z.string().trim().max(60).optional(),
+  entityId: z.string().trim().max(100).optional(),
+  search: z.string().trim().max(100).optional(),
   result: z.string().trim().max(30).optional(),
   severity: z.string().trim().max(30).optional(),
   from: isoDateTime.optional(),

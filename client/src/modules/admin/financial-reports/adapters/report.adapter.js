@@ -37,6 +37,7 @@ export function toReportScreen(data = {}) {
     },
     topProducts: data.topProducts ?? [],
     alerts: data.alerts ?? [],
+    insights: data.insights ?? data.cards?.insights ?? [],
     generatedAt: data.generatedAt ?? null,
   };
 }

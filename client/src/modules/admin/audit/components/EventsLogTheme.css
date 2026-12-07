@@ -1,0 +1,62 @@
+/* AUD-U03 & AUD-U05: Industrial Sharp 0px ERP Theme for Audit & Events Log */
+
+.audit-page,
+.audit-page * {
+  font-family: 'IBM Plex Sans Arabic', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
+  box-sizing: border-box;
+}
+
+/* Strict Zero Border Radius across all audit components & portal modals */
+.audit-page input,
+.audit-page select,
+.audit-page button,
+.audit-page .button,
+.audit-page .audit-card,
+.audit-page .audit-filters,
+.audit-page .audit-chip,
+.audit-page .audit-table-wrap,
+.audit-page .audit-event-card,
+.audit-page .audit-event-full,
+.audit-page .audit-details,
+.audit-page .severity-badge,
+.audit-page .audit-avatar,
+.audit-page .audit-result,
+.audit-empty-state,
+.audit-empty-reset-btn,
+.diff-modal-card,
+.diff-modal-header,
+.diff-badge,
+.diff-val-box,
+.diff-modal-btn,
+.diff-list-item,
+.audit-details-modal-card,
+.audit-details-modal-header,
+.order-invoice-modal-card,
+.order-invoice-header,
+.orders-audit-table-wrap,
+.order-type-badge,
+.audit-status-badge,
+.audit-skeleton-wrap,
+.audit-skeleton-table,
+.audit-skeleton-row,
+.skeleton-box,
+.audit-header-actions,
+.audit-live-indicator,
+.audit-live-dot,
+.audit-refresh-btn,
+.audit-header-counter,
+.audit-export-actions,
+.audit-export-btn,
+.date-quick-filters,
+.date-quick-btn {
+  border-radius: 0px !important;
+}
+
+/* Tabular figures for time, dates, and event numbers */
+.audit-page .audit-row-number,
+.audit-page .audit-row-time,
+.audit-page time,
+.audit-page .tabular-nums {
+  font-variant-numeric: tabular-nums !important;
+  font-feature-settings: 'tnum' 1 !important;
+}

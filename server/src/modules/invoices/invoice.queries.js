@@ -5,6 +5,9 @@ const dto = (i) => ({
   id: String(i._id),
   invoiceNumber: i.invoiceNumber,
   orderId: String(i.orderId),
+  orderNumber: i.payloadSafe?.order?.orderNumber ?? null,
+  customerName: i.payloadSafe?.customer?.name ?? null,
+  customerPhone: i.payloadSafe?.customer?.phone ?? null,
   revision: i.revision,
   channel: i.channel,
   fulfillmentType: i.fulfillmentType,
@@ -27,11 +30,18 @@ export async function listInvoices(filters = {}, context = {}) {
       ...(filters.from ? { $gte: new Date(filters.from) } : {}),
       ...(filters.to ? { $lte: new Date(filters.to) } : {})
     };
-  if (filters.search)
-    q.invoiceNumber = {
+  if (filters.search) {
+    const rx = {
       $regex: filters.search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
       $options: 'i'
     };
+    q.$or = [
+      { invoiceNumber: rx },
+      { 'payloadSafe.order.orderNumber': rx },
+      { 'payloadSafe.customer.name': rx },
+      { 'payloadSafe.customer.phone': rx }
+    ];
+  }
   const [rows, totalItems, finalCount, cancelledCount] = await Promise.all([
     model.find(q).sort({ finalizedAt: -1, _id: -1 }).skip(skip).limit(limit).lean(),
     model.countDocuments(q),

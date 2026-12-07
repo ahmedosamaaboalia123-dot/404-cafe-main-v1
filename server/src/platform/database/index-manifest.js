@@ -20,7 +20,8 @@ import {
 import {
   Supplier,
   SupplierAccount,
-  SupplierAccountEntry
+  SupplierAccountEntry,
+  SupplierGlobalMetrics
 } from '../../modules/suppliers/supplier.models.js';
 import {
   InventoryAllocation,
@@ -104,6 +105,7 @@ const MODELS = [
   Supplier,
   SupplierAccount,
   SupplierAccountEntry,
+  SupplierGlobalMetrics,
   MeasurementUnit,
   RawMaterial,
   RawMaterialBatch,

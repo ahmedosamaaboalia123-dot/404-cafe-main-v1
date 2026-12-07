@@ -1,9 +1,13 @@
 export const DEFAULT_PAGE_LIMIT = 10;
+export const MAX_PAGE_LIMIT = 100; // EMP-U11: Support 10, 25, 50, 100 rows per page
 
-export function normalizePageParams(params = {}) {
+export function normalizePageParams(params = {}, options = {}) {
   const page = Math.max(1, Math.trunc(Number(params.page) || 1));
-  const requestedLimit = Math.trunc(Number(params.limit) || DEFAULT_PAGE_LIMIT);
-  const limit = Math.min(DEFAULT_PAGE_LIMIT, Math.max(1, requestedLimit));
+  const rawLimit = Number(params.limit);
+  const allowLarge = Boolean(options.allowLargeLimit || options.maxLimit > 10);
+  const limit = allowLarge && [10, 25, 50, 100].includes(rawLimit)
+    ? rawLimit
+    : DEFAULT_PAGE_LIMIT;
   return Object.fromEntries(
     Object.entries({ ...params, page, limit }).filter(([, value]) => value !== "" && value !== null && value !== undefined),
   );
@@ -29,7 +33,7 @@ function firstNumber(...values) {
  */
 export function readPageMeta(meta = {}, itemCount = 0) {
   const page = Math.max(1, firstNumber(meta.page) ?? 1);
-  const limit = Math.min(DEFAULT_PAGE_LIMIT, Math.max(1, firstNumber(meta.limit) ?? DEFAULT_PAGE_LIMIT));
+  const limit = Math.max(1, firstNumber(meta.limit, meta.pageSize) ?? DEFAULT_PAGE_LIMIT);
   const total = Math.max(0, firstNumber(meta.totalItems, meta.total) ?? itemCount);
   const pages = Math.max(1, firstNumber(meta.totalPages, meta.pages) ?? Math.ceil(total / limit));
   const hasNext = meta.hasNextPage ?? meta.hasNext ?? page < pages;

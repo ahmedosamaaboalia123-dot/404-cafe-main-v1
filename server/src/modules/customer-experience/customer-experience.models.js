@@ -64,7 +64,7 @@ accessSessionSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 
 const cancellationRequestSchema = new mongoose.Schema(
   {
-    orderId: { type: mongoose.Schema.Types.ObjectId, required: true, unique: true },
+    orderId: { type: mongoose.Schema.Types.ObjectId, required: true },
     customerId: mongoose.Schema.Types.ObjectId,
     status: {
       type: String,
@@ -81,6 +81,11 @@ const cancellationRequestSchema = new mongoose.Schema(
   { timestamps: true, versionKey: 'version', optimisticConcurrency: true }
 );
 cancellationRequestSchema.index({ customerId: 1, requestedAt: -1, _id: -1 });
+cancellationRequestSchema.index({ status: 1, requestedAt: -1, _id: -1 });
+cancellationRequestSchema.index(
+  { orderId: 1 },
+  { unique: true, partialFilterExpression: { status: 'PENDING' } }
+);
 
 export const CustomerOrderCredential =
   mongoose.models.CustomerOrderCredential ??

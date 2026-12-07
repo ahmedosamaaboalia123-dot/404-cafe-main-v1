@@ -1,12 +1,20 @@
 import { useQuery } from "@tanstack/react-query";
 import { queryKeys } from "@/api/queryKeys";
 import { productsApi } from "../api/products.api";
-import { toProductDetails, toProductsScreen } from "../adapters/product.adapter";
+import { toCentralAddons, toProductDetails, toProductsScreen } from "../adapters/product.adapter";
 
 export function useProductsScreen(params) {
   return useQuery({
     queryKey: queryKeys.products.list(params),
     queryFn: async () => toProductsScreen(await productsApi.screen(params)),
+    placeholderData: (previous) => previous,
+  });
+}
+
+export function useCentralAddons(params = {}) {
+  return useQuery({
+    queryKey: [...queryKeys.products.all, "central-addons", params],
+    queryFn: async () => toCentralAddons(await productsApi.centralAddons(params)),
     placeholderData: (previous) => previous,
   });
 }

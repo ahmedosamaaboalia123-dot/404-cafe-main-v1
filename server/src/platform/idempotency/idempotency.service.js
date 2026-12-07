@@ -26,6 +26,24 @@ export async function beginOperation(input, context = {}) {
   const existing = await model.findOne(filter, null, { session: context.session });
   if (existing) {
     if (existing.requestHash !== input.requestHash) {
+      // If previous attempt failed, expired, or was abandoned, allow reclaiming with the new requestHash
+      if (existing.status === 'FAILED' || existing.status === 'ABORTED' || (existing.status === 'PROCESSING' && existing.leaseUntil <= new Date())) {
+        const reclaimed = await model.findOneAndUpdate(
+          { _id: existing._id },
+          {
+            $set: {
+              requestHash: input.requestHash,
+              status: 'PROCESSING',
+              leaseUntil: new Date(Date.now() + input.leaseMs),
+              failedAt: null,
+              errorSnapshot: null
+            }
+          },
+          { new: true, session: context.session }
+        );
+        if (reclaimed) return { state: 'NEW', operation: reclaimed };
+      }
+
       throw new ApiError({
         code: 'IDEMPOTENCY_KEY_REUSED',
         status: 409,
@@ -36,6 +54,22 @@ export async function beginOperation(input, context = {}) {
       const reclaimed = await model.findOneAndUpdate(
         { _id: existing._id, status: 'PROCESSING', leaseUntil: { $lte: new Date() } },
         { $set: { leaseUntil: new Date(Date.now() + input.leaseMs) } },
+        { new: true, session: context.session }
+      );
+      if (reclaimed) return { state: 'NEW', operation: reclaimed };
+    }
+    // EMP-D12: Two-phase idempotency lock release on aborted/transient failed transactions
+    if (existing.status === 'FAILED' && input.allowRetryOnFailed !== false) {
+      const reclaimed = await model.findOneAndUpdate(
+        { _id: existing._id, status: 'FAILED' },
+        {
+          $set: {
+            status: 'PROCESSING',
+            leaseUntil: new Date(Date.now() + input.leaseMs),
+            failedAt: null,
+            errorSnapshot: null
+          }
+        },
         { new: true, session: context.session }
       );
       if (reclaimed) return { state: 'NEW', operation: reclaimed };
@@ -89,4 +123,13 @@ export async function failOperation(operationId, errorSnapshot, context = {}) {
 export async function getOperationResult(filter, context = {}) {
   const model = context.operationModel ?? OperationRequest;
   return model.findOne(filter, null, { session: context.session });
+}
+
+// EMP-D12: Two-phase idempotency lock release on transaction abort
+export async function releaseOperationKey(filterOrId, context = {}) {
+  const model = context.operationModel ?? OperationRequest;
+  const filter = typeof filterOrId === 'string' || filterOrId?._bsontype === 'ObjectID'
+    ? { _id: filterOrId }
+    : filterOrId;
+  return model.deleteOne(filter, { session: context.session });
 }

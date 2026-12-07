@@ -1,4 +1,26 @@
 skills-lock.json
 .agents
-# Upload packages (never commit)
+# Dependencies, build outputs, logs & archives (never commit)
+node_modules/
+logs/
+*.tar.gz
+*.zip
 *-upload.zip
+client/dist/
+
+# Local secrets, temporary scratch & host deploy helpers (never commit)
+.env
+.env.local
+.env.production
+hostinger.env
+scratch/
+server/inspect_db.mjs
+askpass.bat
+askpass.exe
+deploy-hostinger-fix.sh
+kill5000.sh
+refresh-cors.sh
+refresh-hostinger-cache.sh
+refresh-startup.sh
+start-backend.sh
+start2.sh

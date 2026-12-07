@@ -1,0 +1,89 @@
+/* AUD-U18: Zero-CLS Audit Table Skeleton Styles */
+/* Strict 0px Sharp Industrial ERP Architecture */
+
+.audit-skeleton-wrap {
+  width: 100% !important;
+  border-radius: 0px !important;
+  overflow: hidden !important;
+}
+
+.audit-skeleton-table {
+  width: 100% !important;
+  border-collapse: collapse !important;
+}
+
+.audit-skeleton-row {
+  height: 38px !important;
+  border-bottom: 1px solid var(--border-subtle, #332a24) !important;
+}
+
+.audit-skeleton-row td {
+  height: 38px !important;
+  padding: 6px 12px !important;
+  vertical-align: middle !important;
+  border-radius: 0px !important;
+}
+
+/* 0px Sharp Shimmer Box */
+.skeleton-box {
+  height: 16px !important;
+  background: linear-gradient(
+    90deg,
+    rgba(220, 210, 200, 0.22) 25%,
+    rgba(240, 230, 220, 0.45) 50%,
+    rgba(220, 210, 200, 0.22) 75%
+  );
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.5s infinite linear;
+  border-radius: 0px !important;
+  display: inline-block;
+  vertical-align: middle;
+}
+
+@keyframes skeleton-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.skeleton-box--no {
+  width: 38px;
+}
+
+.skeleton-box--short {
+  width: 50px;
+}
+
+.skeleton-box--badge {
+  width: 65px;
+  height: 20px !important;
+}
+
+.skeleton-box--time {
+  width: 90px;
+}
+
+.skeleton-box--actor {
+  width: 110px;
+}
+
+.skeleton-box--medium {
+  width: 130px;
+}
+
+.skeleton-box--title {
+  width: 160px;
+}
+
+.skeleton-box--btn {
+  width: 48px;
+  height: 22px !important;
+}
+
+.skeleton-box--actions {
+  width: 80px;
+  height: 22px !important;
+}

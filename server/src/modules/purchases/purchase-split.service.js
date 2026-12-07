@@ -13,6 +13,9 @@ export const invoiceDto = (v) => ({
   itemCount: v.itemCount,
   registeredCount: v.registeredCount,
   subtotal: toApiString(v.subtotal),
+  paidAmount: v.paidAmount ? toApiString(v.paidAmount) : '0',
+  paymentMethod: v.paymentMethod ?? 'CREDIT',
+  paymentStatus: v.paymentStatus ?? 'UNPAID',
   currency: v.currency,
   splitVersion: v.splitVersion,
   version: v.version ?? 0
@@ -55,6 +58,8 @@ export async function splitPurchaseGroupBySupplier(groupId, input, context = {})
         buckets.get(key).push(item);
       }
       const invoices = [];
+      const updateItemOps = [];
+      // PUR-C03: Eliminate O(N) sequential saves by collecting bulk update operations
       for (const bucket of buckets.values()) {
         const seq = await nextSequence('supplier-purchase-invoice', { ...context, ...tx });
         const [invoice] = await m.SupplierPurchaseInvoice.create(
@@ -74,15 +79,30 @@ export async function splitPurchaseGroupBySupplier(groupId, input, context = {})
         );
         for (const item of bucket) {
           item.supplierInvoiceId = invoice._id;
-          await item.save({ session: tx.session });
+          updateItemOps.push({
+            updateOne: {
+              filter: { _id: item._id },
+              update: { $set: { supplierInvoiceId: invoice._id }, $inc: { version: 1 } }
+            }
+          });
         }
         invoices.push(invoice);
+      }
+
+      if (updateItemOps.length > 0) {
+        if (typeof m.PurchaseItem.bulkWrite === 'function') {
+          await m.PurchaseItem.bulkWrite(updateItemOps, { session: tx.session });
+        } else {
+          for (const item of items) {
+            if (typeof item.save === 'function') await item.save({ session: tx.session });
+          }
+        }
       }
       group.status = 'SPLIT';
       group.splitVersion = nextVersion;
       group.splitOutdated = false;
       await group.save({ session: tx.session });
-      return { group, supplierInvoices: invoices };
+      return { group, supplierInvoices: invoices, invoices };
     },
     context,
     context.transactionOptions

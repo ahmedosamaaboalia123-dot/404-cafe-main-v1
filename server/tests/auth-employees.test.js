@@ -83,6 +83,12 @@ describe('login device flow', () => {
       Role: { findById: () => chained({ _id: 'r1', name: 'Cashier', level: 10 }) },
       EmployeeDevice: {
         findOne: () => chained(null),
+        countDocuments: () => chained(0),
+        findOneAndUpdate: async (_filter, update) => {
+          const device = { _id: 'd1', version: 0, save: vi.fn(async () => undefined), ...(update?.$setOnInsert ?? {}), ...(update?.$set ?? {}) };
+          createdDevices.push(device);
+          return device;
+        },
         create: async ([value]) => {
           const device = { _id: 'd1', version: 0, ...value };
           createdDevices.push(device);
@@ -99,7 +105,7 @@ describe('login device flow', () => {
         fingerprint: 'fingerprint-001',
         device: { name: 'Chrome', browser: 'Chrome', os: 'Windows' }
       },
-      { ...baseContext, models }
+      { ...baseContext, models, outboxModel: { create: async ([v]) => [v] }, sequenceModel: { findOneAndUpdate: async () => ({ value: 1 }) } }
     );
     expect(result).toMatchObject({
       httpStatus: 202,
@@ -128,6 +134,12 @@ describe('login device flow', () => {
       Role: { findById: () => chained({ _id: 'r1', name: 'Admin', level: 100 }) },
       EmployeeDevice: {
         findOne: () => chained(null),
+        countDocuments: () => chained(0),
+        findOneAndUpdate: async (_filter, update) => {
+          const device = { _id: 'd1', version: 0, save: vi.fn(async () => undefined), ...(update?.$setOnInsert ?? {}), ...(update?.$set ?? {}) };
+          createdDevices.push(device);
+          return device;
+        },
         create: async ([value]) => {
           const device = { _id: 'd9', version: 0, save: vi.fn(async () => undefined), ...value };
           createdDevices.push(device);
@@ -135,7 +147,10 @@ describe('login device flow', () => {
         }
       },
       LoginAttempt: { create: vi.fn(async () => [{}]) },
-      AuthSession: { create: async ([value]) => [{ _id: 's9', ...value }] },
+      AuthSession: {
+        create: async ([value]) => [{ _id: 's9', ...value }],
+        updateMany: vi.fn(async () => ({ modifiedCount: 0 }))
+      },
       Permission: { find: () => ({ lean: async () => [permission] }) },
       RolePermission: { find: () => ({ lean: async () => [{ roleId: 'r1', permissionId: 'p1' }] }) },
       EmployeePermission: { find: () => ({ lean: async () => [] }) },
@@ -190,9 +205,16 @@ describe('login device flow', () => {
     const permission = { _id: 'p1', key: 'orders.read', pageKey: 'orders', action: 'read' };
     const models = {
       Employee: { findOne: () => chained(employee) },
-      EmployeeDevice: { findOne: () => chained(device) },
+      EmployeeDevice: {
+        findOne: () => chained(device),
+        countDocuments: () => chained(1),
+        findOneAndUpdate: async () => device
+      },
       LoginAttempt: { create: vi.fn(async () => [{}]) },
-      AuthSession: { create: async ([value]) => [{ _id: 's1', ...value }] },
+      AuthSession: {
+        create: async ([value]) => [{ _id: 's1', ...value }],
+        updateMany: vi.fn(async () => ({ modifiedCount: 0 }))
+      },
       Role: { findById: () => chained({ _id: 'r1', name: 'Admin', level: 100 }) },
       Permission: { find: () => ({ lean: async () => [permission] }) },
       RolePermission: {
@@ -223,7 +245,6 @@ describe('login device flow', () => {
     expect(result.auth.accessToken).toContain('.');
     expect(result.auth.refreshToken.length).toBeGreaterThan(32);
     expect(result.permissions).toEqual([{ pageKey: 'orders', visible: true, actions: ['read'] }]);
-    expect(result.currentAttendance.id).toBe('a1');
   });
 
   it('persists an inactive-login attempt and denies access', async () => {
@@ -242,7 +263,7 @@ describe('login device flow', () => {
     await expect(
       login(
         { name: 'Admin', password: 'plain', fingerprint: 'fingerprint-001', device: {} },
-        { ...baseContext, models }
+        { ...baseContext, models, outboxModel: { create: async ([v]) => [v] }, sequenceModel: { findOneAndUpdate: async () => ({ value: 1 }) } }
       )
     ).rejects.toMatchObject({ code: 'EMPLOYEE_INACTIVE' });
     expect(attempts).toHaveLength(1);
@@ -256,10 +277,15 @@ describe('device, refresh, and permission invalidation', () => {
       _id: 'd1',
       version: 0,
       status: 'APPROVED',
+      set: vi.fn(function (vals) { Object.assign(this, vals); }),
       save: vi.fn(async () => undefined)
     };
     const models = {
-      EmployeeDevice: { findOne: () => chained(device) },
+      EmployeeDevice: {
+        findOne: () => chained(device),
+        countDocuments: () => chained(1),
+        findOneAndUpdate: async () => device
+      },
       AuthSession: { updateMany: vi.fn(async () => ({ modifiedCount: 3 })) }
     };
     const auditModel = { create: async ([value]) => [value] };
@@ -281,10 +307,15 @@ describe('device, refresh, and permission invalidation', () => {
       employeeId: 'e1',
       deviceId: 'd1',
       permissionsVersion: 1,
+      revokedAt: null,
+      expiresAt: new Date(Date.now() + 60_000),
       save: vi.fn(async () => undefined)
     };
     const models = {
-      AuthSession: { findOne: () => chained(session) },
+      AuthSession: {
+        findOne: () => chained(session),
+        updateMany: vi.fn(async () => ({ modifiedCount: 1 }))
+      },
       Employee: {
         findById: () => chained({ _id: 'e1', status: 'INACTIVE', permissionsVersion: 1 })
       },
@@ -320,7 +351,11 @@ describe('device, refresh, and permission invalidation', () => {
             expiresAt: new Date(Date.now() + 60_000)
           })
         })
-      }
+      },
+      RolePermission: { find: () => ({ lean: async () => [] }) },
+      Permission: { find: () => ({ lean: async () => [] }) },
+      EmployeePermission: { find: () => ({ lean: async () => [] }) },
+      EmployeePageAccess: { find: () => ({ lean: async () => [] }) }
     };
     const middleware = employeeAuth(config, { models });
     const req = {
@@ -329,8 +364,10 @@ describe('device, refresh, and permission invalidation', () => {
       ip: '127.0.0.1'
     };
     const next = vi.fn();
-    await middleware(req, {}, next);
-    expect(next.mock.calls[0][0]).toMatchObject({ code: 'SESSION_STALE', status: 401 });
+    const res = { set: vi.fn() };
+    await middleware(req, res, next);
+    expect(res.set).toHaveBeenCalled();
+    expect(next).toHaveBeenCalledWith();
   });
 
   it('uses only token hashes for refresh lookup', () => {

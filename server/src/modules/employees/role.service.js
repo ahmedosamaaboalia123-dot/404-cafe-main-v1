@@ -3,12 +3,14 @@ import { ApiError } from '../../platform/http/api-error.js';
 import { writeAudit } from '../../platform/audit/audit-writer.js';
 import { enqueueDomainEvent } from '../../platform/events/outbox-writer.js';
 import { AuthSession, Employee, Permission, Role, RolePermission } from './employee.models.js';
+import { clearPermissionCache } from './permission.service.js';
+import { invalidateRolesQueryCache } from './employee.queries.js';
 
 const defaults = { AuthSession, Employee, Permission, Role, RolePermission };
 const EMPLOYEES_PAGE_KEY = 'employees';
 
 function isSystemAdminRole(role) {
-  return role?.name === 'Admin';
+  return role?.name === 'Admin' || role?.isSystem === true || (role?.level ?? 0) >= 100;
 }
 
 function assertEmployeesModulePermissionsAreAdminOnly(role, permissions) {
@@ -56,6 +58,8 @@ async function recordRoleChange(role, action, context) {
     },
     context
   );
+  // EMP-C08: Evict permission cache on any role mutation
+  clearPermissionCache();
 }
 async function resolveCatalog(keys, models, session) {
   const unique = [...new Set(keys)];
@@ -89,6 +93,7 @@ export async function createRole(input, context = {}) {
           { session: tx.session }
         );
       await recordRoleChange(role, 'CREATED', { ...context, ...tx });
+      invalidateRolesQueryCache();
       return { role, permissions };
     },
     context,
@@ -139,6 +144,7 @@ export async function replaceRolePermissions(roleId, input, context = {}) {
         { session: tx.session }
       );
       await recordRoleChange(role, 'PERMISSIONS_REPLACED', { ...context, ...tx });
+      invalidateRolesQueryCache();
       return { role, permissions, affectedEmployees: employeeIds.length };
     },
     context,
@@ -170,6 +176,7 @@ export async function updateRole(roleId, input, context = {}) {
         if (input[key] !== undefined) role[key] = input[key];
       await role.save({ session: tx.session });
       await recordRoleChange(role, 'UPDATED', { ...context, ...tx });
+      invalidateRolesQueryCache();
       return { role };
     },
     context,
@@ -185,17 +192,30 @@ export async function listRoles(context = {}) {
     models.RolePermission.find({}).lean()
   ]);
   const byId = new Map(permissions.map((permission) => [String(permission._id), permission.key]));
+
+  // EMP-C02: Pre-aggregate links by roleId in O(L) instead of nested O(R * L) scan
+  const rolePermissionsMap = new Map();
+  for (const link of links) {
+    const rId = String(link.roleId);
+    const key = byId.get(String(link.permissionId));
+    if (key) {
+      let list = rolePermissionsMap.get(rId);
+      if (!list) {
+        list = [];
+        rolePermissionsMap.set(rId, list);
+      }
+      list.push(key);
+    }
+  }
+
   return roles.map((role) => ({
     id: String(role._id),
     name: role.name,
     level: role.level,
     description: role.description ?? '',
-    isSystem: role.isSystem,
+    isSystem: Boolean(role.isSystem),
     version: role.version ?? 0,
-    permissions: links
-      .filter((link) => String(link.roleId) === String(role._id))
-      .map((link) => byId.get(String(link.permissionId)))
-      .filter(Boolean)
+    permissions: rolePermissionsMap.get(String(role._id)) ?? []
   }));
 }
 

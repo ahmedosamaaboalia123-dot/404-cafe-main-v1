@@ -1,88 +1,57 @@
-import { useEffect, useMemo } from "react";
-import { useLocation } from "react-router-dom";
-
-import SidebarItem from "./SidebarItem";
-
-import { useAuthStore } from "@/store/authStore";
-import { canSeePage } from "@/modules/auth/permissions/permission";
+import { memo } from "react";
+import { Link, useLocation } from "react-router-dom";
+import { useShallow } from "zustand/react/shallow";
+import SidebarLogo from "./components/SidebarLogo";
+import SidebarNavTree from "./components/SidebarNavTree";
+import useSidebarNavigation from "./hooks/useSidebarNavigation";
 import { adminNavigation } from "@/modules/auth/permissions/adminNavigation";
-import { isAdminRole } from "@/modules/auth/permissions/role";
-
-import logo from "@/assets/images/new-logo.jpeg";
 
 import "./Sidebar.css";
 
+/**
+ * Sidebar (HSB-S07, HSB-D18, HSB-S15, HSB-D16, HSB-D04, HSB-C01)
+ * Decoupled navigation shell orchestrator.
+ * Delegates data and state management to useSidebarNavigation:
+ * - HSB-C01: Single-pass O(N) grouping using new Map()
+ * - HSB-D16: Stable permissions subscription with useShallow
+ * - HSB-D04: Realtime permissions sync with socket.on("user:permissions-updated")
+ * - HSB-D18: Programmatic mobile scroll reset
+ * - HSB-S15: Inversion of Control (IoC) via items prop
+ */
+function Sidebar({
+  isDesktopOpen = true,
+  isMobileOpen = false,
+  onMobileClose,
+  items = adminNavigation
+}) {
+  // HSB-D12: Isolate pathname from full location object to prevent searchParams re-render storms
+  const { pathname } = useLocation();
 
-function Sidebar({ isDesktopOpen = true, isMobileOpen = false, onMobileClose }){
+  const { orderedItems, menuRef } = useSidebarNavigation({
+    items,
+    isMobileOpen,
+    onMobileClose
+  });
 
+  return (
+    <aside
+      className={`sidebar ${isDesktopOpen ? "" : "sidebar--collapsed"} ${isMobileOpen ? "sidebar--mobile-open" : ""}`}
+      aria-label="القائمة الرئيسية"
+    >
+      {/* HSB-F11 & HSB-U05: Clickable seamless logo with 0px sharp corners */}
+      <Link
+        to="/admin/dashboard"
+        className="sidebar__logo-link"
+        aria-label="الرئيسية"
+        title="الرئيسية"
+      >
+        <SidebarLogo />
+      </Link>
 
-    const permissions = useAuthStore((state) => state.permissions);
-    const role = useAuthStore((state) => state.role);
-
-    const location = useLocation();
-
-    const orderedPermissions = useMemo(() => {
-        const visible = adminNavigation.filter((item) =>
-            item.adminOnly ? isAdminRole(role) : canSeePage(permissions, item.pageKey)
-        );
-        const result = visible.filter((item) => !item.section);
-        const orderItems = visible.filter((item) => item.section === "الطلبات");
-        if (orderItems.length) result.push({ section: "الطلبات", items: orderItems });
-        return result;
-    }, [permissions, role]);
-
-    useEffect(() => {
-        onMobileClose?.();
-    }, [location.pathname]);
-
-
-
-    return (
-
-        <aside className={`sidebar ${isDesktopOpen ? "" : "sidebar--collapsed"} ${isMobileOpen ? "sidebar--mobile-open" : ""}`} aria-label="القائمة الرئيسية">
-
-
-            <div className="sidebar__logo">
-
-                <img
-                    className="sidebar__logo__img"
-                    src={logo}
-                    alt="404"
-                />
-
-            </div>
-
-
-            <nav className="sidebar__menu">
-
-                {
-                    orderedPermissions.map((item) => {
-                        if (item.section && item.items) {
-                            return (
-                                <div key={item.section} className="sidebar-section">
-                                    <div className="sidebar-section__title">{item.section}</div>
-                                    <div className="sidebar-section__items">
-                                        {item.items.map((subItem) => (
-                                            <SidebarItem key={subItem.id} item={subItem} />
-                                        ))}
-                                    </div>
-                                </div>
-                            );
-                        }
-                        return <SidebarItem key={item.id} item={item} />;
-                    })
-                }
-
-
-            </nav>
-
-
-        </aside>
-
-    );
-
-
+      {/* HSB-S07 & HSB-D18: Pure navigation tree with programmatic scroll-reset */}
+      <SidebarNavTree items={orderedItems} menuRef={menuRef} />
+    </aside>
+  );
 }
 
-
-export default Sidebar;
+export default memo(Sidebar);

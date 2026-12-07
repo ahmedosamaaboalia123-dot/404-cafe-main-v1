@@ -1,0 +1,55 @@
+/* AUD-U12: Quick Date Preset Filter Buttons Styles */
+/* Strict 0px Sharp Industrial ERP Aesthetics */
+
+.date-quick-filters {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  flex-wrap: wrap !important;
+  padding: 4px 0 !important;
+}
+
+.date-quick-filters__label {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 4px !important;
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  color: var(--text-muted, #8c7e74) !important;
+  white-space: nowrap !important;
+}
+
+.date-quick-filters__buttons {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 4px !important;
+  flex-wrap: wrap !important;
+}
+
+.date-quick-btn {
+  background-color: var(--bg-surface, #231c17) !important;
+  color: var(--text-secondary, #d1c7bd) !important;
+  border: 1px solid var(--border-subtle, #44372e) !important;
+  border-radius: 0px !important;
+  padding: 3px 10px !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  cursor: pointer !important;
+  transition: all 0.15s ease-in-out !important;
+  white-space: nowrap !important;
+  line-height: 1.4 !important;
+}
+
+.date-quick-btn:hover {
+  background-color: var(--bg-hover, #332720) !important;
+  color: #ffffff !important;
+  border-color: #5a483a !important;
+}
+
+.date-quick-btn--active {
+  background-color: var(--accent-primary, #6b3f1d) !important;
+  color: #ffffff !important;
+  border-color: #8c5d3b !important;
+  font-weight: 700 !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2) !important;
+}

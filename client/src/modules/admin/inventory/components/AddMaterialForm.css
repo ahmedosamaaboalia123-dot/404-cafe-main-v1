@@ -2,8 +2,8 @@
   direction: rtl;
   text-align: right;
   background: #FFFFFF;
-  border: none;
-  border-radius: 14px;
+  border: 1px solid #E5E7EB;
+  border-radius: 0px !important;
   padding: 18px 20px;
   box-shadow: 0 4px 16px rgba(60, 40, 20, 0.06);
   margin-bottom: 16px;

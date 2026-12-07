@@ -19,7 +19,7 @@ const proposalInputItem = z
 
 export const bootstrapBody = z
   .object({
-    tableNumber: z.number().int().min(1).max(20)
+    tableNumber: z.number().int().min(1)
   })
   .strict();
 
@@ -32,6 +32,7 @@ export const proposalBody = z
 export const reviewChangeBody = z
   .object({
     note: z.string().trim().max(500).optional(),
+    items: z.array(proposalInputItem).min(1).max(50).optional(),
     expectedVersion: version
   })
   .strict();
@@ -39,7 +40,7 @@ export const reviewChangeBody = z
 export const confirmProposalBody = z
   .object({
     expectedVersion: version,
-    expectedTableVersion: version,
+    expectedTableVersion: version.optional(),
     expectedOrderVersion: version.optional()
   })
   .strict();
@@ -65,7 +66,7 @@ export const proposalScreenQuery = z
         'CANCELLED'
       ])
       .optional(),
-    tableNumber: z.coerce.number().int().min(1).max(20).optional(),
+    tableNumber: z.coerce.number().int().min(1).optional(),
     page: z.coerce.number().int().min(1).default(1),
     limit: z.coerce.number().int().min(1).max(10).default(10)
   })

@@ -1,5 +1,9 @@
 export function normalizeWhatsappPhone(phone = "") {
-  return String(phone).replace(/\D/g, "");
+  let digits = String(phone).replace(/\D/g, "");
+  if (digits.startsWith("0020")) digits = `20${digits.slice(4).replace(/^0(?=\d{10}$)/, "")}`;
+  else if (digits.startsWith("20") && digits.length >= 11) digits = `20${digits.slice(2).replace(/^0(?=\d{10}$)/, "")}`;
+  else if (digits.startsWith("0")) digits = `20${digits.slice(1)}`;
+  return digits;
 }
 
 /**

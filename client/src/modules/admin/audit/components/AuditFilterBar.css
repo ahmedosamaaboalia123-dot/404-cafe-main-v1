@@ -1,0 +1,315 @@
+/* ==========================================================================
+   AUD-U07 & ADR-08: Sovereign Two-Row Industrial ERP Filter Bar
+   Sharp 0px Corners, High Contrast WCAG AAA BOLD Labels, 38px Height Grid
+   ========================================================================== */
+
+.audit-filter-container {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 12px !important;
+  width: 100% !important;
+  padding: 14px 16px !important;
+  background: #f8f6f0 !important;
+  border: 1px solid #dfd2c5 !important;
+  border-radius: 0px !important;
+  box-sizing: border-box !important;
+  margin-bottom: 16px !important;
+}
+
+/* --------------------------------------------------------------------------
+   BOLD Field Labels (High Contrast)
+   -------------------------------------------------------------------------- */
+.audit-filter-label {
+  display: block !important;
+  font-weight: 800 !important;
+  font-size: 13px !important;
+  color: #35271f !important;
+  margin-bottom: 6px !important;
+  letter-spacing: 0.2px !important;
+  white-space: nowrap !important;
+  text-shadow: none !important;
+  line-height: 1.2 !important;
+}
+
+.audit-filter-label--hidden {
+  visibility: hidden !important;
+}
+
+/* --------------------------------------------------------------------------
+   Filter Grid Rows (Two Distinct Rows)
+   -------------------------------------------------------------------------- */
+.audit-filter-row {
+  display: grid !important;
+  gap: 12px !important;
+  width: 100% !important;
+  align-items: flex-end !important;
+}
+
+/* Row 1: Search (2fr), Module (1.3fr), Actor (1.3fr), Presets (1.6fr) */
+.audit-filter-row--top {
+  grid-template-columns: 2fr 1.3fr 1.3fr 1.6fr !important;
+}
+
+/* Row 2: Result (1.1fr), Severity (1.2fr), From (1.3fr), To (1.3fr), Actions (auto) */
+.audit-filter-row--bottom {
+  grid-template-columns: 1.1fr 1.2fr 1.3fr 1.3fr auto !important;
+}
+
+/* Filter Cells */
+.audit-filter-cell {
+  display: flex !important;
+  flex-direction: column !important;
+  min-width: 0 !important;
+}
+
+/* --------------------------------------------------------------------------
+   Input Wrappers with Icons
+   -------------------------------------------------------------------------- */
+.audit-input-wrap {
+  position: relative !important;
+  display: flex !important;
+  align-items: center !important;
+  width: 100% !important;
+}
+
+.audit-input-icon {
+  position: absolute !important;
+  inset-inline-start: 10px !important;
+  color: #79695d !important;
+  pointer-events: none !important;
+  z-index: 1 !important;
+}
+
+.audit-filter-input {
+  width: 100% !important;
+  height: 38px !important;
+  padding: 0 12px 0 34px !important;
+  background: #ffffff !important;
+  border: 1px solid #dfd2c5 !important;
+  border-radius: 0px !important;
+  color: #35271f !important;
+  font-size: 13px !important;
+  font-family: inherit !important;
+  font-weight: 500 !important;
+  box-sizing: border-box !important;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease !important;
+}
+
+.audit-filter-input:focus {
+  outline: 2px solid var(--accent-primary, #d97706) !important;
+  outline-offset: -1px !important;
+  border-color: var(--accent-primary, #d97706) !important;
+}
+
+.audit-filter-input::placeholder {
+  color: #9b8c80 !important;
+}
+
+.audit-clear-btn {
+  position: absolute !important;
+  inset-inline-end: 8px !important;
+  background: transparent !important;
+  border: none !important;
+  color: #79695d !important;
+  cursor: pointer !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  padding: 4px !important;
+  border-radius: 0px !important;
+}
+
+.audit-clear-btn:hover {
+  color: #35271f !important;
+}
+
+/* --------------------------------------------------------------------------
+   Select Elements
+   -------------------------------------------------------------------------- */
+.audit-filter-select {
+  width: 100% !important;
+  height: 38px !important;
+  padding: 0 10px 0 32px !important;
+  background: #ffffff !important;
+  border: 1px solid #dfd2c5 !important;
+  border-radius: 0px !important;
+  color: #35271f !important;
+  font-size: 13px !important;
+  font-family: inherit !important;
+  font-weight: 500 !important;
+  cursor: pointer !important;
+  box-sizing: border-box !important;
+}
+
+.audit-filter-cell--result .audit-filter-select,
+.audit-filter-cell--severity .audit-filter-select {
+  padding: 0 10px !important;
+}
+
+.audit-filter-select:focus {
+  outline: 2px solid var(--accent-primary, #d97706) !important;
+  outline-offset: -1px !important;
+  border-color: var(--accent-primary, #d97706) !important;
+}
+
+.audit-filter-select:disabled {
+  background: #f1ede4 !important;
+  color: #9b8c80 !important;
+  cursor: not-allowed !important;
+}
+
+/* --------------------------------------------------------------------------
+   Datetime Inputs
+   -------------------------------------------------------------------------- */
+.audit-datetime-input {
+  padding-inline-start: 32px !important;
+  padding-inline-end: 8px !important;
+  color-scheme: light !important;
+  font-variant-numeric: tabular-nums !important;
+}
+
+/* --------------------------------------------------------------------------
+   Date Preset Buttons Group
+   -------------------------------------------------------------------------- */
+.audit-filter-presets-group {
+  display: flex !important;
+  flex-direction: row !important;
+  gap: 4px !important;
+  width: 100% !important;
+  height: 38px !important;
+}
+
+.audit-preset-btn {
+  flex: 1 1 0 !important;
+  height: 38px !important;
+  background: #ffffff !important;
+  color: #35271f !important;
+  border: 1px solid #dfd2c5 !important;
+  border-radius: 0px !important;
+  font-size: 12px !important;
+  font-weight: 700 !important;
+  font-family: inherit !important;
+  cursor: pointer !important;
+  transition: all 0.15s ease-in-out !important;
+  white-space: nowrap !important;
+  padding: 0 4px !important;
+}
+
+.audit-preset-btn:hover {
+  background: var(--accent-primary, #d97706) !important;
+  color: #ffffff !important;
+  border-color: var(--accent-primary, #d97706) !important;
+}
+
+.audit-preset-btn:focus-visible {
+  outline: 2px solid var(--accent-primary, #d97706) !important;
+  outline-offset: 1px !important;
+}
+
+/* --------------------------------------------------------------------------
+   Action Buttons (Apply, Reset, Export CSV)
+   -------------------------------------------------------------------------- */
+.audit-filter-actions-group {
+  display: flex !important;
+  flex-direction: row !important;
+  gap: 6px !important;
+  align-items: center !important;
+  height: 38px !important;
+}
+
+.audit-filter-btn {
+  height: 38px !important;
+  padding: 0 14px !important;
+  border-radius: 0px !important;
+  font-size: 13px !important;
+  font-weight: 800 !important;
+  font-family: inherit !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 6px !important;
+  cursor: pointer !important;
+  white-space: nowrap !important;
+  transition: all 0.15s ease-in-out !important;
+  box-sizing: border-box !important;
+}
+
+/* 1. Apply Button (Amber Sovereign) */
+.audit-filter-btn--apply {
+  background: var(--accent-primary, #d97706) !important;
+  color: #ffffff !important;
+  border: 1px solid var(--accent-primary, #d97706) !important;
+}
+
+.audit-filter-btn--apply:hover {
+  background: #b45309 !important;
+  border-color: #b45309 !important;
+}
+
+/* 2. Reset Button */
+.audit-filter-btn--reset {
+  background: #ffffff !important;
+  color: #35271f !important;
+  border: 1px solid #dfd2c5 !important;
+}
+
+.audit-filter-btn--reset:hover {
+  background: #efeae0 !important;
+  color: #35271f !important;
+  border-color: #c7b8a8 !important;
+}
+
+/* 3. Export CSV Button (Emerald Green) */
+.audit-filter-btn--export {
+  background: #ecfdf5 !important;
+  color: #065f46 !important;
+  border: 1px solid #059669 !important;
+}
+
+.audit-filter-btn--export:hover {
+  background: #059669 !important;
+  color: #ffffff !important;
+}
+
+/* --------------------------------------------------------------------------
+   Responsive Layout Adaptations
+   -------------------------------------------------------------------------- */
+@media (max-width: 1200px) {
+  .audit-filter-row--top {
+    grid-template-columns: 1fr 1fr !important;
+  }
+  .audit-filter-row--bottom {
+    grid-template-columns: 1fr 1fr !important;
+  }
+  .audit-filter-cell--actions {
+    grid-column: span 2 !important;
+  }
+  .audit-filter-label--hidden {
+    display: none !important;
+  }
+}
+
+@media (max-width: 768px) {
+  .audit-filter-row--top,
+  .audit-filter-row--bottom {
+    grid-template-columns: 1fr !important;
+  }
+  .audit-filter-cell--actions {
+    grid-column: span 1 !important;
+  }
+  .audit-filter-presets-group {
+    flex-wrap: wrap !important;
+    height: auto !important;
+  }
+  .audit-preset-btn {
+    flex: 1 1 45% !important;
+    height: 32px !important;
+  }
+  .audit-filter-actions-group {
+    flex-wrap: wrap !important;
+    height: auto !important;
+  }
+  .audit-filter-btn {
+    flex: 1 1 auto !important;
+  }
+}

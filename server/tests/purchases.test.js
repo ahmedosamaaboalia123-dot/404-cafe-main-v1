@@ -337,4 +337,164 @@ describe('purchase group creation with several lines', () => {
     expect(result.items).toHaveLength(1);
     expect(itemCreate.mock.calls[0][1]).toMatchObject({ ordered: true });
   });
+
+  // PUR-F01 & PUR-F03: Multiple lines of same material and alternative suppliers
+  it('PUR-F03: allows purchasing the same raw material on multiple lines with different quantities/prices', async () => {
+    const { models: m, itemCreate, materials } = models([1]);
+    const matId = String(materials[0]._id);
+    const body = {
+      items: [
+        { materialId: matId, quantityLarge: '2', largeUnitPrice: '30' },
+        { materialId: matId, quantityLarge: '5', largeUnitPrice: '28' }
+      ],
+      supplierInvoiceRef: 'INV-12345'
+    };
+    const result = await createPurchaseGroup(body, context(m));
+    expect(result.items).toHaveLength(2);
+    expect(result.group.itemCount).toBe(2);
+    expect(result.group.supplierInvoiceRef).toBe('INV-12345');
+    expect(toApiString(result.group.subtotal)).toBe('200'); // 2*30 + 5*28 = 60 + 140 = 200
+  });
+
+  // PUR-F04: Optional expiry date registration
+  it('PUR-F04: registers purchase item successfully when expiry date is null/omitted', async () => {
+    const groupId = id(), supplierId = id(), itemId = id(), batchId = id(), movementId = id(), supplierInvoiceId = id();
+    const row = item({ groupId, supplierId, quantity: '10', price: '15' });
+    row._id = itemId;
+    row.supplierInvoiceId = supplierInvoiceId;
+    const group = {
+      _id: groupId,
+      status: 'SPLIT',
+      splitOutdated: false,
+      deletedAt: null,
+      save: vi.fn()
+    };
+    const invoice = {
+      _id: supplierInvoiceId,
+      groupId,
+      supplierId,
+      invoiceNo: 'SPI-000001',
+      itemCount: 1,
+      registeredCount: 0,
+      subtotal: toDecimal128('150'),
+      save: vi.fn()
+    };
+    const m = {
+      PurchaseItem: {
+        findOne: () => chain(row),
+        find: () => chain([row])
+      },
+      PurchaseGroup: {
+        findOne: () => chain(group),
+        findById: () => chain(group)
+      },
+      SupplierPurchaseInvoice: {
+        find: () => chain([invoice])
+      }
+    };
+    let batchCreatedInput = null;
+    const inventoryPort = {
+      createBatch: async (batchInput) => {
+        batchCreatedInput = batchInput;
+        return {
+          batch: { _id: batchId },
+          movement: { _id: movementId }
+        };
+      }
+    };
+
+    const result = await registerPurchaseItem(
+      itemId,
+      { receivedOn: '2026-11-10', expiryOn: null, expectedVersion: 0 },
+      {
+        session: {},
+        purchaseModels: m,
+        inventoryPort,
+        sequenceModel: sequenceModel()
+      }
+    );
+
+    expect(result.item.status).toBe('REGISTERED');
+    expect(result.item.expiryOn).toBeNull();
+    expect(batchCreatedInput.expiryOn).toBeNull();
+  });
+
+  // PUR-F20 & PUR-S08: Partial/Split Payment & Cash Drawer Settlement Contract
+  it('PUR-F20 & PUR-S08: settles registered supplier invoice with partial cash payment and updates invoice paymentStatus', async () => {
+    const groupId = id(), supplierId = id(), itemId = id(), batchId = id(), movementId = id(), supplierInvoiceId = id();
+    const row = item({ groupId, supplierId, quantity: '10', price: '20' }); // subtotal = 200
+    row._id = itemId;
+    row.supplierInvoiceId = supplierInvoiceId;
+    const group = {
+      _id: groupId,
+      status: 'SPLIT',
+      splitOutdated: false,
+      deletedAt: null,
+      save: vi.fn()
+    };
+    const invoice = {
+      _id: supplierInvoiceId,
+      groupId,
+      supplierId,
+      invoiceNo: 'SPI-000002',
+      itemCount: 1,
+      registeredCount: 0,
+      subtotal: toDecimal128('200'),
+      save: vi.fn()
+    };
+    const m = {
+      PurchaseItem: {
+        findOne: () => chain(row),
+        find: () => chain([row])
+      },
+      PurchaseGroup: {
+        findOne: () => chain(group),
+        findById: () => chain(group)
+      },
+      SupplierPurchaseInvoice: {
+        find: () => chain([invoice])
+      }
+    };
+    const recordDebtFromPurchase = vi.fn(async () => ({ entry: { _id: id() } }));
+    const payDebt = vi.fn(async () => ({
+      entry: { _id: id() },
+      drawerTransaction: { transaction: { _id: id() } }
+    }));
+
+    const result = await registerPurchaseItem(
+      itemId,
+      {
+        receivedOn: '2026-11-10',
+        expiryOn: null,
+        expectedVersion: 0,
+        postAsDebt: true,
+        paidAmount: '75',
+        paymentMethod: 'CASH'
+      },
+      {
+        session: {},
+        purchaseModels: m,
+        inventoryPort: { createBatch: async () => ({ batch: { _id: batchId }, movement: { _id: movementId } }) },
+        supplierPort: { recordDebtFromPurchase, payDebt },
+        sequenceModel: sequenceModel()
+      }
+    );
+
+    expect(recordDebtFromPurchase).toHaveBeenCalledWith(
+      expect.objectContaining({ supplierId, invoiceNo: 'SPI-000002', amount: '200' }),
+      expect.any(Object)
+    );
+    expect(payDebt).toHaveBeenCalledWith(
+      supplierId,
+      expect.objectContaining({ amount: '75', paymentMethod: 'CASH', origin: 'PURCHASE_INVOICE' }),
+      expect.any(Object)
+    );
+    expect(result.settlement).toMatchObject({
+      subtotal: '200',
+      paidAmount: '75',
+      paymentMethod: 'CASH',
+      paymentStatus: 'PARTIALLY_PAID'
+    });
+    expect(invoice.paymentStatus).toBe('PARTIALLY_PAID');
+  });
 });

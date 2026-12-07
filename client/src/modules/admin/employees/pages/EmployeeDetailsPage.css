@@ -3,6 +3,18 @@
   color: #30251f;
 }
 
+.employee-details-page input,
+.employee-details-page select,
+.employee-details-page button,
+.employee-detail-card input,
+.employee-detail-card select,
+.employee-detail-card button,
+.employee-fieldset-inputs input,
+.employee-fieldset-inputs select,
+.employee-fieldset-inputs button {
+  border-radius: 0px !important;
+}
+
 .employee-details-shell {
   display: grid;
   gap: 14px;
@@ -14,7 +26,7 @@
   background: #f4ece4;
   color: #4b2f22;
   border: 0;
-  border-radius: 9px;
+  border-radius: 0px;
   min-height: 38px;
   padding: 7px 13px;
   display: inline-flex;
@@ -32,7 +44,7 @@
 
 .device-decision {
   border: 1px solid #cfe2ff;
-  border-radius: 8px;
+  border-radius: 0px;
   min-height: 44px;
   padding: 4px 10px;
   display: inline-flex;
@@ -80,7 +92,7 @@
 
 .employee-readonly > div {
   border: 1px solid #eadfd3;
-  border-radius: 10px;
+  border-radius: 0px;
   padding: 9px 11px;
 }
 
@@ -94,19 +106,25 @@
   font-weight: 700;
 }
 
+.password-reveal,
+.employee-readonly dd {
+  font-family: var(--font-mono, "SF Mono", "Consolas", monospace);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
 .password-reveal {
   background: #f8f3ed;
   border: 1px dashed #dfd2c5;
-  border-radius: 10px;
+  border-radius: 0px;
   padding: 10px 12px;
-  font-family: monospace;
   font-size: 14px;
   overflow-wrap: anywhere;
 }
 
 .matrix-group {
   border: 1px solid #eadfd3;
-  border-radius: 10px;
+  border-radius: 0px;
   padding: 10px;
   margin: 10px 0;
   display: grid;
@@ -162,4 +180,225 @@
   .matrix-item {
     min-height: 44px;
   }
+}
+
+/* EMP-U19: Responsive permissions matrix & batch controls */
+.matrix-batch-actions {
+  display: flex;
+  gap: 10px;
+  margin: 12px 0;
+  flex-wrap: wrap;
+}
+
+.matrix-batch-btn {
+  padding: 6px 14px;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 0px !important;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.matrix-batch-btn.enable-all {
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  color: #166534;
+}
+
+.matrix-batch-btn.enable-all:hover:not(:disabled) {
+  background: #dcfce7;
+  border-color: #86efac;
+}
+
+.matrix-batch-btn.disable-all {
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+}
+
+.matrix-batch-btn.disable-all:hover:not(:disabled) {
+  background: #fee2e2;
+  border-color: #fca5a5;
+}
+
+.matrix-batch-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.erp-permission-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 10px;
+  margin: 14px 0;
+}
+
+.erp-permission-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  background: #fff;
+  border: 1px solid #eadfd3;
+  border-radius: 0px !important;
+  transition: all 0.15s ease;
+}
+
+.erp-permission-card.is-visible {
+  border-color: #d4c5b9;
+  background: #fff;
+}
+
+.erp-permission-card.is-hidden {
+  border-color: #eee4da;
+  background: #fbf9f6;
+}
+
+.permission-card-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.permission-page-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: #30251f;
+}
+
+.permission-page-key {
+  font-size: 11px;
+  color: #8a7669;
+  font-family: monospace;
+}
+
+.matrix-sharp-toggle {
+  padding: 4px 12px;
+  font-size: 11.5px;
+  font-weight: bold;
+  border-radius: 0px !important;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.matrix-sharp-toggle.active {
+  border: 1px solid #166534;
+  background: #f0fdf4;
+  color: #166534;
+}
+
+.matrix-sharp-toggle.inactive {
+  border: 1px solid #b91c1c;
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+/* EMP-U02 & EMP-U04: Sharp 0px password toggles & audit diff timeline */
+.btn-password-toggle {
+  border-radius: 0px !important;
+  transition: all 0.15s ease;
+}
+
+.btn-password-toggle:hover {
+  filter: brightness(0.96);
+}
+
+.btn-export-csv:hover {
+  background: #f5ebe1 !important;
+}
+
+.audit-diff-expanded-row {
+  animation: fadeIn 0.15s ease-in;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.employee-table-scroll th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #f5ede4;
+  color: #4b2f22;
+  box-shadow: inset 0 -1px 0 #dfd2c5;
+}
+
+.employee-table-scroll tbody tr:nth-child(even) {
+  background: #faf6f2;
+}
+
+.employee-table-scroll tbody tr:hover {
+  background: #f0e6dc !important;
+}
+
+/* EMP-U06: Fieldset 3-column layout matching AddEmployeeForm */
+.employee-fieldsets-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  align-items: stretch;
+  margin-bottom: 14px;
+}
+
+@media (max-width: 900px) {
+  .employee-fieldsets-row {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+}
+
+.employee-fieldset {
+  border: 1px solid #dfd2c5;
+  border-radius: 0px !important;
+  padding: 14px 16px;
+  margin-bottom: 0;
+  background: #fdfbf8;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  height: 100%;
+}
+
+.employee-fieldset legend {
+  font-size: 12px;
+  font-weight: 700;
+  color: #4b2f22;
+  padding: 3px 10px;
+  background: #fff;
+  border: 1px solid #dfd2c5;
+  border-radius: 0px;
+}
+
+.employee-fieldset-inputs {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 8px;
+  flex: 1;
+}
+
+.employee-fieldset-inputs .input-field input,
+.employee-fieldset-inputs .select-field select,
+.employee-fieldset-inputs select {
+  border-radius: 0px !important;
+  height: 38px;
+  min-height: 38px;
+  font-size: 13px;
+  border-color: #dfd2c5;
+}
+
+.employee-fieldset-inputs .input-field input:focus,
+.employee-fieldset-inputs .select-field select:focus {
+  border-color: #4b2f22;
+  box-shadow: 0 0 0 1px #4b2f22;
+}
+
+.employee-fieldset-inputs .input-field label,
+.employee-fieldset-inputs .select-field label {
+  font-size: 12px;
+  font-weight: 700;
+  color: #4b2f22;
+  margin-bottom: 2px;
 }

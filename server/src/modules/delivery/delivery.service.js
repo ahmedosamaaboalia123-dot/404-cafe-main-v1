@@ -662,7 +662,7 @@ export async function settleAssignmentCash(assignmentId, input, context = {}) {
       const settle = context.deliveryPaymentsPort?.settle ?? settleCodPayment;
       const { items } = await list(
         assignment.orderId,
-        { page: 1, limit: 10 },
+        { page: 1, limit: 100 },
         { ...context, ...tx }
       );
       const targets = items.filter(

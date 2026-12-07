@@ -1,5 +1,7 @@
 import { QrCode } from "lucide-react";
 
+const money = (value) => `${(Number(value) || 0).toFixed(2)} ج.م`;
+
 /**
  * Printable table (dine-in) receipt.
  *
@@ -9,7 +11,10 @@ import { QrCode } from "lucide-react";
 export default function TableInvoiceSheet({ order }) {
   if (!order) return null;
 
-  const tableNumber = order.tableNumber || 4;
+  const tableNumber = order.tableNumber ?? "—";
+  const pricing = order.pricing || order.totals || {};
+  const paymentStatus = order.paymentStatusText || order.paymentStatus || "غير مسدد";
+  const paymentMethod = order.paymentMethodText || order.paymentMethod || "—";
 
   return (
     <div className="tbl-receipt print-sheet">
@@ -30,11 +35,11 @@ export default function TableInvoiceSheet({ order }) {
         </div>
         <div>
           <span>كابتن الصالة</span>
-          <strong>{order.waiterName || "كابتن سيف"}</strong>
+          <strong>{order.waiterName || "—"}</strong>
         </div>
         <div>
           <span>التاريخ والوقت</span>
-          <strong>{order.dateFormatted}</strong>
+          <strong>{order.dateFormatted || (order.createdAt ? new Date(order.createdAt).toLocaleString("ar-EG") : "—")}</strong>
         </div>
       </div>
 
@@ -76,35 +81,39 @@ export default function TableInvoiceSheet({ order }) {
       <section className="tbl-receipt__totals print-sheet__totals">
         <div className="print-sheet__row">
           <span>المجموع الفرعي</span>
-          <span>{order.pricing?.subtotal} EGP</span>
+          <span className="print-sheet__num">{money(pricing.subtotal)}</span>
         </div>
-        <div className="print-sheet__row">
-          <span>خدمة الصالة والضيافة</span>
-          <span>{order.pricing?.serviceFee || 15} EGP</span>
-        </div>
-        <div className="print-sheet__row">
-          <span>ضريبة القيمة المضافة (14%)</span>
-          <span>{order.pricing?.vat} EGP</span>
-        </div>
-        {order.pricing?.discount > 0 && (
+        {Number(pricing.serviceFee) > 0 && (
+          <div className="print-sheet__row">
+            <span>رسوم الخدمة</span>
+            <span className="print-sheet__num">{money(pricing.serviceFee)}</span>
+          </div>
+        )}
+        {Number(pricing.vat ?? pricing.tax) > 0 && (
+          <div className="print-sheet__row">
+            <span>ضريبة القيمة المضافة</span>
+            <span className="print-sheet__num">{money(pricing.vat ?? pricing.tax)}</span>
+          </div>
+        )}
+        {Number(pricing.discount) > 0 && (
           <div className="print-sheet__row">
             <span>الخصم المطبق</span>
-            <span>-{order.pricing?.discount} EGP</span>
+            <span className="print-sheet__num">-{money(pricing.discount)}</span>
           </div>
         )}
         <div className="print-sheet__total">
           <span>الإجمالي المستحق</span>
-          <span>{order.pricing?.total} EGP</span>
+          <span className="print-sheet__num">{money(pricing.total)}</span>
         </div>
       </section>
 
       <p className="tbl-receipt__payment">
-        حالة الدفع: {order.paymentStatusText} ({order.paymentMethodText})
+        حالة الدفع: {paymentStatus} ({paymentMethod})
       </p>
 
       <footer className="print-sheet__footer">
         <QrCode size={40} className="tbl-receipt__qr" />
-        <p>فاتورة إلكترونية ضريبية معتمدة • شكراً لزيارتكم 404 كافيه!</p>
+        <p>إيصال طلب صادر من نظام 404 كافيه • شكراً لزيارتكم!</p>
       </footer>
     </div>
   );

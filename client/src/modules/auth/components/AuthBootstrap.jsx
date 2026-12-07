@@ -48,14 +48,16 @@ export default function AuthBootstrap({ children }) {
         if (!isSessionExpired(error)) return;
         // Definitive 401: one explicit refresh + retry before giving up on the session.
         try {
-          const fresh = await refreshV1AccessTokenOnce();
+          const fresh = await refreshV1AccessTokenOnce(token);
           const data = await authService.bootstrap();
           if (!cancelled) setAuth(toAuthSession(data, fresh));
           return;
-        } catch {
+        } catch (refreshError) {
           if (cancelled) return;
-          wipeStoredSession();
-          clearAuth();
+          if (isSessionExpired(refreshError)) {
+            wipeStoredSession();
+            clearAuth();
+          }
         }
       })
       .finally(() => {

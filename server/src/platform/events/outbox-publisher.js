@@ -11,7 +11,7 @@ export async function claimOutboxBatch({ workerId, limit = 10, leaseMs = 30_000 
       nextAttemptAt: { $lte: now },
       $or: [{ leaseUntil: null }, { leaseUntil: { $lte: now } }]
     })
-    .sort({ createdAt: 1, _id: 1 })
+    .sort({ priority: -1, createdAt: 1, _id: 1 })
     .limit(Math.min(limit, 10));
   const claimed = [];
   for (const candidate of candidates) {
@@ -66,7 +66,7 @@ export async function scheduleRetry(eventId, error, context = {}) {
 
 export async function moveToDeadLetter(eventId, error, context = {}) {
   const model = context.outboxModel ?? OutboxEvent;
-  return model.findByIdAndUpdate(
+  const updated = await model.findByIdAndUpdate(
     eventId,
     {
       $set: {
@@ -78,4 +78,23 @@ export async function moveToDeadLetter(eventId, error, context = {}) {
     },
     { new: true }
   );
+
+  // EMP-S12: Immediate dead-letter alert to event bus and system monitors
+  console.error(`[OUTBOX_DEAD_LETTER_ALERT] Event ${eventId} moved to DEAD-LETTER queue: ${error?.message}`);
+  const bus = context.eventBus ?? eventBus;
+  try {
+    await bus.publish({
+      type: 'system.outbox_dead_letter',
+      payload: {
+        eventId: String(eventId),
+        error: error?.message,
+        code: error?.code,
+        occurredAt: new Date()
+      }
+    });
+  } catch (err) {
+    console.error(`[OUTBOX_ALERT_FAIL] Could not publish dead-letter alert:`, err.message);
+  }
+
+  return updated;
 }

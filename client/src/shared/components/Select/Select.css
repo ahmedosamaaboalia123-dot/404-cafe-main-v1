@@ -29,7 +29,7 @@
   height: 44px;
   width: 100%;
   border: 1px solid #EDE3DA;
-  border-radius: 10px;
+  border-radius: 0px !important;
   padding: 0 16px 0 42px;
   background: #FFFFFF;
   color: #2B211B;

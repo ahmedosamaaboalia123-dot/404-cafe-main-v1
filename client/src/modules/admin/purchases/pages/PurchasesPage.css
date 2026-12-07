@@ -4,29 +4,33 @@
   width: 100%;
   max-width: 100%;
   overflow-x: hidden;
+  border-radius: 0 !important;
 }
 
 .purchases-page__container {
-  padding: 18px 24px;
+  padding: 10px 12px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 10px;
   min-width: 0;
+  border-radius: 0 !important;
 }
 
 .purchases-page__container > * {
   min-width: 0;
+  border-radius: 0 !important;
 }
 
+/* PUR-U01 & PUR-U11: Sharp ERP Header & Tabs (0px Radius) */
 .purchases-tabs {
   display: flex;
   align-items: center;
-  gap: 8px;
-  background-color: #ffffff;
-  border: 1px solid #ede3da;
-  border-radius: 12px;
-  box-shadow: 0 2px 10px rgba(60, 40, 20, 0.03);
-  padding: 6px;
+  gap: 0;
+  background-color: var(--bg-card, #ffffff);
+  border: 1px solid var(--border-color, #d1d5db);
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  padding: 0;
   width: fit-content;
   max-width: 100%;
 }
@@ -35,29 +39,30 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  min-height: 40px;
-  padding: 8px 20px;
+  min-height: 38px;
+  padding: 8px 18px;
   border: none;
-  border-radius: 9px;
+  border-radius: 0 !important;
   background-color: transparent;
-  color: #6c5d53;
+  color: var(--text-secondary, #4b5563);
   font-family: var(--font-family, "Cairo", sans-serif);
   font-size: 13px;
   font-weight: 700;
   cursor: pointer;
-  transition: background-color 0.2s ease, color 0.2s ease;
+  transition: background-color 0.15s ease, color 0.15s ease;
   white-space: nowrap;
+  border-left: 1px solid var(--border-color, #e5e7eb);
 }
 
 .purchases-tab-btn:hover {
-  background-color: #f8f3ed;
-  color: #2b211b;
+  background-color: var(--bg-hover, #f3f4f6);
+  color: var(--text-primary, #111827);
 }
 
 .purchases-tab-btn.active {
-  background-color: #8b5a2b;
+  background-color: #1f2937;
   color: #ffffff;
-  box-shadow: 0 4px 14px rgba(139, 90, 43, 0.25);
+  box-shadow: none !important;
 }
 
 @media (max-width: 640px) {

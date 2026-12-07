@@ -1,4 +1,5 @@
 import { writeAudit } from '../../platform/audit/audit-writer.js';
+import { enqueueDomainEvent } from '../../platform/events/outbox-writer.js';
 import { hashToken, createOpaqueToken, signAccessToken } from '../../shared/utils/hash-token.js';
 import { normalizeName } from '../../shared/utils/normalize-name.js';
 import { ApiError } from '../../platform/http/api-error.js';
@@ -17,20 +18,41 @@ import {
 } from '../employees/employee.models.js';
 import { resolveEmployeePermissions } from '../employees/permission.service.js';
 import { toEmployeeDto, toSidebarPermissions } from '../employees/employee.mapper.js';
-import { checkIn } from '../attendance/attendance.service.js';
-import { toAttendanceDto } from '../attendance/attendance.mapper.js';
+import { markEmployeeLoginSuccess, markEmployeeLoginLockout } from '../employees/employee.service.js';
+import { clearAuthContextCache, invalidateAuthContextCache } from '../../platform/auth/employee-auth.middleware.js';
 
 const defaults = { AuthSession, Employee, EmployeeDevice, LoginAttempt, Role };
+
 async function recordAttempt(models, data, context) {
   await models.LoginAttempt.create(
     [{ ...data, ip: context.ip, requestId: context.requestId, occurredAt: new Date() }],
     { session: context.session }
   );
 }
+
 async function issueSession(employee, device, context) {
   const models = context.models ?? defaults;
   const refreshToken = createOpaqueToken();
-  const expiresAt = new Date(Date.now() + context.config.auth.refreshTtlDays * 86_400_000);
+  const refreshTtlMs =
+    context.config.auth.refreshTtlMs ??
+    (context.config.auth.refreshTtlHours != null
+      ? context.config.auth.refreshTtlHours * 3_600_000
+      : context.config.auth.refreshTtlDays * 86_400_000);
+  const expiresAt = new Date(Date.now() + refreshTtlMs);
+
+  // EMP-D01: Supersede previous active sessions on the SAME device (allows approved multi-device access without kicking other devices out)
+  await models.AuthSession.updateMany(
+    { employeeId: employee._id, deviceId: device._id, revokedAt: null },
+    {
+      $set: {
+        revokedAt: new Date(),
+        revokedBy: employee._id,
+        revokeReason: 'CONCURRENT_LOGIN_SUPERSEDED'
+      }
+    },
+    { session: context.session }
+  );
+
   const [session] = await models.AuthSession.create(
     [
       {
@@ -39,12 +61,14 @@ async function issueSession(employee, device, context) {
         refreshTokenHash: hashToken(refreshToken),
         permissionsVersion: employee.permissionsVersion,
         expiresAt,
+        revokedAt: null,
         ip: context.ip,
         userAgent: context.userAgent
       }
     ],
     { session: context.session }
   );
+
   const accessToken = signAccessToken(
     {
       sub: String(employee._id),
@@ -55,6 +79,7 @@ async function issueSession(employee, device, context) {
     context.config.auth.accessSecret,
     context.config.auth.accessTtlSeconds
   );
+
   return { accessToken, refreshToken, expiresIn: context.config.auth.accessTtlSeconds, session };
 }
 
@@ -64,10 +89,67 @@ export async function login(input, context) {
       const models = context.models ?? defaults;
       const normalizedLoginName = normalizeName(input.name);
       const employee = await models.Employee.findOne({ normalizedName: normalizedLoginName })
-        .select('+passwordPlainText')
+        .select('+passwordPlainText +financialIntegrityHash')
         .session(tx.session);
       const fingerprintHash = hashToken(input.fingerprint);
+
+      // EMP-F11: Check if account is temporarily locked due to 10 consecutive failed attempts
+      if (employee?.lockoutUntil && employee.lockoutUntil > new Date()) {
+        const remainingMinutes = Math.max(1, Math.ceil((employee.lockoutUntil.getTime() - Date.now()) / 60000));
+        await recordAttempt(
+          models,
+          {
+            employeeId: employee._id,
+            normalizedLoginName,
+            fingerprintHash,
+            result: 'ACCOUNT_LOCKED_10_ATTEMPTS'
+          },
+          { ...context, ...tx }
+        );
+        return {
+          failure: new ApiError({
+            code: 'ACCOUNT_LOCKED',
+            status: 403,
+            messageAr: `تم قفل الحساب مؤقتاً لتكرار محاولات الدخول الخاطئة (10 محاولات). يرجى المحاولة بعد ${remainingMinutes} دقيقة أو مراجعة الإدارة.`
+          })
+        };
+      }
+
+      // EMP-F01: Compare against plain text password
       if (!employee || employee.passwordPlainText !== input.password) {
+        if (employee) {
+          // EMP-D02: Atomic increment of failed attempts to prevent concurrent race conditions
+          const updatedEmployee = await models.Employee.findByIdAndUpdate(
+            employee._id,
+            { $inc: { failedLoginAttempts: 1 } },
+            { new: true, session: tx.session }
+          );
+          if (updatedEmployee && updatedEmployee.failedLoginAttempts >= 10) {
+            updatedEmployee.lockoutUntil = new Date(Date.now() + 15 * 60 * 1000); // 15 minutes lockout
+            await updatedEmployee.save({ session: tx.session });
+            await writeAudit(
+              {
+                eventType: 'EMPLOYEE_ACCOUNT_LOCKED',
+                category: 'SECURITY',
+                module: 'employees',
+                action: 'LOCKOUT',
+                actor: { type: 'SYSTEM', id: employee._id },
+                entity: { type: 'Employee', id: employee._id },
+                result: 'LOCKED',
+                severity: 'CRITICAL',
+                requestId: context.requestId,
+                metadataSafe: {
+                  reason: '10_FAILED_LOGIN_ATTEMPTS',
+                  ip: context.ip,
+                  fingerprintHash,
+                  lockoutMinutes: 15
+                }
+              },
+              { ...tx, ...context }
+            );
+          }
+        }
+
         await recordAttempt(
           models,
           {
@@ -86,6 +168,7 @@ export async function login(input, context) {
           })
         };
       }
+
       if (employee.status !== EMPLOYEE_STATUS.ACTIVE) {
         await recordAttempt(
           models,
@@ -105,43 +188,70 @@ export async function login(input, context) {
           })
         };
       }
-      let device = await models.EmployeeDevice.findOne({
+
+      const loginRole = await models.Role.findById(employee.roleId).session(tx.session);
+      const isAdminLogin =
+        Boolean(employee.isRootAdmin) ||
+        (loginRole !== null &&
+          loginRole !== undefined &&
+          (loginRole.name === 'Admin' || (loginRole.level ?? 0) >= 100));
+
+      // EMP-D13: Cap devices to 5 per employee. Evict oldest pending/blocked device if exceeding 5
+      const existingDevice = await models.EmployeeDevice.findOne({
         employeeId: employee._id,
         fingerprintHash
       }).session(tx.session);
-      // Admin role bypasses device approval (DECISIONS.md): trusted role logs in
-      // from any device with password only. All other roles keep PENDING/BLOCKED flow.
-      const loginRole = await models.Role.findById(employee.roleId).session(tx.session);
-      const isAdminLogin =
-        loginRole !== null &&
-        loginRole !== undefined &&
-        (loginRole.name === 'Admin' || (loginRole.level ?? 0) >= 100);
-      if (!device) {
-        [device] = await models.EmployeeDevice.create(
-          [
-            {
-              employeeId: employee._id,
-              fingerprint: input.fingerprint,
-              fingerprintHash,
-              ...input.device,
-              userAgentSummary: context.userAgent,
-              status: isAdminLogin ? DEVICE_STATUS.APPROVED : DEVICE_STATUS.PENDING
-            }
-          ],
-          { session: tx.session }
-        );
-      } else {
-        device.lastSeenAt = new Date();
-        device.attemptCount += 1;
-        if (isAdminLogin && device.status !== DEVICE_STATUS.APPROVED) {
-          device.status = DEVICE_STATUS.APPROVED;
-          device.approvedAt = new Date();
-          device.blockedAt = undefined;
-          device.blockedBy = undefined;
-          device.decisionReason = undefined;
+
+      if (!existingDevice) {
+        const deviceCount = await models.EmployeeDevice.countDocuments({ employeeId: employee._id }).session(tx.session);
+        if (deviceCount >= 5) {
+          const oldestEvictable = await models.EmployeeDevice.findOne({
+            employeeId: employee._id,
+            status: { $in: [DEVICE_STATUS.PENDING, DEVICE_STATUS.BLOCKED] }
+          })
+            .sort({ lastSeenAt: 1 })
+            .session(tx.session);
+          if (oldestEvictable) {
+            await models.EmployeeDevice.deleteOne({ _id: oldestEvictable._id }).session(tx.session);
+          }
         }
+      }
+
+      // EMP-D15: Atomic findOneAndUpdate with upsert to eliminate E11000 duplicate key race
+      const device = await models.EmployeeDevice.findOneAndUpdate(
+        { employeeId: employee._id, fingerprintHash },
+        {
+          $setOnInsert: {
+            employeeId: employee._id,
+            fingerprint: input.fingerprint,
+            fingerprintHash,
+            status: isAdminLogin ? DEVICE_STATUS.APPROVED : DEVICE_STATUS.PENDING,
+            firstSeenAt: new Date(),
+            name: input.device?.name || null,
+            browser: input.device?.browser || null,
+            os: input.device?.os || null
+          },
+          $set: {
+            lastSeenAt: new Date(),
+            userAgentSummary: context.userAgent
+          },
+          $inc: { attemptCount: 1 }
+        },
+        { upsert: true, new: true, session: tx.session }
+      );
+
+      if (isAdminLogin && device.status !== DEVICE_STATUS.APPROVED) {
+        device.status = DEVICE_STATUS.APPROVED;
+        device.approvedAt = new Date();
+        // EMP-C17: Explicit null assignment
+        device.set({
+          blockedAt: null,
+          blockedBy: null,
+          decisionReason: null
+        });
         await device.save({ session: tx.session });
       }
+
       if (device.status === DEVICE_STATUS.BLOCKED) {
         await recordAttempt(
           models,
@@ -162,7 +272,27 @@ export async function login(input, context) {
           })
         };
       }
+
       if (device.status === DEVICE_STATUS.PENDING) {
+        // EMP-S06: Enqueue Outbox domain event to alert managers in real-time
+        await enqueueDomainEvent(
+          {
+            aggregateType: 'EmployeeDevice',
+            aggregateId: String(device._id),
+            eventType: 'employee-device.pending-approval',
+            payload: {
+              deviceId: String(device._id),
+              employeeId: String(employee._id),
+              employeeName: employee.name,
+              deviceName: device.name || `${device.os} - ${device.browser}`,
+              fingerprintHash,
+              status: 'PENDING'
+            },
+            sequence: (device.__v ?? device.version ?? 0) + 1
+          },
+          { ...tx, ...context }
+        );
+
         await recordAttempt(
           models,
           {
@@ -181,25 +311,25 @@ export async function login(input, context) {
           pollAfterSeconds: 5
         };
       }
+
       const [role, resolved] = await Promise.all([
         models.Role.findById(employee.roleId).lean(),
         resolveEmployeePermissions(employee, { ...context, ...tx })
       ]);
+
       const auth = await issueSession(employee, device, { ...context, ...tx });
-      const attendanceCheckIn = context.attendanceService?.checkIn ?? checkIn;
-      const attendanceResult = await attendanceCheckIn(employee._id, {
-        ...context,
-        ...tx,
-        models: context.attendanceModels,
-        deviceId: device._id,
-        authSessionId: auth.session._id
-      });
-      employee.lastLoginAt = new Date();
-      device.lastLoginAt = employee.lastLoginAt;
+
+      // EMP-S03: Attendance is strictly manual via Header buttons.
+      // Automatic attendanceCheckIn call has been completely removed.
+
+      // EMP-S09: Decoupled domain update via markEmployeeLoginSuccess
+      device.lastLoginAt = new Date();
+
       await Promise.all([
-        employee.save({ session: tx.session }),
+        markEmployeeLoginSuccess(employee, { session: tx.session }),
         device.save({ session: tx.session })
       ]);
+
       await recordAttempt(
         models,
         {
@@ -211,6 +341,7 @@ export async function login(input, context) {
         },
         { ...context, ...tx }
       );
+
       return {
         httpStatus: 200,
         employee: toEmployeeDto(employee),
@@ -219,7 +350,7 @@ export async function login(input, context) {
         permissionKeys: resolved.permissionKeys,
         notifications: { unreadCount: 0, items: [] },
         shift: null,
-        currentAttendance: toAttendanceDto(attendanceResult.attendance),
+        currentAttendance: null, // EMP-S03: Manual header buttons handle attendance
         auth: {
           accessToken: auth.accessToken,
           refreshToken: auth.refreshToken,
@@ -230,6 +361,7 @@ export async function login(input, context) {
     context,
     context.transactionOptions
   );
+
   if (result.failure) throw result.failure;
   return result;
 }
@@ -238,29 +370,93 @@ export async function refreshSession(refreshToken, context) {
   const result = await runInTransaction(
     async (tx) => {
       const models = context.models ?? defaults;
-      const session = await models.AuthSession.findOne({
-        refreshTokenHash: hashToken(refreshToken),
-        revokedAt: null,
-        expiresAt: { $gt: new Date() }
+      const hashedToken = hashToken(refreshToken);
+
+      // EMP-D16: Query session by refreshTokenHash regardless of revokedAt to detect replay attacks
+      const existingSession = await models.AuthSession.findOne({
+        refreshTokenHash: hashedToken
       })
         .select('+refreshTokenHash')
         .session(tx.session);
-      if (!session)
+
+      if (!existingSession)
         throw new ApiError({
           code: 'INVALID_REFRESH_TOKEN',
           status: 401,
           messageAr: 'جلسة التحديث غير صالحة'
         });
+
+      const isRevoked = existingSession.revokedAt != null;
+
+      // Multi-tab concurrent refresh grace window (30s): if this token was JUST rotated by another tab
+      // of the same browser, return retryable 409 instead of falsely triggering TOKEN_THEFT_DETECTED.
+      if (
+        isRevoked &&
+        existingSession.revokeReason === 'ROTATED' &&
+        existingSession.expiresAt > new Date() &&
+        Date.now() - new Date(existingSession.revokedAt).getTime() <= 30_000
+      ) {
+        throw new ApiError({
+          code: 'REFRESH_IN_PROGRESS',
+          status: 409,
+          retryable: true,
+          messageAr: 'جاري تحديث الجلسة من تبويب آخر، يرجى إعادة المحاولة'
+        });
+      }
+
+      // EMP-D16: Replay attack detected! If token is already revoked or expired, revoke ALL active sessions for this employee
+      if (isRevoked || existingSession.expiresAt <= new Date()) {
+        await models.AuthSession.updateMany(
+          { employeeId: existingSession.employeeId, revokedAt: null },
+          {
+            $set: {
+              revokedAt: new Date(),
+              revokeReason: 'TOKEN_REUSE_DETECTED'
+            }
+          },
+          { session: tx.session }
+        );
+
+        await writeAudit(
+          {
+            eventType: 'SECURITY_TOKEN_THEFT_DETECTED',
+            category: 'SECURITY',
+            module: 'auth',
+            action: 'REVOKE_ALL_SESSIONS',
+            actor: { type: 'SYSTEM', id: existingSession.employeeId },
+            entity: { type: 'Employee', id: existingSession.employeeId },
+            result: 'BREACH_DETECTED',
+            severity: 'CRITICAL',
+            metadataSafe: {
+              reason: 'REPLAY_ATTACK_REVOKED_TOKEN_REUSED',
+              sessionId: existingSession._id,
+              deviceId: existingSession.deviceId
+            }
+          },
+          { ...tx, ...context }
+        );
+
+        return {
+          failure: new ApiError({
+            code: 'TOKEN_THEFT_DETECTED',
+            status: 401,
+            messageAr: 'تم رصد محاولة اختراق وإعادة استخدام رمز ملغى، تم إلغاء كافة الجلسات لحماية الحساب'
+          })
+        };
+      }
+
+      const session = existingSession;
+
       const [employee, device] = await Promise.all([
         models.Employee.findById(session.employeeId).session(tx.session),
         models.EmployeeDevice.findById(session.deviceId).session(tx.session)
       ]);
+
       if (
         !employee ||
         employee.status !== EMPLOYEE_STATUS.ACTIVE ||
         !device ||
-        device.status !== DEVICE_STATUS.APPROVED ||
-        session.permissionsVersion !== employee.permissionsVersion
+        device.status !== DEVICE_STATUS.APPROVED
       ) {
         session.revokedAt = new Date();
         session.revokeReason = 'AUTH_STATE_CHANGED';
@@ -273,34 +469,90 @@ export async function refreshSession(refreshToken, context) {
           })
         };
       }
+
       session.revokedAt = new Date();
       session.revokeReason = 'ROTATED';
       session.lastUsedAt = new Date();
       await session.save({ session: tx.session });
+
+      const [role, resolved] = await Promise.all([
+        models.Role.findById(employee.roleId).lean(),
+        resolveEmployeePermissions(employee, { ...context, ...tx })
+      ]);
+
       const auth = await issueSession(employee, device, { ...context, ...tx });
       return {
         accessToken: auth.accessToken,
         refreshToken: auth.refreshToken,
-        expiresIn: auth.expiresIn
+        expiresIn: auth.expiresIn,
+        employee: toEmployeeDto(employee),
+        role: role ? { id: String(role._id), name: role.name } : null,
+        permissions: toSidebarPermissions(resolved.rows, resolved.pages),
+        permissionKeys: resolved.permissionKeys
       };
     },
     context,
     context.transactionOptions
   );
+
   if (result.failure) throw result.failure;
   return result;
 }
 
 export async function logout({ refreshToken, allSessions = false }, context = {}) {
-  if (typeof refreshToken !== 'string' || !refreshToken || typeof allSessions !== 'boolean') throw new ApiError({ code: 'VALIDATION_ERROR', status: 422, messageAr: 'بيانات تسجيل الخروج غير صالحة' });
-  return runInTransaction(async (tx) => {
-    const scope = { ...context, ...tx };
-    const models = context.models ?? defaults;
-    const current = await models.AuthSession.findOne({ refreshTokenHash: hashToken(refreshToken), revokedAt: null }).select('+refreshTokenHash').session(tx.session);
-    if (!current) return { revoked: true };
-    const filter = allSessions ? { employeeId: current.employeeId, revokedAt: null } : { _id: current._id, revokedAt: null };
-    await models.AuthSession.updateMany(filter, { $set: { revokedAt: context.now ?? new Date(), revokedBy: context.actorId ?? current.employeeId, revokeReason: allSessions ? 'LOGOUT_ALL' : 'LOGOUT' } }, { session: tx.session });
-    await writeAudit({ eventType: allSessions ? 'AUTH_LOGOUT_ALL' : 'AUTH_LOGOUT', category: 'SECURITY', module: 'auth', action: 'logout', actor: { type: 'EMPLOYEE', id: current.employeeId }, entity: { type: 'AuthSession', id: current._id }, result: 'SUCCESS', severity: 'INFO', requestId: context.requestId }, scope);
-    return { revoked: true };
-  }, context, context.transactionOptions);
+  if (typeof refreshToken !== 'string' || !refreshToken || typeof allSessions !== 'boolean') {
+    throw new ApiError({ code: 'VALIDATION_ERROR', status: 422, messageAr: 'بيانات تسجيل الخروج غير صالحة' });
+  }
+
+  return runInTransaction(
+    async (tx) => {
+      const scope = { ...context, ...tx };
+      const models = context.models ?? defaults;
+      const current = await models.AuthSession.findOne({
+        refreshTokenHash: hashToken(refreshToken),
+        revokedAt: null
+      })
+        .select('+refreshTokenHash')
+        .session(tx.session);
+
+      if (!current) return { revoked: true };
+
+      const filter = allSessions
+        ? { employeeId: current.employeeId, revokedAt: null }
+        : { _id: current._id, revokedAt: null };
+
+      await models.AuthSession.updateMany(
+        filter,
+        {
+          $set: {
+            revokedAt: context.now ?? new Date(),
+            revokedBy: context.actorId ?? current.employeeId,
+            revokeReason: allSessions ? 'LOGOUT_ALL' : 'LOGOUT'
+          }
+        },
+        { session: tx.session }
+      );
+
+      clearAuthContextCache();
+
+      await writeAudit(
+        {
+          eventType: allSessions ? 'AUTH_LOGOUT_ALL' : 'AUTH_LOGOUT',
+          category: 'SECURITY',
+          module: 'auth',
+          action: 'logout',
+          actor: { type: 'EMPLOYEE', id: current.employeeId },
+          entity: { type: 'AuthSession', id: current._id },
+          result: 'SUCCESS',
+          severity: 'INFO',
+          requestId: context.requestId
+        },
+        scope
+      );
+
+      return { revoked: true };
+    },
+    context,
+    context.transactionOptions
+  );
 }

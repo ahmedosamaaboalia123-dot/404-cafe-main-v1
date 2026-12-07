@@ -6,7 +6,10 @@ const positive = decimal.refine((value) => Number(value) > 0, "يجب أن يك�
 
 export const materialFormSchema = z.object({
   name: z.string().trim().min(2, "اسم المادة لا يقل عن حرفين").max(120),
-  supplierId: objectId,
+  sku: z.string().trim().max(50).optional(),
+  barcode: z.string().trim().max(50).optional(),
+  category: z.enum(["BEVERAGE_INGREDIENT", "PACKAGING_DISPOSABLE", "OPERATIONAL_SUPPLY", "OTHER"]).optional().default("BEVERAGE_INGREDIENT"),
+  supplierId: objectId.optional(),
   largeUnitId: objectId,
   smallUnitId: objectId,
   // Internal unit metadata used for client-side validation, stripped before the API request.
@@ -17,6 +20,10 @@ export const materialFormSchema = z.object({
   smallQuantityStep: positive,
   referenceLargeUnitPrice: positive.optional(),
   minStockSmall: decimal,
+  maxStockSmall: decimal.optional(),
+  prepLossPercent: decimal.optional(),
+  storageCondition: z.enum(["DRY", "CHILLED_4C", "FROZEN_MINUS_18"]).optional().default("DRY"),
+  allergens: z.array(z.string().trim()).optional().default([]),
   expiryAlertDays: z.coerce.number().int().min(0, "لا يقل عن صفر").max(3650),
 }).strict()
   .superRefine((value, context) => {
@@ -40,6 +47,7 @@ export const withdrawFormSchema = z.object({
   batchId: objectId,
   quantityLarge: positive,
   reason: z.string().trim().min(3, "اكتب سببًا من 3 أحرف على الأقل").max(500),
+  withdrawalReasonCode: z.enum(["DIAL_IN_CALIBRATION", "WASTE_AND_SPILLAGE", "EXPIRED_DISPOSAL", "STAFF_DRINK", "RECIPE_TESTING", "OTHER"]).optional().default("OTHER"),
   occurredOn: z.string().date("التاريخ غير صحيح"),
   expectedBatchVersion: z.number().int().min(0),
 }).strict();

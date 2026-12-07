@@ -10,9 +10,14 @@ const str = (value, fallback = "") => (value === undefined || value === null ? f
 export const MEDIA_STATUSES = Object.freeze({ READY: "جاهزة", QUARANTINED: "قيد الفحص", DELETED: "محذوفة" });
 
 export function toMediaAsset(asset = {}) {
+  const id = str(asset.id);
   return {
     ...asset,
-    id: str(asset.id),
+    id,
+    url:
+      asset.url ||
+      asset.secureUrl ||
+      (id ? `/api/v1/media/${encodeURIComponent(id)}/content` : null),
     assetNo: asset.assetNo || "",
     purpose: asset.purpose || "",
     mimeType: asset.mimeType || "",

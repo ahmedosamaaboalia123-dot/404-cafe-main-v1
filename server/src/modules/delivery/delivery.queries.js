@@ -10,11 +10,15 @@ export async function getDelegatesScreen(filters = {}, context = {}) {
   const { skip } = buildSkipLimit({ page, limit });
   const query = {};
   if (filters.status) query.status = filters.status;
-  if (filters.search)
-    query.normalizedName = {
-      $regex: filters.search.trim().replace(/\s+/g, ' ').toLocaleLowerCase('ar-EG'),
-      $options: 'i'
-    };
+  if (filters.search) {
+    const escaped = filters.search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const digits = filters.search.replace(/\D/g, '');
+    const or = [
+      { normalizedName: { $regex: escaped.replace(/\s+/g, ' ').toLocaleLowerCase('ar-EG'), $options: 'i' } }
+    ];
+    if (digits) or.push({ phoneNormalized: { $regex: digits } });
+    query.$or = or;
+  }
   const [rows, totalItems, active] = await Promise.all([
     models.Delegate.find(query).sort({ createdAt: -1, _id: -1 }).skip(skip).limit(limit).lean(),
     models.Delegate.countDocuments(query),
@@ -51,18 +55,42 @@ export async function getDelegateDetails(id, include = {}, context = {}) {
     if (include.history) result.history = history.map(assignmentDto);
   }
   if (include.cashLedger) {
-    const settled = await models.DeliveryAssignment.find({
-      delegateId: delegate._id,
-      status: 'DELIVERED'
-    }).lean();
-    const expected = settled.reduce((sum, row) => add(sum, row.cashExpected ?? '0'), '0');
-    const collected = settled.reduce((sum, row) => add(sum, row.cashSettledTotal ?? '0'), '0');
-    result.cashLedger = {
-      assignments: settled.length,
-      expected: toApiString(expected),
-      settled: toApiString(collected),
-      outstanding: toApiString(subtract(expected, collected))
-    };
+    if (typeof models.DeliveryAssignment.aggregate === 'function') {
+      const [agg] = await models.DeliveryAssignment.aggregate([
+        { $match: { delegateId: delegate._id, status: 'DELIVERED' } },
+        {
+          $group: {
+            _id: null,
+            assignments: { $sum: 1 },
+            expected: { $sum: { $toDecimal: { $ifNull: ['$cashExpected', 0] } } },
+            collected: { $sum: { $toDecimal: { $ifNull: ['$cashSettledTotal', 0] } } }
+          }
+        }
+      ]);
+      const expected = agg?.expected ? toApiString(agg.expected) : '0';
+      const collected = agg?.collected ? toApiString(agg.collected) : '0';
+      result.cashLedger = {
+        assignments: agg?.assignments ?? 0,
+        expected: toApiString(expected),
+        settled: toApiString(collected),
+        outstanding: toApiString(subtract(expected, collected))
+      };
+    } else {
+      const settled = await models.DeliveryAssignment.find({
+        delegateId: delegate._id,
+        status: 'DELIVERED'
+      })
+        .select('cashExpected cashSettledTotal')
+        .lean();
+      const expected = settled.reduce((sum, row) => add(sum, row.cashExpected ?? '0'), '0');
+      const collected = settled.reduce((sum, row) => add(sum, row.cashSettledTotal ?? '0'), '0');
+      result.cashLedger = {
+        assignments: settled.length,
+        expected: toApiString(expected),
+        settled: toApiString(collected),
+        outstanding: toApiString(subtract(expected, collected))
+      };
+    }
   }
   return result;
 }

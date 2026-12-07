@@ -1,0 +1,759 @@
+/* ── KDS Preparation Screen Core Styles ── */
+.prep-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm, 8px);
+  height: 100%;
+  overflow-y: auto;
+  padding: var(--space-sm, 8px) var(--space-md, 16px);
+  background: var(--bg-main, #f8fafc);
+  color: var(--text-main, #0f172a);
+  font-family: var(--font-family, system-ui, sans-serif);
+  /* PRP-S08: Kiosk layout touch safety */
+  touch-action: pan-y !important;
+  user-select: none !important;
+  -webkit-touch-callout: none !important;
+}
+
+/* Strict Design Tokens Adherence */
+.prep-page *,
+.prep-page *::before,
+.prep-page *::after {
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+
+.prep-page .tabular-nums {
+  font-variant-numeric: tabular-nums !important;
+}
+
+/* ── KDS Top Control Bar ── */
+.kds-control-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: var(--card-bg, #ffffff);
+  border: 1px solid var(--border-light, #e2e8f0);
+  padding: 8px 12px;
+}
+
+.kds-control-bar__stations,
+.kds-control-bar__tabs,
+.kds-control-bar__actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.kds-station-pill,
+.kds-tab-pill {
+  min-height: 44px;
+  padding: 6px 14px;
+  border: 1px solid var(--border-light, #cbd5e1);
+  background: transparent;
+  color: var(--text-secondary, #475569);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.kds-station-pill.active,
+.kds-tab-pill.active {
+  background: var(--primary, #0f172a);
+  color: #ffffff;
+  border-color: var(--primary, #0f172a);
+}
+
+.kds-btn-action {
+  min-height: 44px;
+  padding: 6px 12px;
+  border: 1px solid var(--border-light, #cbd5e1);
+  background: var(--card-bg, #ffffff);
+  color: var(--text-main, #0f172a);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.kds-btn-action.active {
+  background: #f1f5f9;
+  border-color: #94a3b8;
+}
+
+/* ── Connection Status Pill ── */
+.kds-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 4px 8px;
+  border: 1px solid #cbd5e1;
+}
+
+.kds-status-pill--online {
+  color: #166534;
+  background: #dcfce7;
+  border-color: #86efac;
+}
+
+.kds-status-pill--reconnecting {
+  color: #854d0e;
+  background: #fef9c3;
+  border-color: #fde047;
+}
+
+.kds-status-pill--offline {
+  color: #991b1b;
+  background: #fee2e2;
+  border-color: #fca5a5;
+}
+
+/* ── Alerts & Fallback Banners ── */
+.kds-stale-banner {
+  background: #fffbeb;
+  border: 1px solid #fef08a;
+  color: #b45309;
+  padding: 8px 12px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.prep-error {
+  color: #b91c1c;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  padding: 8px 12px;
+  font-size: 13px;
+}
+
+.prep-loading,
+.prep-empty {
+  text-align: center;
+  color: var(--text-secondary, #64748b);
+  padding: 40px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+/* ── KDS Cards Grid ── */
+.prep-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 12px;
+  align-items: stretch;
+}
+
+.prep-card {
+  background: var(--card-bg, #ffffff);
+  border: 2px solid var(--border-light, #cbd5e1);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 280px;
+  border-top: 6px solid #64748b;
+}
+
+.prep-card--delivery {
+  border-top-color: #2563eb;
+}
+
+.prep-card--dine_in {
+  border-top-color: #b45309;
+}
+
+.prep-card--takeaway {
+  border-top-color: #059669;
+}
+
+/* Card Header */
+.prep-card__header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  border-bottom: 1px dashed var(--border-light, #e2e8f0);
+  padding-bottom: 6px;
+}
+
+.prep-card__meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.prep-card__badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.prep-card__type {
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--text-main, #0f172a);
+}
+
+.prep-card__num {
+  font-size: 18px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums !important;
+  color: var(--primary, #0f172a);
+}
+
+.prep-card__time {
+  font-size: 11px;
+  color: var(--text-secondary, #64748b);
+}
+
+
+
+/* PRP-F12: Silent Append Alert Flash Badge */
+@keyframes kds-pulse-amber {
+  0%, 100% {
+    background-color: #fef08a;
+    border-color: #fde047;
+    color: #854d0e;
+  }
+  50% {
+    background-color: #f59e0b;
+    border-color: #d97706;
+    color: #ffffff;
+  }
+}
+
+.prep-card__append-flash {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 6px;
+  background: #fef08a;
+  color: #854d0e;
+  border: 1px solid #fde047;
+  animation: kds-pulse-amber 1.8s infinite ease-in-out;
+}
+
+/* Card Items List (PRP-F03: Smooth scrolling without truncation) */
+.prep-card__items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+  max-height: 240px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  touch-action: pan-y !important;
+}
+
+.prep-card__items::-webkit-scrollbar {
+  width: 4px;
+}
+
+.prep-card__items::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+}
+
+.prep-card__item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 0;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.prep-card__item-main {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.prep-card__item-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.prep-card__round-badge {
+  display: inline-block;
+  background: #fef08a;
+  color: #854d0e;
+  border: 1px solid #fde047;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 4px;
+}
+
+.prep-card__variant {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary, #64748b);
+}
+
+.prep-card__qty {
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--primary, #0f172a);
+  font-variant-numeric: tabular-nums !important;
+}
+
+.prep-card__notes {
+  font-size: 12px;
+  color: #b45309;
+  background: #fffbeb;
+  padding: 2px 6px;
+  font-weight: 600;
+}
+
+/* Card Actions */
+.prep-card__actions {
+  display: flex;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-light, #e2e8f0);
+}
+
+.btn-ready,
+.btn-deliver,
+.btn-open {
+  min-height: 44px;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  border: 1px solid transparent;
+  flex: 1;
+  padding: 6px 10px;
+}
+
+.btn-ready {
+  background: #16a34a;
+  color: #ffffff;
+}
+
+.btn-ready:hover:not(:disabled) {
+  background: #15803d;
+}
+
+.btn-ready:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.btn-deliver {
+  background: #2563eb;
+  color: #ffffff;
+}
+
+.btn-open {
+  background: transparent;
+  color: var(--text-main, #0f172a);
+  border-color: var(--border-light, #cbd5e1);
+  flex: 0 0 70px;
+}
+
+/* ══════════════════════════════════════════════════════════════════════
+   PRP-F19: High-Contrast Bar Dark Mode Tokens & Touch Accessibility
+   ══════════════════════════════════════════════════════════════════════ */
+.kds-high-contrast {
+  background: #000000 !important;
+  color: #ffffff !important;
+}
+
+.kds-high-contrast .kds-control-bar {
+  background: #0a0a0a !important;
+  border-color: #333333 !important;
+}
+
+.kds-high-contrast .kds-station-pill,
+.kds-high-contrast .kds-tab-pill,
+.kds-high-contrast .kds-btn-action {
+  border-color: #555555 !important;
+  color: #ffffff !important;
+  background: #111111 !important;
+}
+
+.kds-high-contrast .kds-station-pill.active,
+.kds-high-contrast .kds-tab-pill.active {
+  background: #00ff66 !important;
+  color: #000000 !important;
+  border-color: #00ff66 !important;
+  font-weight: 900 !important;
+}
+
+.kds-high-contrast .kds-btn-action.active {
+  background: #ffd700 !important;
+  color: #000000 !important;
+  border-color: #ffd700 !important;
+}
+
+.kds-high-contrast .prep-card {
+  background: #000000 !important;
+  border: 3px solid #444444 !important;
+  color: #ffffff !important;
+}
+
+.kds-high-contrast .prep-card--delivery {
+  border-top-color: #3b82f6 !important;
+}
+
+.kds-high-contrast .prep-card--dine_in {
+  border-top-color: #f59e0b !important;
+}
+
+.kds-high-contrast .prep-card--takeaway {
+  border-top-color: #10b981 !important;
+}
+
+.kds-high-contrast .prep-card__type {
+  color: #00ff66 !important;
+  font-size: 20px !important;
+}
+
+.kds-high-contrast .prep-card__num {
+  color: #ffffff !important;
+  font-size: 20px !important;
+}
+
+.kds-high-contrast .prep-card__item {
+  border-bottom-color: #222222 !important;
+}
+
+.kds-high-contrast .prep-card__item-main {
+  color: #ffffff !important;
+  font-size: 17px !important;
+}
+
+.kds-high-contrast .prep-card__qty {
+  color: #00ff66 !important;
+  font-size: 18px !important;
+}
+
+.kds-high-contrast .prep-card__variant {
+  color: #94a3b8 !important;
+  font-size: 14px !important;
+}
+
+.kds-high-contrast .prep-card__notes {
+  background: #2a1500 !important;
+  color: #fbbf24 !important;
+  border: 1px solid #78350f !important;
+}
+
+.kds-high-contrast .prep-card__round-badge {
+  background: #ffd700 !important;
+  color: #000000 !important;
+  border-color: #ffd700 !important;
+}
+
+.kds-high-contrast .btn-ready {
+  background: #00ff66 !important;
+  color: #000000 !important;
+  font-weight: 900 !important;
+}
+
+.kds-high-contrast .btn-open {
+  border-color: #666666 !important;
+  color: #ffffff !important;
+}
+
+/* ── SP-73: Batch Item Aggregation Bar (PRP-F11) ── */
+.kds-batch-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  overflow-x: auto;
+  padding: 8px 12px;
+  background: #0f172a;
+  color: #ffffff;
+  border: 1px solid #334155;
+  scrollbar-width: thin;
+}
+
+.kds-batch-bar__title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 800;
+  color: #38bdf8;
+  white-space: nowrap;
+}
+
+.kds-batch-bar__items {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+}
+
+.kds-batch-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #1e293b;
+  border: 1px solid #475569;
+  padding: 4px 10px;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.kds-batch-pill__qty {
+  color: #4ade80;
+  font-size: 14px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums !important;
+}
+
+/* ── SP-73: Horizontal Queue Carousel Mode (PRP-F20) ── */
+.prep-grid--carousel {
+  display: flex !important;
+  flex-direction: row !important;
+  overflow-x: auto !important;
+  scroll-snap-type: x mandatory !important;
+  gap: 16px !important;
+  padding-bottom: 12px !important;
+}
+
+.prep-grid--carousel .prep-card {
+  min-width: 320px;
+  max-width: 380px;
+  scroll-snap-align: start;
+  flex-shrink: 0;
+}
+
+/* ── SP-73: Item-by-Item Prep & Strike (PRP-F04) ── */
+.prep-card__item--ready {
+  opacity: 0.6;
+  background: #f8fafc;
+}
+
+.prep-card__item--ready .prep-card__item-name {
+  text-decoration: line-through;
+}
+
+.prep-card__item-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.btn-item-check {
+  background: #dcfce7;
+  color: #166534;
+  border: 1px solid #86efac;
+  padding: 2px 8px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.btn-item-undo {
+  background: #f1f5f9;
+  color: #475569;
+  border: 1px solid #cbd5e1;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* ── SP-73: Drink Customizations & Allergens (PRP-F02, PRP-F15) ── */
+.prep-card__addons {
+  font-size: 12px;
+  color: #0369a1;
+  background: #f0f9ff;
+  border: 1px solid #bae6fd;
+  padding: 2px 6px;
+  font-weight: 600;
+}
+
+.prep-card__allergy-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 6px;
+  background: #fee2e2;
+  color: #991b1b;
+  border: 1px solid #fca5a5;
+  animation: kds-pulse-red 1.5s infinite ease-in-out;
+}
+
+@keyframes kds-pulse-red {
+  0%, 100% { background-color: #fee2e2; border-color: #fca5a5; }
+  50% { background-color: #ef4444; color: #ffffff; border-color: #b91c1c; }
+}
+
+.prep-card__item-allergy {
+  font-size: 11px;
+  color: #b91c1c;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  padding: 2px 6px;
+  font-weight: 700;
+}
+
+/* ── SP-73: Stale Cold Ready Alert (PRP-F18) ── */
+.prep-card__stale-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 6px;
+  background: #eff6ff;
+  color: #1e40af;
+  border: 1px solid #bfdbfe;
+  animation: kds-pulse-blue 2s infinite ease-in-out;
+}
+
+@keyframes kds-pulse-blue {
+  0%, 100% { background-color: #eff6ff; border-color: #bfdbfe; }
+  50% { background-color: #3b82f6; color: #ffffff; border-color: #1d4ed8; }
+}
+
+/* ── SP-73: Card Action Buttons (Undo & Print) (PRF-F08, PRP-F17) ── */
+.btn-undo-whole {
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #fde68a;
+  min-height: 44px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  flex: 1;
+  padding: 6px 10px;
+}
+
+.btn-undo-whole:hover:not(:disabled) {
+  background: #fde68a;
+}
+
+.btn-print-ticket {
+  background: #f8fafc;
+  color: #334155;
+  border: 1px solid #cbd5e1;
+  min-height: 44px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 6px 10px;
+}
+
+/* ── SP-75: Rush / VIP Orders & Delay Alert (PRP-F14, WARN-07) ── */
+.prep-card--rush {
+  border: 2px solid #ef4444 !important;
+  background: #fffafa !important;
+}
+
+.prep-card__rush-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 800;
+  padding: 2px 8px;
+  background: #dc2626 !important;
+  color: #ffffff !important;
+  border: 1px solid #b91c1c !important;
+  animation: kds-pulse-red 1.2s infinite ease-in-out;
+}
+
+.prep-card--delayed {
+  border-right: 4px solid #f59e0b !important;
+}
+
+.prep-card__delayed-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 6px;
+  background: #fef3c7 !important;
+  color: #92400e !important;
+  border: 1px solid #fcd34d !important;
+  animation: kds-pulse-amber 1.8s infinite ease-in-out;
+}
+
+@keyframes kds-pulse-amber {
+  0%, 100% { background-color: #fef3c7; border-color: #fcd34d; }
+  50% { background-color: #f59e0b; color: #ffffff; border-color: #d97706; }
+}
+
+/* ── SP-75: Frozen Red Cancellation Ticket & Strike (PRP-F13, PRP-D20) ── */
+.prep-card--frozen-cancelled {
+  border: 2px solid #b91c1c !important;
+  background: #fef2f2 !important;
+  animation: kds-shake-ticket 0.6s ease-in-out;
+}
+
+@keyframes kds-shake-ticket {
+  0%, 100% { transform: translateX(0); }
+  20%, 60% { transform: translateX(-4px); }
+  40%, 80% { transform: translateX(4px); }
+}
+
+.prep-card__cancelled-banner {
+  background: #b91c1c !important;
+  color: #ffffff !important;
+  padding: 8px 12px;
+  font-size: 14px;
+  font-weight: 900;
+  text-align: center;
+  letter-spacing: 0.5px;
+}
+
+.prep-card__cancellation-reason {
+  padding: 6px 12px;
+  background: #fee2e2;
+  color: #991b1b;
+  font-size: 12px;
+  font-weight: 700;
+  border-bottom: 1px solid #fca5a5;
+}
+
+.btn-dismiss-cancelled {
+  width: 100%;
+  min-height: 44px;
+  background: #dc2626 !important;
+  color: #ffffff !important;
+  border: 1px solid #b91c1c !important;
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.btn-dismiss-cancelled:hover {
+  background: #b91c1c !important;
+}
+
+.prep-card__item--cancelled {
+  background: #fee2e2 !important;
+  opacity: 0.85;
+}
+
+.prep-card__item-cancelled-tag {
+  display: inline-block;
+  margin-right: 6px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #b91c1c;
+  background: #fecaca;
+  padding: 1px 5px;
+  border: 1px solid #f87171;
+}

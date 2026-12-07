@@ -24,6 +24,8 @@ const cleanGroup = (group = {}) => ({
   ...group,
   id: str(group.id),
   groupNo: group.groupNo || "",
+  supplierInvoiceRef: group.supplierInvoiceRef || null,
+  directSupplierId: group.directSupplierId ? str(group.directSupplierId) : null,
   invoiceDate: group.invoiceDate ?? null,
   status: group.status || "DRAFT",
   statusLabel: PURCHASE_GROUP_STATUSES[group.status] || group.status || "—",
@@ -36,10 +38,13 @@ const cleanGroup = (group = {}) => ({
   version: Number(group.version ?? 0),
 });
 
+// PUR-C15: Preserve snapshot metadata (phone, conversionFactor, etc.)
 const cleanSnapshot = (snapshot = {}) => ({
   ...snapshot,
   id: str(snapshot.id),
   name: snapshot.name || "",
+  phone: snapshot.phone || "",
+  conversionFactor: snapshot.conversionFactor != null ? str(snapshot.conversionFactor) : null,
 });
 
 const cleanItem = (item = {}) => ({

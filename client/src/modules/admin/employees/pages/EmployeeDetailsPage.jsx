@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { ArrowRight, KeyRound, Laptop, Pencil, ShieldCheck, Trash2 } from "lucide-react";
+import { ArrowRight, Check, Copy, Eye, EyeOff, KeyRound, Laptop, Pencil, Save, ShieldCheck, Trash2, Unlock } from "lucide-react";
 import PageHeader from "@/shared/components/PageHeader/PageHeader";
 import Button from "@/shared/components/Button/Button";
 import Input from "@/shared/components/Input/Input";
@@ -12,8 +12,10 @@ import { can } from "@/modules/auth/permissions/permission";
 import { adminNavigation } from "@/modules/auth/permissions/adminNavigation";
 import { isAdminRole } from "@/modules/auth/permissions/role";
 import { useEmployeeDetails, useEmployeeDevices, usePermissionsCatalog, useRoles } from "../hooks/employee.queries";
-import { useApproveDevice, useBlockDevice, useRevokeDevice, useReplacePermissionMatrix, useUpdateEmployee, useDeleteEmployee } from "../hooks/employee.mutations";
+import { useApproveDevice, useBlockDevice, useRevokeDevice, useReplacePermissionMatrix, useUpdateEmployee, useDeleteEmployee, useUnlockEmployee } from "../hooks/employee.mutations";
+import { useOptimisticAction } from "../hooks/useOptimisticAction";
 import { toRoleOptions } from "../adapters/employee.adapter";
+import AuditDiffViewer from "../components/AuditDiffViewer";
 import {
   deviceDecisionSchema,
   firstEmployeeFormError,
@@ -46,18 +48,16 @@ const asItems = (value) => {
   return [];
 };
 
-function EmployeeDeviceRow({ device, canDecide }) {
+function EmployeeDeviceRow({ device, canDecide, isRootAdmin }) {
   const [formError, setFormError] = useState("");
+  const [copiedFP, setCopiedFP] = useState(false);
   const approve = useApproveDevice();
   const block = useBlockDevice();
   const revoke = useRevokeDevice();
   const pending = approve.isPending || block.isPending || revoke.isPending;
-  const conflicted = (approve.isError && isConflict(approve.error)) || (block.isError && isConflict(block.error)) || (revoke.isError && isConflict(revoke.error));
-  const reset = () => {
-    approve.resetAttempt();
-    block.resetAttempt();
-    revoke.resetAttempt();
-  };
+  // EMP-C10: Encapsulated OCC conflict handling hook
+  const { ConflictDialogElement, resetConflict, hasConflict } = useOptimisticAction([approve, block, revoke]);
+  const reset = resetConflict;
 
   const basePayload = () => {
     const parsed = deviceDecisionSchema.safeParse({
@@ -71,6 +71,13 @@ function EmployeeDeviceRow({ device, canDecide }) {
     return parsed.data;
   };
 
+  const copyFingerprint = () => {
+    if (!device.fingerprintHash) return;
+    navigator.clipboard?.writeText(device.fingerprintHash);
+    setCopiedFP(true);
+    setTimeout(() => setCopiedFP(false), 2000);
+  };
+
   const runApprove = () => {
     const body = basePayload();
     if (!body) return;
@@ -81,67 +88,169 @@ function EmployeeDeviceRow({ device, canDecide }) {
     const body = basePayload();
     if (!body) return;
     reset();
-    block.mutate({ deviceId: String(device.id), ...body, reason: "قرار إداري" });
+    return block.mutateAsync({ deviceId: String(device.id), ...body, reason: "قرار إداري" });
   };
   const runRevoke = () => {
     const body = basePayload();
     if (!body) return;
     reset();
-    revoke.mutate({ deviceId: String(device.id), ...body, reason: "قرار إداري" });
+    return revoke.mutateAsync({ deviceId: String(device.id), ...body, reason: "قرار إداري" });
   };
 
   return (
     <tr>
       <td>{device.name || "جهاز غير مسمى"}</td>
+      <td>
+        {/* EMP-U08: Monospace fingerprint chip with copy action */}
+        <div style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
+          <code
+            style={{
+              background: "#f4ece4",
+              padding: "2px 6px",
+              fontSize: "11px",
+              fontFamily: "monospace",
+              borderRadius: "0px"
+            }}
+            title={device.fingerprintHash || "—"}
+          >
+            {device.fingerprintHash ? `FP: ${device.fingerprintHash.slice(0, 10)}...` : "—"}
+          </code>
+          {device.fingerprintHash && (
+            <button
+              type="button"
+              onClick={copyFingerprint}
+              style={{
+                background: "transparent",
+                border: "none",
+                cursor: "pointer",
+                padding: "2px",
+                color: copiedFP ? "#15803d" : "#785c4a"
+              }}
+              title="نسخ بصمة الجهاز"
+            >
+              {copiedFP ? <Check size={12} /> : <Copy size={12} />}
+            </button>
+          )}
+        </div>
+      </td>
       <td>{device.browser || "—"}</td>
       <td>{device.os || "—"}</td>
       <td>{device.attemptCount ?? "—"}</td>
       <td>
-        <span className={`device-status device-status--${String(device.status || "PENDING").toLowerCase()}`}>{device.statusLabel || device.status}</span>
+        <span className={`device-status device-status--${String(device.status || "PENDING").toLowerCase()}`}>
+          {device.statusLabel || device.status}
+        </span>
       </td>
       <td>{formatDateTime(device.lastSeenAt || device.lastLoginAt || device.firstSeenAt)}</td>
       <td>
-        {canDecide ? (
+        {isRootAdmin ? (
+          <span
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "4px",
+              padding: "2px 6px",
+              fontSize: "11px",
+              fontWeight: "bold",
+              borderRadius: "0px",
+              background: "#fff3cd",
+              color: "#856404",
+              border: "1px solid #ffeeba"
+            }}
+            title="جهاز مسؤول النظام الأساسي معتمد ومحمي من الحظر"
+          >
+            محمي
+          </span>
+        ) : canDecide ? (
           <div className="device-actions device-actions--compact">
             {String(device.status) !== "APPROVED" ? (
               <button type="button" className="device-decision" disabled={pending} onClick={runApprove}>
-                اعتماد
+                اعتماد الجهاز
               </button>
             ) : (
-              <button type="button" className="device-decision" disabled={pending} onClick={runRevoke}>
+              /* EMP-U08: Mandatory confirmation dialog for revoking device */
+              <ConfirmAction
+                triggerClassName="device-decision"
+                title="إلغاء اعتماد الجهاز"
+                message={`هل أنت متأكد من إلغاء اعتماد هذا الجهاز (${device.name || "جهاز غير مسمى"})؟ سيتطلب الدخول مجدداً موافقة الإدارة.`}
+                confirmLabel="إلغاء الاعتماد"
+                pending={revoke.isPending}
+                onConfirm={runRevoke}
+              >
                 إلغاء الاعتماد
-              </button>
+              </ConfirmAction>
             )}
             {String(device.status) !== "BLOCKED" && (
-              <button type="button" className="device-decision device-decision--danger" disabled={pending} onClick={runBlock}>
-                حظر
-              </button>
+              /* EMP-U08: Mandatory confirmation dialog for blocking device */
+              <ConfirmAction
+                danger
+                triggerClassName="device-decision device-decision--danger"
+                title="حظر الجهاز نهائياً"
+                message={`هل أنت متأكد من حظر هذا الجهاز (${device.name || "جهاز غير مسمى"})؟ سيتم منع الجهاز من الوصول فورياً.`}
+                confirmLabel="حظر الجهاز"
+                pending={block.isPending}
+                onConfirm={runBlock}
+              >
+                حظر الجهاز
+              </ConfirmAction>
             )}
           </div>
         ) : (
           <span>—</span>
         )}
-        {(formError || approve.isError || block.isError || revoke.isError) && !conflicted && (
+        {(formError || approve.isError || block.error || revoke.isError) && !hasConflict && (
           <small className="row-error" role="alert">
             {formError || approve.error?.message || block.error?.message || revoke.error?.message}
           </small>
         )}
-        <ConflictDialog open={conflicted} onClose={reset} onReload={reset} pending={false} />
+        {ConflictDialogElement}
       </td>
     </tr>
   );
 }
 
 function BasicInfoSection({ employee, roles, canUpdate, onSaved }) {
-  const [form, setForm] = useState({ name: "", position: "", roleId: "", passwordPlainText: "", workStart: "08:00", workEnd: "16:00", graceMinutes: "0" });
+  const [form, setForm] = useState({
+    name: "",
+    position: "",
+    phone: "",
+    wage: "0",
+    roleId: "",
+    passwordPlainText: "",
+    workStart: "08:00",
+    workEnd: "16:00",
+    graceMinutes: "0"
+  });
   const [formError, setFormError] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const mutation = useUpdateEmployee(String(employee.id), { onSuccess: () => { setForm((current) => ({ ...current, passwordPlainText: "" })); setFormError(""); onSaved?.(); } });
-  const conflicted = mutation.isError && isConflict(mutation.error);
+  // EMP-C10: Centralized OCC hook
+  const { ConflictDialogElement, hasConflict: conflicted } = useOptimisticAction(mutation, { onReload: onSaved });
+
+  const roleOptions = useMemo(() => toRoleOptions(roles), [roles]);
+  const roleGroups = useMemo(() => {
+    const adminRoles = [];
+    const operationalRoles = [];
+    for (const opt of roleOptions) {
+      const lower = (opt.label || "").toLowerCase();
+      if (lower.includes("admin") || lower.includes("مدير") || lower.includes("إدارة") || lower.includes("مشرف")) {
+        adminRoles.push(opt);
+      } else {
+        operationalRoles.push(opt);
+      }
+    }
+    const grps = [];
+    if (adminRoles.length) grps.push({ label: "أدوار الإدارة والرقابة", options: adminRoles });
+    if (operationalRoles.length) grps.push({ label: "أدوار التشغيل والخدمة", options: operationalRoles });
+    return grps.length ? grps : null;
+  }, [roleOptions]);
 
   useEffect(() => {
     setForm({
       name: employee.name || "",
       position: employee.position || "",
+      phone: employee.phone || "",
+      wage: String(employee.wage ?? 0),
       roleId: employee.roleId ? String(employee.roleId) : "",
       passwordPlainText: "",
       workStart: employee.schedule?.workStart || "08:00",
@@ -157,6 +266,8 @@ function BasicInfoSection({ employee, roles, canUpdate, onSaved }) {
         <dl className="employee-readonly">
           <div><dt>الاسم</dt><dd>{employee.name || "—"}</dd></div>
           <div><dt>المنصب</dt><dd>{employee.position || "—"}</dd></div>
+          <div><dt>الهاتف</dt><dd>{employee.phone || "—"}</dd></div>
+          <div><dt>الأجر المالي</dt><dd>{employee.wage ? `${employee.wage} ج.م` : "—"}</dd></div>
           <div><dt>الحالة</dt><dd>{employee.statusLabel || employee.status}</dd></div>
           <div><dt>الوردية</dt><dd>{employee.schedule ? `${employee.schedule.workStart || "—"} – ${employee.schedule.workEnd || "—"}` : "—"}</dd></div>
         </dl>
@@ -174,12 +285,13 @@ function BasicInfoSection({ employee, roles, canUpdate, onSaved }) {
     const parsed = updateEmployeeSchema.safeParse({
       name: form.name,
       position: form.position,
+      phone: form.phone ? form.phone.trim() : null,
+      wage: Number(form.wage || 0),
       roleId: form.roleId || undefined,
       ...(form.passwordPlainText ? { passwordPlainText: form.passwordPlainText } : {}),
       schedule: {
         workStart: form.workStart,
         workEnd: form.workEnd,
-        crossesMidnight: false,
         timezone: "Africa/Cairo",
         graceMinutes: Number(form.graceMinutes),
       },
@@ -202,26 +314,97 @@ function BasicInfoSection({ employee, roles, canUpdate, onSaved }) {
           save().catch(() => {});
         }}
       >
-        <div className="employee-detail-grid">
-          <Input label="الاسم" name="name" required value={form.name} onChange={(event) => set("name", event.target.value)} />
-          <Input label="المنصب" name="position" required value={form.position} onChange={(event) => set("position", event.target.value)} />
-          <Input label="كلمة مرور جديدة" name="passwordPlainText" type="password" autoComplete="new-password" placeholder="اتركها فارغة بدون تغيير" value={form.passwordPlainText} onChange={(event) => set("passwordPlainText", event.target.value)} />
-          <Select label="الدور" name="roleId" value={form.roleId} onChange={(event) => set("roleId", event.target.value)} options={toRoleOptions(roles)} placeholder="بدون تغيير" />
-          <Input label="بداية العمل (HH:MM)" name="workStart" type="time" required value={form.workStart} onChange={(event) => set("workStart", event.target.value)} />
-          <Input label="نهاية العمل (HH:MM)" name="workEnd" type="time" required value={form.workEnd} onChange={(event) => set("workEnd", event.target.value)} />
-          <Input label="مهلة التأخير (دقيقة)" name="graceMinutes" type="number" min="0" max="180" value={form.graceMinutes} onChange={(event) => set("graceMinutes", event.target.value)} />
+        <div className="employee-fieldsets-row">
+          {/* Component 1: Identity & Contact */}
+          <fieldset className="employee-fieldset">
+            <legend>الهوية وبيانات الاتصال</legend>
+            <div className="employee-fieldset-inputs">
+              <Input label="اسم الموظف" name="name" required value={form.name} onChange={(event) => set("name", event.target.value)} />
+              <Input label="المسمى الوظيفي" name="position" required value={form.position} onChange={(event) => set("position", event.target.value)} />
+              <Input label="رقم الهاتف (11 رقم)" name="phone" placeholder="مثال: 01012345678" value={form.phone} onChange={(event) => set("phone", event.target.value)} />
+            </div>
+          </fieldset>
+
+          {/* Component 2: Security & Permissions */}
+          <fieldset className="employee-fieldset">
+            <legend>بيانات الدخول والصلاحيات</legend>
+            <div className="employee-fieldset-inputs">
+              <div style={{ position: "relative" }}>
+                <Input
+                  label="كلمة مرور جديدة"
+                  name="passwordPlainText"
+                  type={showPassword ? "text" : "password"}
+                  autoComplete="new-password"
+                  placeholder="اتركها فارغة بدون تغيير"
+                  value={form.passwordPlainText}
+                  onChange={(event) => set("passwordPlainText", event.target.value)}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  className="password-toggle-btn"
+                  tabIndex={-1}
+                  aria-label={showPassword ? "إخفاء كلمة المرور" : "إظهار كلمة المرور"}
+                  style={{
+                    position: "absolute",
+                    left: "8px",
+                    top: "28px",
+                    background: "transparent",
+                    border: "none",
+                    cursor: "pointer",
+                    color: "#6b7280",
+                    padding: "4px"
+                  }}
+                >
+                  {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
+              </div>
+              <Select
+                label="الدور الوظيفي"
+                name="roleId"
+                value={form.roleId}
+                onChange={(event) => set("roleId", event.target.value)}
+                options={roleOptions}
+                groups={roleGroups}
+                placeholder="بدون تغيير"
+              />
+            </div>
+          </fieldset>
+
+          {/* Component 3: Financial & Shift Schedule */}
+          <fieldset className="employee-fieldset">
+            <legend>المالية ومواعيد الوردية</legend>
+            <div className="employee-fieldset-inputs">
+              <Input label="الأجر المالي (ج.م/ساعة)" name="wage" type="number" min="0" step="any" value={form.wage} onChange={(event) => set("wage", event.target.value)} />
+              <Input label="بداية العمل (HH:MM)" name="workStart" type="time" required value={form.workStart} onChange={(event) => set("workStart", event.target.value)} />
+              <Input label="نهاية العمل (HH:MM)" name="workEnd" type="time" required value={form.workEnd} onChange={(event) => set("workEnd", event.target.value)} />
+              <Input
+                label="مهلة التأخير (دقيقة)"
+                name="graceMinutes"
+                type="number"
+                min="0"
+                max="180"
+                value={form.graceMinutes}
+                onChange={(event) => set("graceMinutes", event.target.value)}
+              />
+            </div>
+          </fieldset>
+        </div>
+
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", marginTop: "14px" }}>
+          <p className="employee-hint" style={{ margin: 0 }}>المنطقة الزمنية ثابتة: Africa/Cairo</p>
+          <Button type="submit" loading={mutation.isPending} icon={Save}>
+            حفظ البيانات
+          </Button>
         </div>
         {(formError || mutation.isError) && !conflicted && (
-          <p className="employee-alert error" role="alert">
+          <p className="employee-alert error" role="alert" style={{ marginTop: "10px" }}>
             {formError || mutation.error?.message}
           </p>
         )}
-        {mutation.isSuccess && <p className="employee-alert success">تم حفظ بيانات الموظف</p>}
-        <Button type="submit" loading={mutation.isPending}>
-          حفظ البيانات
-        </Button>
+        {mutation.isSuccess && <p className="employee-alert success" style={{ marginTop: "10px" }}>تم حفظ بيانات الموظف بنجاح</p>}
       </form>
-      <ConflictDialog open={conflicted} onClose={() => mutation.resetAttempt()} onReload={() => { mutation.resetAttempt(); onSaved?.(); }} pending={false} />
+      {ConflictDialogElement}
     </section>
   );
 }
@@ -234,7 +417,8 @@ function PermissionMatrixSection({ employeeId, employee, roles, canManage, onSav
   const [pagesVisible, setPagesVisible] = useState({});
   const [formError, setFormError] = useState("");
   const mutation = useReplacePermissionMatrix(String(employeeId), { onSuccess: () => { setFormError(""); onSaved?.(); } });
-  const conflicted = mutation.isError && isConflict(mutation.error);
+  // EMP-C10: Centralized OCC hook
+  const { ConflictDialogElement, hasConflict } = useOptimisticAction(mutation, { onReload: onSaved });
   void permissions;
 
   const stored = employee?.matrix ?? employee?.permissionsMatrix ?? null;
@@ -296,6 +480,23 @@ function PermissionMatrixSection({ employeeId, employee, roles, canManage, onSav
     setPagesVisible((current) => ({ ...current, [pageKey]: (current[pageKey] ?? true) === false }));
   };
 
+  // EMP-U19: Batch toggles for fast configuration on tablets
+  const enableAllPages = () => {
+    mutation.resetAttempt();
+    setFormError("");
+    const next = {};
+    for (const { pageKey } of sidebarPages) next[pageKey] = true;
+    setPagesVisible(next);
+  };
+
+  const disableAllPages = () => {
+    mutation.resetAttempt();
+    setFormError("");
+    const next = {};
+    for (const { pageKey } of sidebarPages) next[pageKey] = false;
+    setPagesVisible(next);
+  };
+
   const submit = (event) => {
     event.preventDefault();
     if (catalog.isLoading) {
@@ -338,59 +539,118 @@ function PermissionMatrixSection({ employeeId, employee, roles, canManage, onSav
         <ShieldCheck size={17} />
         مصفوفة الصلاحيات
       </h2>
+      {employee?.isRootAdmin && (
+        <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 12px", background: "rgba(66, 32, 6, 0.6)", border: "1px solid #ca8a04", color: "#fef08a", marginBottom: 12, borderRadius: "0px", fontSize: "13px" }}>
+          <ShieldCheck size={16} color="#eab308" />
+          <span>هذا الحساب يتمتع بحصانة مسؤول النظام الأساسي (Root Admin). كافة الصفحات والصلاحيات مفعلة تلقائياً ومحمية نظامياً.</span>
+        </div>
+      )}
       <form onSubmit={submit}>
-        <Select label="الدور" name="matrixRoleId" required value={roleId} onChange={(event) => setRoleId(event.target.value)} options={toRoleOptions(roles)} placeholder="اختر الدور" />
         {catalog.isLoading && <p className="employee-empty">جاري تحميل كتالوج الصلاحيات...</p>}
         {catalog.isError && <p className="employee-alert error" role="alert">تعذر تحميل كتالوج الصلاحيات — سيتم الاحتفاظ بالصلاحيات الحالية عند الحفظ</p>}
-        <div className="employee-table-scroll">
-          <table aria-label="جدول الصلاحيات">
-            <thead>
-              <tr>
-                <th>الصفحة</th>
-                <th>الظهور</th>
-                <th>الصفحة</th>
-                <th>الظهور</th>
-              </tr>
-            </thead>
-            <tbody>
-              {pageRows.map((pair, rowIndex) => (
-                <tr key={`matrix-row-${rowIndex}`}>
-                  {pair.map(({ pageKey, pageName }) => {
-                    const visible = pagesVisible[pageKey] ?? true;
-                    return (
-                      <Fragment key={pageKey}>
-                        <td>{pageName}</td>
-                        <td>
-                          <label className="matrix-page-toggle">
-                            <input type="checkbox" checked={visible} onChange={() => togglePage(pageKey)} aria-label={`إظهار صفحة ${pageName}`} />
-                            <span>{visible ? "ظاهر" : "مخفي"}</span>
-                          </label>
-                        </td>
-                      </Fragment>
-                    );
-                  })}
-                  {pair.length === 1 && (
-                    <Fragment key={`matrix-row-${rowIndex}-empty`}>
-                      <td>—</td>
-                      <td>—</td>
-                    </Fragment>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        {/* EMP-U19: Batch actions for quick permission assignment */}
+        <div className="matrix-batch-actions" style={{ display: "flex", gap: "10px", margin: "12px 0", flexWrap: "wrap" }}>
+          <button
+            type="button"
+            className="matrix-batch-btn enable-all"
+            style={{
+              padding: "6px 14px",
+              background: "#f0fdf4",
+              border: "1px solid #bbf7d0",
+              color: "#166534",
+              fontSize: "12px",
+              fontWeight: "600",
+              borderRadius: "0px",
+              cursor: employee?.isRootAdmin ? "not-allowed" : "pointer"
+            }}
+            onClick={enableAllPages}
+            disabled={employee?.isRootAdmin}
+          >
+            تفعيل جميع الصفحات
+          </button>
+          <button
+            type="button"
+            className="matrix-batch-btn disable-all"
+            style={{
+              padding: "6px 14px",
+              background: "#fef2f2",
+              border: "1px solid #fecaca",
+              color: "#991b1b",
+              fontSize: "12px",
+              fontWeight: "600",
+              borderRadius: "0px",
+              cursor: employee?.isRootAdmin ? "not-allowed" : "pointer"
+            }}
+            onClick={disableAllPages}
+            disabled={employee?.isRootAdmin}
+          >
+            إلغاء جميع الصفحات
+          </button>
         </div>
-        {(formError || mutation.isError) && !conflicted && (
+
+        {/* EMP-U19: Responsive Card Grid Layout */}
+        <div className="erp-permission-grid" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: "10px", margin: "14px 0" }}>
+          {sidebarPages.map(({ pageKey, pageName }) => {
+            const visible = employee?.isRootAdmin ? true : (pagesVisible[pageKey] ?? true);
+            return (
+              <div
+                key={pageKey}
+                className="erp-permission-card"
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  padding: "10px 14px",
+                  background: visible ? "#fff" : "#fbf9f6",
+                  border: visible ? "1px solid #d4c5b9" : "1px solid #eee4da",
+                  borderRadius: "0px",
+                  transition: "all 0.15s ease"
+                }}
+              >
+                <div style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
+                  <span style={{ fontSize: "13px", fontWeight: "600", color: visible ? "#30251f" : "#8a7669" }}>
+                    {pageName}
+                  </span>
+                  <code style={{ fontSize: "11px", color: "#8a7669", fontFamily: "monospace" }}>
+                    /{pageKey}
+                  </code>
+                </div>
+                <button
+                  type="button"
+                  disabled={employee?.isRootAdmin}
+                  onClick={() => togglePage(pageKey)}
+                  style={{
+                    padding: "4px 12px",
+                    fontSize: "11.5px",
+                    fontWeight: "bold",
+                    borderRadius: "0px",
+                    cursor: employee?.isRootAdmin ? "not-allowed" : "pointer",
+                    border: visible ? "1px solid #166534" : "1px solid #b91c1c",
+                    background: visible ? "#f0fdf4" : "#fef2f2",
+                    color: visible ? "#166534" : "#b91c1c"
+                  }}
+                  aria-label={`إظهار صفحة ${pageName}`}
+                >
+                  {visible ? "ظاهر" : "مخفي"}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+
+        {(formError || mutation.isError) && !hasConflict && (
           <p className="employee-alert error" role="alert">
             {formError || mutation.error?.message}
           </p>
         )}
         {mutation.isSuccess && <p className="employee-alert success">تم حفظ مصفوفة الصلاحيات</p>}
-        <Button type="submit" loading={mutation.isPending} disabled={catalog.isLoading}>
-          حفظ المصفوفة
-        </Button>
+        {!employee?.isRootAdmin && (
+          <Button type="submit" loading={mutation.isPending} disabled={catalog.isLoading}>
+            حفظ المصفوفة
+          </Button>
+        )}
       </form>
-      <ConflictDialog open={conflicted} onClose={() => mutation.resetAttempt()} onReload={() => { mutation.resetAttempt(); onSaved?.(); }} pending={false} />
+      {ConflictDialogElement}
     </section>
   );
 }
@@ -416,7 +676,10 @@ export default function EmployeeDetailsPage() {
   const rolesQuery = useRoles();
   const roles = rolesQuery.data?.roles || [];
   const deleteMutation = useDeleteEmployee();
+  const unlockMutation = useUnlockEmployee();
   const currentEmployeeId = useAuthStore((state) => state.employee?.id);
+  const [showPassword, setShowPassword] = useState(false);
+  const [copiedPassword, setCopiedPassword] = useState(false);
 
   const refetchAll = async () => {
     await Promise.all([details.refetch(), devicesQuery.refetch()]);
@@ -449,6 +712,18 @@ export default function EmployeeDetailsPage() {
   const employeeRole = roles.find((role) => String(role.id) === String(employee?.roleId));
   const isAdminEmployee = isAdminRole(employeeRole);
 
+  const isLockedOut = Boolean(
+    employee.isLockedOut ||
+    (employee.lockoutUntil && new Date(employee.lockoutUntil) > new Date())
+  );
+
+  const copyPassword = () => {
+    if (!passwordPlainText) return;
+    navigator.clipboard?.writeText(passwordPlainText);
+    setCopiedPassword(true);
+    setTimeout(() => setCopiedPassword(false), 2000);
+  };
+
   return (
     <div className="employee-details-page" dir="rtl">
       <PageHeader title={`الموظف: ${employee.name || "—"}`} breadcrumbs={["الموظفون", employee.name || "التفاصيل"]} />
@@ -467,19 +742,63 @@ export default function EmployeeDetailsPage() {
               تعديل بيانات الموظف
             </Button>
           )}
-          {canUpdate && String(currentEmployeeId ?? "") !== String(employee.id) && (
+          {/* EMP-U18: Administrative immediate account unlock button in details page */}
+          {isLockedOut && canUpdate && (
             <ConfirmAction
-              danger
-              triggerClassName="employee-delete"
-              title="حذف نهائي للموظف"
-              message={`سيتم حذف ${employee.name} نهائيا ولا يمكن التراجع عن ذلك.`}
-              confirmLabel="حذف نهائي"
-              pending={deleteMutation.isPending}
-              onConfirm={() => deleteMutation.mutateAsync({ employeeId: String(employee.id), expectedVersion: Number(employee.version ?? 0) }).then(() => navigate("/admin/employees"))}
+              triggerClassName="employee-view"
+              style={{
+                background: "#fef3c7",
+                borderColor: "#fde68a",
+                color: "#92400e",
+                borderRadius: "0px",
+                padding: "6px 12px",
+                fontSize: "12px",
+                fontWeight: "bold"
+              }}
+              title="فك قفل الحساب"
+              message={`هل ترغب في فك قفل حساب ${employee.name} وإعادة تصفير محاولات تسجيل الدخول الفاشلة فورياً؟`}
+              confirmLabel="فك القفل الآن"
+              pending={unlockMutation.isPending}
+              onConfirm={() => unlockMutation.mutateAsync(String(employee.id)).then(() => refetchAll())}
             >
-              <Trash2 size={16} />
-              حذف نهائي
+              <Unlock size={15} />
+              فك قفل الحساب ({employee.lockoutRemainingMinutes || 15} د)
             </ConfirmAction>
+          )}
+          {canUpdate && String(currentEmployeeId ?? "") !== String(employee.id) && (
+            (isAdminEmployee || employee.isRootAdmin) ? (
+              <span
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "4px",
+                  padding: "6px 12px",
+                  fontSize: "12px",
+                  fontWeight: "bold",
+                  borderRadius: "0px",
+                  background: "#fff3cd",
+                  color: "#856404",
+                  border: "1px solid #ffeeba"
+                }}
+                title="مسؤول النظام الأساسي محمي ولا يمكن حذفه نهائياً"
+              >
+                <ShieldCheck size={15} />
+                مسؤول النظام محمي
+              </span>
+            ) : (
+              <ConfirmAction
+                danger
+                triggerClassName="employee-delete"
+                title="أرشفة وحذف الموظف"
+                message={`سيتم أرشفة حساب ${employee.name} وحفظ كافة القيود المحاسبية والتاريخية.`}
+                confirmLabel="أرشفة وحذف"
+                pending={deleteMutation.isPending}
+                onConfirm={() => deleteMutation.mutateAsync({ employeeId: String(employee.id), expectedVersion: Number(employee.version ?? 0) }).then(() => navigate("/admin/employees"))}
+              >
+                <Trash2 size={16} />
+                أرشفة وحذف
+              </ConfirmAction>
+            )
           )}
         </div>
 
@@ -487,11 +806,60 @@ export default function EmployeeDetailsPage() {
 
         {passwordPlainText && (
           <section className="employee-detail-card" aria-label="كلمة المرور">
-            <h2>
-              <KeyRound size={17} />
-              كلمة المرور
-            </h2>
-            <p className="password-reveal" dir="ltr">{passwordPlainText}</p>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px", flexWrap: "wrap", gap: "8px" }}>
+              <h2 style={{ margin: 0, display: "flex", alignItems: "center", gap: "6px" }}>
+                <KeyRound size={17} />
+                كلمة المرور
+              </h2>
+              {/* EMP-U04: Password reveal toggle and instant copy button with feedback */}
+              <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
+                <button
+                  type="button"
+                  onClick={copyPassword}
+                  className="btn-password-toggle"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "5px",
+                    padding: "4px 10px",
+                    fontSize: "12px",
+                    borderRadius: "0px",
+                    background: copiedPassword ? "#edf7f0" : "#f4ece4",
+                    color: copiedPassword ? "#0d5322" : "#4b2f22",
+                    border: `1px solid ${copiedPassword ? "#9ad4a6" : "#dfd2c5"}`,
+                    cursor: "pointer"
+                  }}
+                  title="نسخ كلمة المرور إلى الحافظة"
+                >
+                  {copiedPassword ? <Check size={14} /> : <Copy size={14} />}
+                  {copiedPassword ? "تم النسخ!" : "نسخ كلمة المرور"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  className="btn-password-toggle"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "6px",
+                    padding: "4px 10px",
+                    fontSize: "12px",
+                    borderRadius: "0px",
+                    background: "#f4ece4",
+                    color: "#4b2f22",
+                    border: "1px solid #dfd2c5",
+                    cursor: "pointer"
+                  }}
+                  title={showPassword ? "إخفاء كلمة المرور" : "إظهار كلمة المرور"}
+                >
+                  {showPassword ? <EyeOff size={14} /> : <Eye size={14} />}
+                  {showPassword ? "إخفاء" : "إظهار"}
+                </button>
+              </div>
+            </div>
+            <p className="password-reveal" dir="ltr" style={{ fontFamily: "monospace", letterSpacing: showPassword ? "normal" : "4px", fontSize: "14px" }}>
+              {showPassword ? passwordPlainText : "••••••••"}
+            </p>
           </section>
         )}
 
@@ -505,6 +873,7 @@ export default function EmployeeDetailsPage() {
               <thead>
                 <tr>
                   <th>الجهاز</th>
+                  <th>بصمة الجهاز (Hash)</th>
                   <th>المتصفح</th>
                   <th>النظام</th>
                   <th>المحاولات</th>
@@ -515,7 +884,12 @@ export default function EmployeeDetailsPage() {
               </thead>
               <tbody>
                 {devices.map((device) => (
-                  <EmployeeDeviceRow key={String(device.id)} device={device} canDecide={canDecide} />
+                  <EmployeeDeviceRow
+                    key={String(device.id)}
+                    device={device}
+                    canDecide={canDecide}
+                    isRootAdmin={Boolean(isAdminEmployee || employee?.isRootAdmin)}
+                  />
                 ))}
               </tbody>
             </table>
@@ -568,31 +942,10 @@ export default function EmployeeDetailsPage() {
         </section>
         )}
 
+        {/* EMP-U20: Forensic audit diff timeline with CSV export */}
         <section className="employee-detail-card" aria-label="سجل الأنشطة">
           <h2>سجل الأنشطة</h2>
-          <div className="employee-table-scroll">
-            <table>
-              <thead>
-                <tr>
-                  <th>الحدث</th>
-                  <th>الإجراء</th>
-                  <th>الوقت</th>
-                  <th>النتيجة</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(asItems(details.data?.activity).slice(0, 10) || []).map((ev) => (
-                  <tr key={String(ev.eventNo || ev.id || ev.occurredAt)}>
-                    <td>{ev.eventType || ev.action || "—"}</td>
-                    <td>{ev.action || "—"}</td>
-                    <td>{formatDateTime(ev.occurredAt)}</td>
-                    <td>{ev.result || "—"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {asItems(details.data?.activity).length === 0 && <p className="employee-empty">لا يوجد نشاط مسجل</p>}
+          <AuditDiffViewer events={asItems(details.data?.activity)} employeeName={employee.name || "employee"} />
           <ServerPagination
             meta={details.data?.activity?.pageMeta}
             onPageChange={(next) => setActivityPage(next)}

@@ -7,7 +7,9 @@ export const EMPLOYEE_ENDPOINTS = Object.freeze({
   screen: "/employees-screen",
   create: "/employees",
   details: (id) => `/employees/${encodeURIComponent(id)}`,
+  unlock: (id) => `/employees/${encodeURIComponent(id)}/unlock`,
   devices: "/employee-devices",
+  updateDeviceStatus: (id) => `/employee-devices/${encodeURIComponent(id)}/status`,
   approveDevice: (id) => `/employee-devices/${encodeURIComponent(id)}/approve`,
   blockDevice: (id) => `/employee-devices/${encodeURIComponent(id)}/block`,
   revokeDevice: (id) => `/employee-devices/${encodeURIComponent(id)}/revoke`,
@@ -40,8 +42,11 @@ export const employeesApi = {
     return unwrapData(await v1Client.get(EMPLOYEE_ENDPOINTS.details(id), { params }));
   },
   async update(id, body, idempotencyKey) { return unwrapData(await v1Client.patch(EMPLOYEE_ENDPOINTS.details(id), body, { headers: operationHeaders({ idempotencyKey }) })); },
+  async unlock(id, idempotencyKey) { return unwrapData(await v1Client.post(EMPLOYEE_ENDPOINTS.unlock(id), {}, { headers: operationHeaders({ idempotencyKey }) })); },
   async remove(id, body, idempotencyKey) { return unwrapData(await v1Client.delete(EMPLOYEE_ENDPOINTS.details(id), { data: body, headers: operationHeaders({ idempotencyKey }) })); },
   async devices(params = {}) { return unwrapData(await v1Client.get(EMPLOYEE_ENDPOINTS.devices, { params: normalizePageParams(params) })); },
+  // EMP-C18: Unified RESTful patch endpoint for device status
+  async updateDeviceStatus(id, body, idempotencyKey) { return unwrapData(await v1Client.patch(EMPLOYEE_ENDPOINTS.updateDeviceStatus(id), body, { headers: operationHeaders({ idempotencyKey }) })); },
   async approveDevice(id, body, idempotencyKey) { return unwrapData(await v1Client.post(EMPLOYEE_ENDPOINTS.approveDevice(id), body, { headers: operationHeaders({ idempotencyKey }) })); },
   async blockDevice(id, body, idempotencyKey) { return unwrapData(await v1Client.post(EMPLOYEE_ENDPOINTS.blockDevice(id), body, { headers: operationHeaders({ idempotencyKey }) })); },
   async revokeDevice(id, body, idempotencyKey) { return unwrapData(await v1Client.post(EMPLOYEE_ENDPOINTS.revokeDevice(id), body, { headers: operationHeaders({ idempotencyKey }) })); },

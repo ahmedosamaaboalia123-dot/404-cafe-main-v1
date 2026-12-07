@@ -236,7 +236,7 @@ const categoryIdFromName = (name) =>
 
 export async function getPublicCategories() {
   const v1 = await getV1Menu();
-  if (v1.fromBackend && Array.isArray(v1.categories) && v1.categories.length) {
+  if (v1.fromBackend && Array.isArray(v1.categories)) {
     catCache = { data: v1.categories, fetchedAt: Date.now(), inFlight: null };
     return v1.categories;
   }

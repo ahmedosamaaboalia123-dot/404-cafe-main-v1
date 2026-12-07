@@ -1,0 +1,172 @@
+/* ==========================================================================
+   AttendanceConfirmModal.css - ADR-08 Sharp 0px Non-Blocking ERP Dialog
+   ========================================================================== */
+
+.attendance-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.65);
+  backdrop-filter: blur(2px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: var(--z-modal, 1400);
+  padding: 16px;
+  direction: rtl;
+}
+
+.attendance-modal-dialog {
+  background: var(--bg-surface, #1e1e1e);
+  border: 1px solid var(--border-subtle, #3d3a37);
+  border-radius: 0px !important;
+  width: 100%;
+  max-width: 440px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  animation: attendance-modal-appear 0.15s ease-out;
+}
+
+@keyframes attendance-modal-appear {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.attendance-modal-header {
+  padding: 14px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--border-subtle, #333);
+  background: var(--bg-surface-soft, #252220);
+}
+
+.attendance-modal-header.is-checkin {
+  border-inline-start: 4px solid #10b981;
+}
+
+.attendance-modal-header.is-checkout {
+  border-inline-start: 4px solid #f59e0b;
+}
+
+.attendance-modal-header.is-alert {
+  border-inline-start: 4px solid #ef4444;
+}
+
+.attendance-modal-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--text-primary, #ffffff);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.attendance-modal-close {
+  background: transparent;
+  border: none;
+  color: var(--text-muted, #888);
+  cursor: pointer;
+  padding: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0px !important;
+  transition: color 0.15s ease;
+}
+
+.attendance-modal-close:hover {
+  color: #ffffff;
+}
+
+.attendance-modal-body {
+  padding: 18px;
+  color: var(--text-secondary, #cccccc);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.attendance-modal-body p {
+  margin: 0;
+  white-space: normal;
+  word-break: break-word;
+}
+
+.attendance-modal-footer {
+  padding: 12px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  border-top: 1px solid var(--border-subtle, #333);
+  background: var(--bg-surface-soft, #252220);
+}
+
+.attendance-modal-btn {
+  height: 38px;
+  padding: 0 16px;
+  font-size: 13px;
+  font-weight: 700;
+  border-radius: 0px !important;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: background 0.15s ease, opacity 0.15s ease;
+  border: 1px solid transparent;
+}
+
+.attendance-modal-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.attendance-modal-btn--cancel {
+  background: var(--bg-surface, #1e1e1e);
+  color: var(--text-secondary, #cccccc);
+  border-color: var(--border-subtle, #444);
+}
+
+.attendance-modal-btn--cancel:hover:not(:disabled) {
+  background: #2a2725;
+  color: #ffffff;
+}
+
+.attendance-modal-btn--confirm-checkin {
+  background: #059669;
+  color: #ffffff;
+  border-color: #047857;
+}
+
+.attendance-modal-btn--confirm-checkin:hover:not(:disabled) {
+  background: #10b981;
+}
+
+.attendance-modal-btn--confirm-checkout {
+  background: #d97706;
+  color: #ffffff;
+  border-color: #b45309;
+}
+
+.attendance-modal-btn--confirm-checkout:hover:not(:disabled) {
+  background: #f59e0b;
+}
+
+.attendance-modal-btn--alert {
+  background: #4b5563;
+  color: #ffffff;
+  border-color: #374151;
+}
+
+.attendance-modal-btn--alert:hover:not(:disabled) {
+  background: #6b7280;
+}

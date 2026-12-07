@@ -1,462 +1,591 @@
-.header{
+/* ==========================================================================
+   Header.css - Sovereign Industrial ERP Top Header Bar (ADR-08 & ADR-40)
+   HSB-U01: Permanent RTL Single Source of Truth (No 900px Flip)
+   HSB-U02: Anchored 3-Zone Flex Layout (Eliminating layout dispersion)
+   HSB-U06: 38px Baseline Height & Sharp 0px Corners Unification
+   HSB-F17: Zero-CLS Structured Title & Live Clock Container
+   ========================================================================== */
 
-
-    height:var(--header-height);
-
-
-    background:var(--header-bg);
-
-
-    border-bottom:1px solid var(--border-main);
-
-
-    display:flex;
-
-
-    align-items:center;
-
-
-    justify-content:space-evenly;
-
-
-    padding:0 32px;
-
-
-    direction:ltr;
-
-
+.header {
+  height: var(--header-height, 60px);
+  min-height: var(--header-height, 60px);
+  background: var(--header-bg, #1a1816);
+  border-bottom: 1px solid var(--border-main, #383532);
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  padding: 0 16px !important;
+  direction: rtl !important;
+  box-sizing: border-box !important;
+  z-index: var(--z-header, 100);
+  position: relative;
+  width: 100%;
 }
 
-
-
-/* ======================
-   Right Section
-===================== */
-
-
-.header__right{
-
-
-    display:flex;
-
-
-    align-items:center;
-
-
-    gap:var(--space-md);
-
-
-    flex-shrink:0;
-
-
+/* ==========================================================================
+   1. Start Zone (Right in RTL): Navigation & Sidebar Toggle Controls
+   ========================================================================== */
+.header__start,
+.header__right {
+  display: flex !important;
+  align-items: center !important;
+  gap: 10px !important;
+  flex-shrink: 0 !important;
 }
 
-
-
-/* ======================
-   Center Section
-===================== */
-
-
-.header__center{
-
-
-    display:flex;
-
-
-    align-items:center;
-
-
-    justify-content:center;
-
-
-    gap:var(--space-lg);
-
-
-    padding-inline:24px;
-
-
-    flex:1;
-
-
-    min-width:0;
-
-
-}
-
-
-.header__title{
-
-
-    font-size:18px;
-
-
-    font-weight:800;
-
-
-    color:var(--text-main);
-
-
-    white-space:nowrap;
-
-
-    overflow:hidden;
-
-
-    text-overflow:ellipsis;
-
-
-    max-width:36ch;
-
-
-    direction:rtl;
-
-
-    flex:1;
-
-
-    text-align:center;
-
-
-}
-
-
-
-/* ======================
-   Left Section
-===================== */
-
-
-.header__left{
-
-
-    display:flex;
-
-
-    align-items:center;
-
-
-    gap:var(--space-md);
-
-
-    flex-shrink:0;
-
-
-}
-
-
-
-/* ======================
-   User
-===================== */
-
-
-.user-menu{
-
-    position:relative;
-    display:flex;
-
-
-    align-items:center;
-
-
-    gap:8px;
-
-
-    direction:rtl;
-
-
-}
-
-
-.user-menu h4{
-
-
-    margin:0;
-
-
-    font-size:13px;
-
-
-    font-weight:var(--fw-bold);
-
-
-    color:var(--text-main);
-
-
-}
-
-
-.user-menu span{
-
-
-    display:block;
-
-
-    font-size:11px;
-
-
-    color:var(--text-secondary);
-
-
-}
-
-.user-menu__logout{
-    min-height:36px;
-    border:1px solid #ead8cd;
-    border-radius:9px;
-    padding:6px 9px;
-    display:inline-flex;
-    align-items:center;
-    gap:5px;
-    background:#fff7f4;
-    color:#a43b35;
-    cursor:pointer;
-    font:inherit;
-}
-
-.user-menu__actions{display:flex;align-items:center;gap:6px}
-.user-menu__checkout{
-    min-height:36px;border:1px solid #cfe3d5;border-radius:9px;padding:6px 9px;
-    display:inline-flex;align-items:center;gap:5px;background:#f1faf4;color:#247342;
-    cursor:pointer;font:inherit;
-}
-.user-menu__checkout span{color:inherit;font-size:11px;font-weight:700}
-.user-menu__checkout:hover{background:#e4f5e9}
-.user-menu__checkout:disabled{cursor:wait;opacity:.65}
-.user-menu__attendance-message{font-size:10px;color:#247342;max-width:150px}
-.user-menu__attendance-message.is-error{color:#a43b35}
-
-.user-menu__logout span{
-    color:inherit;
-    font-size:11px;
-    font-weight:700;
-}
-
-.user-menu__logout:hover{background:#fbe9e5}
-
-@media (max-width:600px){
-    .user-menu>div:first-child{display:none}
-    .user-menu__logout,.user-menu__checkout{min-width:44px;min-height:44px;padding:8px;justify-content:center}
-    .user-menu__logout span,.user-menu__checkout span{display:none}
-    .user-menu__attendance-message{position:absolute;top:100%;left:8px;background:#fff;padding:6px 8px;border:1px solid #ead8cd;border-radius:8px;z-index:20}
-}
-
-
-
-/* ======================
-    Live Clock
- ===================== */
-
-
-.live-clock{
-
-
-    height:34px;
-
-
-    min-width:220px;
-
-
-    padding:0 14px;
-
-
-    border:1px solid var(--border-main);
-
-
-    border-radius:10px;
-
-
-    background:var(--header-bg);
-
-
-    display:flex;
-
-
-    align-items:center;
-
-
-    gap:10px;
-
-
-    direction:rtl;
-
-
-    white-space:nowrap;
-
-
-}
-
-
-.live-clock__icon{
-
-
-    color:var(--primary);
-
-
-    flex-shrink:0;
-
-
-}
-
-
-.live-clock__text{
-
-
-    display:flex;
-
-
-    flex-direction:column;
-
-
-    align-items:flex-end;
-
-
-    gap:2px;
-
-
-    line-height:1.2;
-
-
-}
-
-
-.live-clock__time{
-
-
-    font-size:var(--fs-sm);
-
-
-    font-weight:var(--fw-bold);
-
-
-    color:var(--text-main);
-
-
-    font-variant-numeric:tabular-nums;
-
-
-}
-
-
-.live-clock__date{
-
-
-    font-size:var(--fs-xs);
-
-
-    color:var(--text-secondary);
-
-
-}
-
-
-
-/* ======================
-   Menu Button
-===================== */
-
-
-.menu-button{
-
-
-    width:42px;
-
-
-    height:42px;
-
-
-    border-radius:50%;
-
-
-    border:none;
-
-
-    background:var(--primary);
-
-
-    color:white;
-
-
-    display:none;
-
-
-    justify-content:center;
-
-
-    align-items:center;
-
-
-}
-
+/* Desktop Sidebar Toggle Button (ADR-08 Sharp 0px, 38px Height) */
 .desktop-sidebar-toggle {
-    width: 44px;
-    height: 44px;
-    flex: 0 0 44px;
-    border: 1px solid var(--border-main);
-    border-radius: 12px;
-    background: var(--surface);
-    color: var(--text-main);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    transition: var(--transition);
+  width: 38px !important;
+  height: 38px !important;
+  flex: 0 0 38px !important;
+  border: 1px solid var(--border-main, #444) !important;
+  border-radius: 0px !important;
+  background: var(--surface, #252220) !important;
+  color: var(--text-main, #ffffff) !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  cursor: pointer !important;
+  box-sizing: border-box !important;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease !important;
 }
 
 .desktop-sidebar-toggle:hover {
-    background: var(--surface-soft);
-    color: var(--primary);
+  background: var(--surface-soft, #302c29) !important;
+  border-color: var(--primary, #d97706) !important;
+  color: var(--primary, #d97706) !important;
 }
 
+.desktop-sidebar-toggle svg {
+  transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.desktop-sidebar-toggle:hover svg {
+  transform: scale(1.08);
+}
+
+/* Mobile Sidebar Toggle Button (ADR-08 Sharp 0px, 38px Height) */
+.menu-button {
+  width: 38px !important;
+  height: 38px !important;
+  flex: 0 0 38px !important;
+  border: 1px solid var(--border-main, #444) !important;
+  border-radius: 0px !important;
+  background: var(--surface, #252220) !important;
+  color: var(--text-main, #ffffff) !important;
+  display: none !important;
+  justify-content: center !important;
+  align-items: center !important;
+  cursor: pointer !important;
+  box-sizing: border-box !important;
+  transition: background 0.15s ease, border-color 0.15s ease !important;
+}
+
+.menu-button:hover {
+  background: var(--surface-soft, #302c29) !important;
+  border-color: var(--primary, #d97706) !important;
+}
+
+/* HSB-U13: Tactile micro-interactions and accessible focus indicators */
+.menu-button:active,
+.desktop-sidebar-toggle:active {
+  transform: scale(0.95) !important;
+  background: var(--surface-active, #3a3530) !important;
+}
+
+.menu-button:focus-visible,
+.desktop-sidebar-toggle:focus-visible {
+  outline: 2px solid var(--primary, #d97706) !important;
+  outline-offset: 1px !important;
+}
+
+/* ==========================================================================
+   2. Center Zone: Structured Title & Zero-CLS Live Clock
+   ========================================================================== */
+.header__center {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  flex: 1 !important;
+  min-width: 0 !important;
+  padding: 0 12px !important;
+  gap: 12px !important;
+}
+
+.header__title-container {
+  display: flex !important;
+  align-items: center !important;
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  overflow: visible !important;
+}
+
+.header__title {
+  font-size: 15px !important;
+  font-weight: 800 !important;
+  color: var(--text-main, #2B211B) !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  margin: 0 !important;
+  direction: rtl !important;
+  line-height: 1.3 !important;
+  letter-spacing: normal !important;
+}
+
+.header__clock-container {
+  display: flex !important;
+  align-items: center !important;
+  flex-shrink: 0 !important;
+}
+
+/* ==========================================================================
+   Live Clock Presenter (38px Height, Sharp 0px Corners, Horizontal Layout)
+   ========================================================================== */
+.live-clock {
+  height: 38px !important;
+  width: auto !important;
+  min-width: fit-content !important;
+  padding: 0 10px !important;
+  border: 1px solid var(--border-main, #383532) !important;
+  border-radius: 0px !important;
+  background: rgba(0, 0, 0, 0.03) !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: 7px !important;
+  direction: rtl !important;
+  white-space: nowrap !important;
+  box-sizing: border-box !important;
+}
+
+.live-clock__icon {
+  color: var(--primary, #d97706) !important;
+  flex-shrink: 0 !important;
+}
+
+.live-clock__text {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  gap: 7px !important;
+  line-height: 1 !important;
+  white-space: nowrap !important;
+}
+
+.live-clock__time {
+  font-size: 13px !important;
+  font-weight: 800 !important;
+  color: var(--text-main, #2B211B) !important;
+  font-family: var(--font-mono, monospace) !important;
+  font-variant-numeric: tabular-nums !important;
+}
+
+.live-clock__date {
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  color: var(--text-secondary, #6F6258) !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 5px !important;
+  white-space: nowrap !important;
+}
+
+.live-clock__separator {
+  color: var(--border-focus, #C89D72) !important;
+  font-size: 10px !important;
+  opacity: 0.8 !important;
+  user-select: none !important;
+}
+
+.live-clock__weekday {
+  color: var(--text-main, #2B211B) !important;
+  font-weight: 700 !important;
+}
+
+.live-clock__daydate {
+  color: var(--text-secondary, #6F6258) !important;
+  font-weight: 600 !important;
+}
+
+/* ==========================================================================
+   3. End Zone (Left in RTL): User Menu, Role & Attendance Actions
+   ========================================================================== */
+.header__end,
+.header__left {
+  display: flex !important;
+  align-items: center !important;
+  flex-shrink: 0 !important;
+}
+
+.user-menu {
+  display: flex !important;
+  align-items: center !important;
+  gap: 12px !important;
+  height: 38px !important;
+  direction: rtl !important;
+  position: relative !important;
+}
+
+.user-menu__info {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: flex-start !important;
+  justify-content: center !important;
+  gap: 2px !important;
+  line-height: 1.15 !important;
+}
+
+.user-menu__name {
+  margin: 0 !important;
+  font-size: 13px !important;
+  font-weight: 800 !important;
+  color: var(--text-main, #ffffff) !important;
+  white-space: nowrap !important;
+  max-width: 140px !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}
+
+/* HSB-U19: Enhanced legibility and WCAG AA contrast for touch screens and counter distance */
+.user-menu__role {
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  color: var(--text-secondary, #d6d3d1) !important;
+  white-space: nowrap !important;
+}
+
+.user-menu__actions {
+  display: flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+}
+
+/* Status Pill (Online / Offline Attendance) */
+.user-menu__status-pill {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 4px !important;
+  height: 28px !important;
+  padding: 0 8px !important;
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  border-radius: 0px !important;
+  font-family: var(--font-mono, monospace) !important;
+  font-variant-numeric: tabular-nums !important;
+  white-space: nowrap !important;
+  box-sizing: border-box !important;
+}
+
+.user-menu__status-pill.is-online {
+  background: #143522 !important;
+  color: #34d399 !important;
+  border: 1px solid #059669 !important;
+}
+
+.user-menu__status-pill.is-offline {
+  background: #262422 !important;
+  color: #a8a29e !important;
+  border: 1px solid #44403c !important;
+}
+
+/* Quick Attendance Action Buttons (38px Height, Sharp 0px) */
+.user-menu__checkin {
+  height: 38px !important;
+  border: 1px solid #059669 !important;
+  border-radius: 0px !important;
+  padding: 0 12px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  background: #064e3b !important;
+  color: #a7f3d0 !important;
+  cursor: pointer !important;
+  font: inherit !important;
+  font-size: 12px !important;
+  font-weight: 700 !important;
+  box-sizing: border-box !important;
+  transition: background 0.15s ease, opacity 0.15s ease !important;
+}
+
+.user-menu__checkin:hover:not(:disabled) {
+  background: #047857 !important;
+  color: #ffffff !important;
+}
+
+.user-menu__checkin:disabled {
+  opacity: 0.6 !important;
+  cursor: wait !important;
+}
+
+.user-menu__checkout {
+  height: 38px !important;
+  border: 1px solid #b45309 !important;
+  border-radius: 0px !important;
+  padding: 0 12px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  background: #78350f !important;
+  color: #fde68a !important;
+  cursor: pointer !important;
+  font: inherit !important;
+  font-size: 12px !important;
+  font-weight: 700 !important;
+  box-sizing: border-box !important;
+  transition: background 0.15s ease, opacity 0.15s ease !important;
+}
+
+.user-menu__checkout:hover:not(:disabled) {
+  background: #92400e !important;
+  color: #ffffff !important;
+}
+
+.user-menu__checkout:disabled {
+  opacity: 0.6 !important;
+  cursor: wait !important;
+}
+
+.user-menu__logout {
+  height: 38px !important;
+  border: 1px solid var(--border-main, #444) !important;
+  border-radius: 0px !important;
+  padding: 0 12px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  background: var(--surface, #252220) !important;
+  color: var(--text-secondary, #cccccc) !important;
+  cursor: pointer !important;
+  font: inherit !important;
+  font-size: 12px !important;
+  font-weight: 700 !important;
+  box-sizing: border-box !important;
+  transition: background 0.15s ease, color 0.15s ease !important;
+}
+
+.user-menu__logout:hover {
+  background: #3b1812 !important;
+  border-color: #ef4444 !important;
+  color: #fca5a5 !important;
+}
+
+/* Auto-dismissing Attendance Message (HSB-F15) */
+.user-menu__attendance-message {
+  position: absolute !important;
+  top: calc(100% + 6px) !important;
+  inset-inline-end: 0 !important;
+  background: #064e3b !important;
+  color: #d1fae5 !important;
+  border: 1px solid #059669 !important;
+  border-radius: 0px !important;
+  padding: 6px 10px !important;
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  white-space: nowrap !important;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4) !important;
+  z-index: var(--z-dropdown, 1300) !important;
+  animation: attendance-msg-fade 0.2s ease-out !important;
+}
+
+.user-menu__attendance-message.is-error {
+  background: #450a0a !important;
+  color: #fecaca !important;
+  border-color: #dc2626 !important;
+}
+
+@keyframes attendance-msg-fade {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* ==========================================================================
+   EMP-F04: Real-time Device Approval Banner
+   ========================================================================== */
+.header__device-alert {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  height: 38px !important;
+  background: #382405 !important;
+  color: #fde68a !important;
+  border: 1px solid #f59e0b !important;
+  padding: 0 10px !important;
+  font-size: 12px !important;
+  font-weight: 700 !important;
+  border-radius: 0px !important;
+  box-sizing: border-box !important;
+}
+
+.header__device-alert-actions {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 4px !important;
+}
+
+.header__device-alert button {
+  height: 26px !important;
+  padding: 0 8px !important;
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  cursor: pointer !important;
+  border-radius: 0px !important;
+  border: 1px solid transparent !important;
+}
+
+.header__device-alert-btn--approve {
+  background: #059669 !important;
+  color: #ffffff !important;
+}
+
+.header__device-alert-btn--block {
+  background: #dc2626 !important;
+  color: #ffffff !important;
+}
+
+.header__device-alert-btn--dismiss {
+  background: transparent !important;
+  color: #fde68a !important;
+  font-size: 13px !important;
+}
+
+/* ==========================================================================
+   Responsive Adaptations (Consistent RTL, No Flipping)
+   ========================================================================== */
 @media (max-width: 900px) {
-    .header {
-        min-height: 64px;
-        height: auto;
-        padding: 10px 14px;
-        justify-content: space-between;
-        gap: 10px;
-        direction: rtl;
-    }
+  .header {
+    height: auto !important;
+    min-height: 56px !important;
+    padding: 8px 14px !important;
+    direction: rtl !important; /* HSB-U01: Strict RTL preservation */
+  }
 
-    .header__right {
-        gap: 10px;
-        min-width: 0;
-        flex: 1;
-    }
+  .desktop-sidebar-toggle {
+    display: none !important;
+  }
 
-    .menu-button {
-        display: flex;
-        flex: 0 0 44px;
-        width: 44px;
-        height: 44px;
-        border-radius: 12px;
-    }
+  .menu-button {
+    display: flex !important;
+  }
 
-    .desktop-sidebar-toggle {
-        display: none;
-    }
+  .header__center {
+    padding: 0 10px !important;
+    gap: 10px !important;
+  }
 
-    .header__center {
-        display: flex;
-    }
-
-    .live-clock {
-        min-width: 160px;
-        padding: 0 10px;
-    }
-
-    .live-clock__date {
-        display: none;
-    }
-
-    .header__left {
-        gap: 8px;
-    }
+  .live-clock {
+    min-width: fit-content !important;
+    padding: 0 8px !important;
+  }
 }
 
-@media (max-width: 560px) {
-    .live-clock__time {
-        font-size: 12px;
-    }
+/* HSB-U15: Compact User Avatar Badge for Mobile Viewports */
+.user-menu__avatar-badge {
+  display: none !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 32px !important;
+  height: 32px !important;
+  background: var(--surface-active, rgba(255, 255, 255, 0.08)) !important;
+  border: 1px solid var(--border-color, rgba(255, 255, 255, 0.15)) !important;
+  border-radius: 0px !important;
+  color: var(--primary, #D97706) !important;
+  font-weight: 700 !important;
+  font-size: 13px !important;
+  user-select: none !important;
+  flex-shrink: 0 !important;
+}
+
+@media (max-width: 640px) {
+  .user-menu__info {
+    display: none !important;
+  }
+
+  .user-menu__avatar-badge {
+    display: flex !important;
+  }
+
+  .header__title {
+    font-size: 14px !important;
+  }
+
+  .user-menu__checkin span,
+  .user-menu__checkout span,
+  .user-menu__logout span {
+    display: none !important;
+  }
+
+  .user-menu__checkin,
+  .user-menu__checkout,
+  .user-menu__logout {
+    padding: 0 10px !important;
+  }
+}
+
+/* HSB-U08: Enhanced Touch Targets for POS Screens & Tablets */
+@media (pointer: coarse) {
+  .menu-button,
+  .desktop-sidebar-toggle {
+    min-width: 42px !important;
+    min-height: 42px !important;
+  }
+
+  .user-menu__checkin,
+  .user-menu__checkout,
+  .user-menu__logout {
+    min-height: 40px !important;
+    padding: 0 14px !important;
+  }
+}
+
+/* HSB-U16: Adaptive Ultra-Narrow Screen Clock (Preventing Header Overflow) */
+@media (max-width: 480px) {
+  .header {
+    padding: 6px 8px !important;
+  }
+
+  .header__center {
+    padding: 0 4px !important;
+    gap: 4px !important;
+  }
+
+  .live-clock {
+    min-width: 0 !important;
+    padding: 0 4px !important;
+    border: none !important;
+    background: transparent !important;
+  }
+
+  .live-clock__date {
+    display: none !important;
+  }
+
+  .live-clock__time {
+    font-size: 11px !important;
+  }
+
+  .header__title {
+    max-width: 110px !important;
+    font-size: 13px !important;
+  }
+
+  .user-menu__actions {
+    gap: 4px !important;
+  }
+}
+
+/* HSB-U17: WCAG 2.4.7 Visible Focus Rings across all header interactive elements */
+.menu-button:focus-visible,
+.desktop-menu-button:focus-visible,
+.header__device-alert button:focus-visible,
+.user-menu__checkin:focus-visible,
+.user-menu__checkout:focus-visible,
+.user-menu__logout:focus-visible {
+  outline: 2px solid var(--primary, #D97706) !important;
+  outline-offset: 2px !important;
 }

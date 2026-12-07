@@ -1,7 +1,11 @@
 export {
   createCustomer,
+  mergeCustomerProfiles,
+  posLookup,
   recordCustomerOrderCompletion,
+  revertOrderMetrics,
   updateCustomerProfile,
-  upsertCustomerForOrder
+  upsertCustomerForOrder,
+  validateCustomerNotBlocked
 } from './customer.service.js';
-export { getCustomerDetails, getCustomersScreen } from './customer.queries.js';
+export { getCustomerDetails, getCustomerRetentionMetrics, getCustomersScreen } from './customer.queries.js';

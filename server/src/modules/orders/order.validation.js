@@ -34,7 +34,10 @@ export const confirmBody = z
     fulfillmentType: z.enum(['TAKEAWAY', 'DELIVERY', 'DINE_IN']),
     customer,
     items: z.array(orderInputItem).min(1).max(50),
-    tableSessionId: id.optional()
+    tableSessionId: id.optional(),
+    tableNumber: z.string().trim().max(50).optional(),
+    isRush: z.boolean().optional(),
+    priority: z.enum(['NORMAL', 'RUSH', 'VIP']).optional()
   })
   .strict()
   .refine((v) => v.fulfillmentType !== 'DINE_IN' || v.tableSessionId, {
@@ -79,7 +82,7 @@ export const readyWholeBody = z
 export const completeTakeawayBody = z
   .object({
     payment: z
-      .object({ method: z.literal('CASH'), amount: money })
+      .object({ method: z.enum(['CASH', 'CARD']).default('CASH'), amount: money })
       .strict()
       .optional(),
     expectedVersion: version

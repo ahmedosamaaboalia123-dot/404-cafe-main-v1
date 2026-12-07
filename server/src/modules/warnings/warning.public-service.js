@@ -1,1 +1,1 @@
-export { getWarningsSummary } from './warning.queries.js';
+export { getWarningsSummary, invalidateWarningsCache } from './warning.queries.js';

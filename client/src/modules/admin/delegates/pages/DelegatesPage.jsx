@@ -115,6 +115,7 @@ export default function DelegatesPage() {
                 onChange={(e) => changeFilter(e.target.value)}
                 aria-label="تصفية حسب الحالة"
               >
+                <option value="">الكل</option>
                 <option value="ACTIVE">نشط</option>
                 <option value="INACTIVE">موقوف</option>
               </select>

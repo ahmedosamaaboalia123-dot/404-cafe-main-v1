@@ -1,0 +1,81 @@
+/* AUD-C17 & AUD-U15: Events Log Table Styles */
+/* Sticky Header & 0px Sharp Industrial ERP UI */
+
+.audit-table thead th {
+  position: sticky !important;
+  top: 0 !important;
+  z-index: 10 !important;
+  background-color: var(--bg-elevated, #2a221b) !important;
+  color: #f5eee8 !important;
+  box-shadow: 0 1px 0 #5a3825 !important;
+  height: 38px !important;
+  white-space: nowrap !important;
+}
+
+.audit-table tbody tr {
+  height: 38px !important;
+}
+
+.audit-table tbody td {
+  height: 38px !important;
+}
+
+.audit-diff-btn,
+.audit-details-modal-btn {
+  background: transparent !important;
+  border: 1px solid var(--border-subtle, #5a483a) !important;
+  border-radius: 0px !important;
+  padding: 2px 7px !important;
+  font-size: 11px !important;
+  cursor: pointer !important;
+  transition: all 0.15s ease-in-out !important;
+  white-space: nowrap !important;
+}
+
+.audit-diff-btn {
+  color: #60a5fa !important;
+  border-color: #2563eb !important;
+}
+
+.audit-diff-btn:hover {
+  background-color: #1e3a8a !important;
+  color: #ffffff !important;
+}
+
+.audit-details-modal-btn {
+  color: #e5b894 !important;
+  border-color: #8c5d3b !important;
+}
+
+.audit-details-modal-btn:hover {
+  background-color: #5a3825 !important;
+  color: #ffffff !important;
+}
+
+.audit-event-detail-actions {
+  display: flex !important;
+  align-items: center !important;
+  gap: 10px !important;
+  margin-top: 10px !important;
+  padding-top: 8px !important;
+  border-top: 1px dashed #d4c8be !important;
+}
+
+.audit-diff-trigger-btn {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  padding: 4px 10px !important;
+  background-color: #eff6ff !important;
+  color: #1d4ed8 !important;
+  border: 1px solid #bfdbfe !important;
+  border-radius: 0px !important;
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  cursor: pointer !important;
+  transition: background-color 0.15s !important;
+}
+
+.audit-diff-trigger-btn:hover {
+  background-color: #dbeafe !important;
+}

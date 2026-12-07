@@ -6,13 +6,14 @@ import { attendanceApi, employeesApi } from "../api/employees.api";
 
 const uniqueScope = (name) => `${name}:${globalThis.crypto?.randomUUID?.() || Math.random()}`;
 
-function useEmployeeMutation(name, mutation, { employeeId, onSuccess } = {}) {
+function useEmployeeMutation(name, mutation, { employeeId, onSuccess, onError } = {}) {
   const queryClient = useQueryClient();
   const scope = useRef(uniqueScope(name));
   const result = useMutation({
     mutationFn: (variables) => mutation(variables, beginOperation(scope.current)),
     onSuccess: async (data, variables) => {
       finishOperation(scope.current);
+      scope.current = uniqueScope(name);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.employees.all }),
         employeeId ? queryClient.invalidateQueries({ queryKey: queryKeys.employees.detail(employeeId) }) : Promise.resolve(),
@@ -21,8 +22,24 @@ function useEmployeeMutation(name, mutation, { employeeId, onSuccess } = {}) {
       ]);
       onSuccess?.(data, variables);
     },
+    // EMP-C20: Safe release and rotation of idempotency scope upon error
+    onError: (error, variables, context) => {
+      finishOperation(scope.current);
+      scope.current = uniqueScope(name);
+      onError?.(error, variables, context);
+    },
+    onSettled: () => {
+      finishOperation(scope.current);
+    }
   });
-  return { ...result, resetAttempt() { finishOperation(scope.current); result.reset(); } };
+  return {
+    ...result,
+    resetAttempt() {
+      finishOperation(scope.current);
+      scope.current = uniqueScope(name);
+      result.reset();
+    }
+  };
 }
 
 export const useCreateEmployee = (options) =>
@@ -30,6 +47,9 @@ export const useCreateEmployee = (options) =>
 
 export const useUpdateEmployee = (employeeId, options) =>
   useEmployeeMutation("employee:update", (body, key) => employeesApi.update(employeeId, body, key), { employeeId, ...options });
+
+export const useUnlockEmployee = (options) =>
+  useEmployeeMutation("employee:unlock", (employeeId, key) => employeesApi.unlock(employeeId, key), options);
 
 export const useDeleteEmployee = (options) =>
   useEmployeeMutation("employee:delete", (body, key) => {

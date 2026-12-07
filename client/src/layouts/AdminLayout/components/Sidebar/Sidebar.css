@@ -1,340 +1,149 @@
-.sidebar{
+/* =========================================================================
+   Sidebar Layout & Navigation Styles (HSB-C16, HSB-U04, HSB-U05, HSB-U07, HSB-U10, HSB-U11)
+   Flat BEM selectors, 0px Sharp ERP aesthetic, and hardware-accelerated transitions
+   ========================================================================= */
 
-
-    width:var(--sidebar-width);
-
-
-    height:100%;
-
-
-    background:var(--sidebar-bg);
-
-
-    padding:var(--space-lg);
-
-
-    border-left:1px solid var(--border-main);
-
-
-    direction:rtl;
-
-
-    display:flex;
-
-
-    flex-direction:column;
-
-
-    flex:0 0 var(--sidebar-width);
-
-    transition:width .25s ease, flex-basis .25s ease, transform .25s ease;
-
-
+.sidebar {
+    width: var(--sidebar-width);
+    height: 100%;
+    background: var(--sidebar-bg);
+    /* Compact padding eliminating excessive blank margins around module titles */
+    padding: 12px 8px;
+    /* HSB-S19: CSS Logical Properties */
+    border-inline-end: 1px solid var(--border-main);
+    direction: rtl;
+    display: flex;
+    flex-direction: column;
+    flex: 0 0 var(--sidebar-width);
+    z-index: var(--z-sidebar-desktop, 110);
+    transition: width 0.25s ease, flex-basis 0.25s ease, transform 0.25s ease;
 }
 
-
-
-.sidebar__toggle{
-
-
-    background:none;
-
-
-    border:none;
-
-
-    cursor:pointer;
-
-
-    color:var(--text-main);
-
-
-    display:flex;
-
-
-    align-items:center;
-
-
-    justify-content:center;
-
-
-    padding:var(--space-sm);
-
-
-    border-radius:var(--radius-sm);
-
-
-    margin-bottom:var(--space-md);
-
-
-    transition:var(--transition);
-
-
+/* HSB-F11 & HSB-U05: Seamless Logo Card with 0px Sharp corners */
+.sidebar__logo {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-decoration: none;
+    cursor: pointer;
+    width: 100%;
+    padding: 6px;
+    margin-bottom: 8px;
+    background: rgba(0, 0, 0, 0.03);
+    border: 1px solid rgba(0, 0, 0, 0.08);
+    border-radius: 0px !important;
+    transition: background 0.2s ease, border-color 0.2s ease;
 }
 
-
-.sidebar__toggle:hover{
-
-
-    background:var(--surface-soft);
-
-
+.sidebar__logo:hover {
+    background: rgba(0, 0, 0, 0.06);
+    border-color: rgba(0, 0, 0, 0.15);
 }
 
-
-
-.sidebar--collapsed{
-
-
-    width:80px;
-
-    flex-basis:80px;
-
-
-    padding:var(--space-sm);
-
-
+.sidebar__logo__img {
+    max-height: 44px;
+    width: auto;
+    object-fit: contain;
+    border-radius: 0px !important;
 }
 
-
-.sidebar--collapsed .sidebar__logo{
-
-
-    width:calc(100% + (var(--space-sm) * 2));
-
-
-    margin-top:calc(-1 * var(--space-sm));
-
-
-    margin-right:calc(-1 * var(--space-sm));
-
-
-    margin-left:calc(-1 * var(--space-sm));
-
-
-    margin-bottom:var(--space-md);
-    height:auto;
-    padding:var(--space-xs);
-}
-
-
-.sidebar--collapsed .sidebar__toggle{
-
-
-    width:100%;
-
-
-}
-
-
-.sidebar--collapsed .sidebar__menu{
-
-
-    gap:8px;
-
-
-}
-
-
-.sidebar--collapsed .sidebar-item{
-
-
-    justify-content:center;
-
-
-    padding-inline-end:var(--space-sm);
-
-
-}
-
-
-.sidebar--collapsed .sidebar-item__text{
-
-
-    display:none;
-
-
-}
-
-
-.sidebar--collapsed .sidebar-section__title{
-
-
-    display:none;
-
-
-}
-
-
-
-
-.sidebar__logo{
-    width:100%;
-    max-width:180px;
-    margin:0 auto var(--space-md);
-    display:flex;
-    align-items:center;
-    justify-content:center;
-    border-radius:var(--radius-md);
-    background:#fff;
-    box-shadow:0 5px 16px rgba(43,33,27,.16);
-    padding:var(--space-sm);
-}
-
-
-
-
-
-.sidebar__logo__img{
-    width:100%;
-    height:auto;
-    object-fit:contain;
-    padding:0;
-}
-
-
-
-
-
-.sidebar__menu{
-
-
-    display:flex;
-
-
-    flex-direction:column;
-
-
-    gap:12px;
-
-
-    flex:1;
-
-
-    overflow-y:auto;
-
-
+/* HSB-U07: Discrete 3px Thin Scrollbar */
+.sidebar__menu {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    flex: 1;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.15) transparent;
 }
 
 .sidebar__menu::-webkit-scrollbar {
-    display: none;
+    width: 3px;
 }
 
-
-
-
-.sidebar-item{
-
-
-    direction:rtl;
-
-
-    flex-direction:row;
-
-
-    min-height:50px;
-
-
-    width:100%;
-
-
-    display:flex;
-
-
-    align-items:center;
-
-
-    justify-content:flex-start;
-
-
-    gap:12px;
-
-
-    padding:0 16px;
-
-
-    border-radius:var(--sidebar-item-radius);
-
-
-    color:var(--text-main);
-
-
-    text-decoration:none;
-
-
-    font-size:14px;
-
-
-    font-weight:var(--fw-medium);
-
-
-    transition:var(--transition);
-
-
+.sidebar__menu::-webkit-scrollbar-track {
+    background: transparent;
 }
 
-
-
-
-
-.sidebar-item:hover{
-
-
-    background:var(--surface-soft);
-
-
+.sidebar__menu::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.15);
+    border-radius: 0px;
 }
 
-
-
-
-
-.sidebar-item.active{
-
-
-    background:#2B211B;
-
-
-    color:var(--sidebar-active-text);
-
-
-    font-weight:var(--fw-semibold);
-
-
+.sidebar__menu::-webkit-scrollbar-thumb:hover {
+    background: var(--primary, #D97706);
 }
 
-
-
-
-
-.sidebar-item__icon{
-
-
-    width:22px;
-
-
-    height:22px;
-
-
-    stroke-width:1.8;
-
-
+/* Navigation Items (0px Sharp, High Contrast) */
+.sidebar-item {
+    direction: rtl;
+    flex-direction: row;
+    min-height: 40px;
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 8px;
+    padding: 0 10px;
+    border-radius: 0px !important;
+    color: var(--text-main);
+    text-decoration: none;
+    font-size: 13.5px;
+    font-weight: var(--fw-medium, 500);
+    border-inline-start: 3px solid transparent;
+    transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    box-sizing: border-box;
 }
 
-
-
-
-
-.sidebar-item__text{
-
-
-    white-space:nowrap;
-
-    line-height:1.5;
-
-
+/* High-Contrast Black Hover Feedback */
+.sidebar-item:hover:not(.active) {
+    background: rgba(0, 0, 0, 0.07) !important;
+    color: #000000 !important;
 }
 
+.sidebar-item:hover:not(.active) .sidebar-item__text,
+.sidebar-item:hover:not(.active) .sidebar-item__icon {
+    color: #000000 !important;
+}
+
+/* HSB-U04 & HSB-U14: Active Item with Official Design Token (--sidebar-active-bg) */
+.sidebar-item.active {
+    background: var(--sidebar-active-bg, #6B3F1D);
+    color: var(--sidebar-active-text, #ffffff);
+    font-weight: var(--fw-semibold, 600);
+    border-inline-start: 3px solid var(--primary, #D97706);
+    box-shadow: inset 0 0 12px rgba(0, 0, 0, 0.25);
+}
+
+.sidebar-item.active .sidebar-item__icon {
+    color: var(--primary, #D97706);
+}
+
+.sidebar--collapsed .sidebar-item.active .sidebar-item__icon {
+    color: var(--sidebar-active-text, #ffffff);
+}
+
+.sidebar-item__icon {
+    width: 20px;
+    height: 20px;
+    stroke-width: 1.8;
+    flex-shrink: 0;
+}
+
+/* Smooth Text Fade & Expand - Ensures all long module titles fit completely */
+.sidebar-item__text {
+    white-space: nowrap;
+    line-height: 1.4;
+    opacity: 1;
+    max-width: none !important;
+    width: auto;
+    overflow: visible;
+    text-overflow: clip;
+    transition: opacity 0.2s ease, max-width 0.25s ease;
+}
+
+/* Section Groupings */
 .sidebar-section {
     display: flex;
     flex-direction: column;
@@ -342,19 +151,76 @@
 }
 
 .sidebar-section__title {
-    font-size: 12px;
-    font-weight: var(--fw-bold);
-    color: #4D4037;
-    padding: 8px 16px 4px;
-    letter-spacing: 0.5px;
+    font-size: 11.5px;
+    font-weight: var(--fw-bold, 700);
+    color: #8C786A;
+    padding: 6px 10px 2px;
+    letter-spacing: normal; /* HSB-U12: Preserves natural Arabic ligatures without character detachment */
+    opacity: 1;
+    max-height: 30px;
+    transition: opacity 0.2s ease, max-height 0.25s ease;
+    overflow: hidden;
 }
+
+.sidebar-section__items {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+/* =========================================================================
+   Collapsed State (80px Compact Mode)
+   ========================================================================= */
+
+.sidebar--collapsed {
+    width: 80px;
+    flex-basis: 80px;
+    padding: var(--space-sm);
+}
+
+.sidebar--collapsed .sidebar__logo {
+    padding: 6px;
+    margin-bottom: var(--space-sm);
+}
+
+.sidebar--collapsed .sidebar__menu {
+    gap: 6px;
+}
+
+.sidebar--collapsed .sidebar-item {
+    justify-content: center;
+    padding: 0;
+    min-height: 44px;
+}
+
+.sidebar--collapsed .sidebar-item__text {
+    opacity: 0;
+    max-width: 0;
+    display: none;
+    margin: 0;
+    pointer-events: none;
+}
+
+.sidebar--collapsed .sidebar-section__title {
+    opacity: 0;
+    max-height: 0;
+    padding: 0;
+    margin: 0;
+    pointer-events: none;
+}
+
+/* =========================================================================
+   Mobile Drawer Responsiveness (<= 900px)
+   ========================================================================= */
 
 @media (max-width: 900px) {
     .sidebar,
     .sidebar.sidebar--collapsed {
         position: fixed;
-        z-index: 1200;
+        z-index: var(--z-sidebar-mobile, 1200);
         top: 0;
+        /* HSB-S19: CSS Logical Properties */
+        inset-inline-start: 0;
         right: 0;
         bottom: 0;
         width: min(86vw, 300px);
@@ -362,25 +228,12 @@
         flex-basis: auto;
         padding: 16px;
         transform: translateX(105%);
-        border-left: 1px solid var(--border-main);
+        border-inline-end: 1px solid var(--border-main);
         background: var(--sidebar-bg);
     }
 
     .sidebar.sidebar--mobile-open {
         transform: translateX(0);
-    }
-
-    .sidebar--collapsed .sidebar__logo,
-    .sidebar__logo {
-        width: 100%;
-        max-width: none;
-        height: auto;
-        margin: -16px -16px 12px;
-        padding: var(--space-sm);
-    }
-
-    .sidebar--collapsed .sidebar__menu {
-        gap: 10px;
     }
 
     .sidebar--collapsed .sidebar-item {
@@ -390,21 +243,17 @@
 
     .sidebar--collapsed .sidebar-item__text,
     .sidebar--collapsed .sidebar-section__title {
+        opacity: 1;
+        max-width: 200px;
+        max-height: 30px;
         display: block;
-    }
-
-    .sidebar__toggle {
-        display: none;
-    }
-
-    .sidebar-item {
-        min-height: 50px;
-        font-size: 14px;
     }
 }
 
-.sidebar-section__items {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
+/* HSB-U17: WCAG 2.4.7 Visible Focus Rings across all sidebar interactive elements */
+.sidebar-item:focus-visible,
+.sidebar__brand:focus-visible,
+.sidebar-toggle-btn:focus-visible {
+    outline: 2px solid var(--primary, #D97706);
+    outline-offset: -2px;
 }

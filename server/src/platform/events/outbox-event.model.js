@@ -13,6 +13,7 @@ const schema = new mongoose.Schema(
       enum: ['PENDING', 'PROCESSING', 'PUBLISHED', 'DEAD'],
       default: 'PENDING'
     },
+    priority: { type: Number, default: 0 },
     attempts: { type: Number, default: 0 },
     nextAttemptAt: { type: Date, default: Date.now },
     leaseOwner: String,
@@ -23,6 +24,15 @@ const schema = new mongoose.Schema(
   { timestamps: true, versionKey: false }
 );
 schema.index({ aggregateType: 1, aggregateId: 1, sequence: 1 }, { unique: true });
-schema.index({ status: 1, nextAttemptAt: 1, leaseUntil: 1 });
+schema.index({ status: 1, priority: -1, nextAttemptAt: 1, leaseUntil: 1 });
+// PRP-D12: 7-day TTL index on published outbox events to keep table sleek and accelerate batch polling
+schema.index(
+  { publishedAt: 1 },
+  {
+    name: 'idx_outbox_published_ttl',
+    expireAfterSeconds: 604800,
+    partialFilterExpression: { status: 'PUBLISHED' }
+  }
+);
 
 export const OutboxEvent = mongoose.models.OutboxEvent ?? mongoose.model('OutboxEvent', schema);

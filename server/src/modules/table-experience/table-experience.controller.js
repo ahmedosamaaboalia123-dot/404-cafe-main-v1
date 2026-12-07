@@ -99,6 +99,7 @@ export function createTableProposalController(d) {
             {
               to: 'NEEDS_CHANGES',
               note: r.validated.body.note,
+              items: r.validated.body.items,
               expectedVersion: r.validated.body.expectedVersion
             },
             ctx(r, d)

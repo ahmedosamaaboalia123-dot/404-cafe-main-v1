@@ -1,6 +1,7 @@
 import { buildPageMeta, buildSkipLimit, parsePage } from '../../platform/database/pagination.js';
 import { add, compare, divide, toApiString } from '../../platform/database/decimal.js';
 import { ApiError } from '../../platform/http/api-error.js';
+import { normalizeName } from '../../shared/utils/normalize-name.js';
 import {
   InventoryMovement,
   MeasurementUnit,
@@ -59,9 +60,30 @@ export async function getRawMaterialsScreen(filters = {}, context = {}) {
   const { page, limit } = parsePage(filters);
   const { skip } = buildSkipLimit({ page, limit });
   const match = {};
+  if (filters.status === 'ARCHIVED') {
+    match.status = 'ARCHIVED';
+  } else if (filters.status === 'ALL') {
+    // Return both active and archived materials
+  } else {
+    match.status = { $ne: 'ARCHIVED' };
+    match.isArchived = { $ne: true };
+  }
   if (filters.supplierId) match.supplierId = filters.supplierId;
-  if (filters.search)
-    match.name = { $regex: filters.search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' };
+  if (filters.category) match.category = filters.category;
+  if (filters.search) {
+    const rawSearch = String(filters.search).trim();
+    const escapedRaw = rawSearch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const normalized = normalizeName(rawSearch);
+    const or = [
+      { name: { $regex: escapedRaw, $options: 'i' } },
+      { sku: { $regex: escapedRaw, $options: 'i' } },
+      { barcode: { $regex: escapedRaw, $options: 'i' } }
+    ];
+    if (normalized) {
+      or.unshift({ normalizedName: { $regex: `^${normalized.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}` } });
+    }
+    match.$or = or;
+  }
   const [materials, totalItems, units, suppliers] = await Promise.all([
     models.RawMaterial.find(match).sort({ name: 1, _id: 1 }).skip(skip).limit(limit).lean(),
     models.RawMaterial.countDocuments(match),
@@ -79,8 +101,17 @@ export async function getRawMaterialsScreen(filters = {}, context = {}) {
         .sort({ salePriority: 1, _id: 1 })
         .lean()
     : [];
+
+  // INV-C04: Optimize calculation from O(M * B) to O(M + B) using Hash Map grouping
+  const batchesByMaterial = new Map();
+  for (const batch of batches) {
+    const mId = String(batch.materialId);
+    if (!batchesByMaterial.has(mId)) batchesByMaterial.set(mId, []);
+    batchesByMaterial.get(mId).push(batch);
+  }
+
   const rows = materials.map((material) => {
-    const owned = batches.filter((batch) => String(batch.materialId) === String(material._id));
+    const owned = batchesByMaterial.get(String(material._id)) || [];
     const stockSmall = owned.reduce((sum, batch) => add(sum, batch.remainingQuantitySmall), '0');
     return {
       ...toMaterialDto(material),
@@ -129,9 +160,10 @@ export async function getRawMaterialDetails(id, includes = [], context = {}) {
       status: 404,
       messageAr: 'المادة الخام غير موجودة'
     });
+
+  // INV-C11: Calculate total stock and value over all active batches (not truncated by limit 10)
   const allBatches = await models.RawMaterialBatch.find({ materialId: id })
     .sort({ salePriority: 1, _id: 1 })
-    .limit(10)
     .lean();
   const stockSmall = allBatches.reduce((sum, batch) => add(sum, batch.remainingQuantitySmall), '0');
   const stockSmallApi = toApiString(stockSmall);
@@ -170,27 +202,46 @@ export async function getRawMaterialDetails(id, includes = [], context = {}) {
       )
     }
   };
+
+  const batchesPage = Number(context.query?.batchesPage ?? 1);
+  const batchesLimit = Number(context.query?.batchesLimit ?? 10);
+  const batchesStart = (batchesPage - 1) * batchesLimit;
+  const pagedBatches = allBatches.slice(batchesStart, batchesStart + batchesLimit);
+
   if (includes.includes('batches'))
     result.batches = {
-      items: allBatches.map(batchDto),
+      items: pagedBatches.map(batchDto),
       pageMeta: buildPageMeta({
-        page: 1,
-        limit: 10,
+        page: batchesPage,
+        limit: batchesLimit,
         totalItems: allBatches.length,
         sort: { salePriority: 1 }
       })
     };
   if (includes.includes('movements')) {
-    const movements = await models.InventoryMovement.find({ materialId: id })
-      .sort({ recordedAt: -1, _id: -1 })
-      .limit(10)
-      .lean();
+    const movementsPage = Number(context.query?.movementsPage ?? 1);
+    const movementsLimit = Number(context.query?.movementsLimit ?? 10);
+    const skip = (movementsPage - 1) * movementsLimit;
+
+    const totalMovements = typeof models.InventoryMovement?.countDocuments === 'function'
+      ? await models.InventoryMovement.countDocuments({ materialId: id })
+      : 0;
+
+    const movementsQuery = models.InventoryMovement.find({ materialId: id })
+      .sort({ recordedAt: -1, _id: -1 });
+    if (typeof movementsQuery.skip === 'function') {
+      movementsQuery.skip(skip).limit(movementsLimit);
+    } else if (typeof movementsQuery.limit === 'function') {
+      movementsQuery.limit(movementsLimit);
+    }
+    const movements = await movementsQuery.lean();
+
     result.movements = {
       items: movements.map(movementDto),
       pageMeta: buildPageMeta({
-        page: 1,
-        limit: 10,
-        totalItems: movements.length,
+        page: movementsPage,
+        limit: movementsLimit,
+        totalItems: totalMovements || movements.length,
         sort: { recordedAt: -1 }
       })
     };
@@ -240,7 +291,11 @@ export async function listMaterialsBySupplier(supplierId, filters = {}, context 
   const model = context.inventoryModels?.RawMaterial ?? RawMaterial;
   const { page, limit } = parsePage(filters);
   const { skip } = buildSkipLimit({ page, limit });
-  const match = { supplierId };
+  const match = {
+    $or: [{ supplierId }, { suppliers: supplierId }],
+    status: { $ne: 'ARCHIVED' },
+    isArchived: { $ne: true }
+  };
   const [items, totalItems] = await Promise.all([
     model.find(match).sort({ name: 1, _id: 1 }).skip(skip).limit(limit).lean(),
     model.countDocuments(match)

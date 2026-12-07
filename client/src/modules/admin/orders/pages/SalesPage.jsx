@@ -1,12 +1,32 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
-import { AlertTriangle, CheckCircle2, Coffee, Minus, Pencil, Plus, Trash2 } from "lucide-react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Coffee,
+  Minus,
+  Pencil,
+  Plus,
+  Trash2,
+  ShoppingBag,
+  UserRound,
+  Phone,
+  MapPin,
+  Search,
+  Layers,
+  UtensilsCrossed
+} from "lucide-react";
 import PageHeader from "@/shared/components/PageHeader/PageHeader";
 import { useAddSessionItems, useCreateOrder, useOpenTableOrder } from "../hooks/order.mutations";
 import { ordersApi } from "../api/orders.api";
 import SalesOptionsDialog from "../components/SalesOptionsDialog";
 import { getProductCatalog, getProductsForSection } from "../services/adminProductsService";
+import { updateTableServiceRequest } from "../services/tableServicesService";
 import "../styles/SalesPage.css";
+
+const makeIdempotencyKey = () =>
+  globalThis.crypto?.randomUUID?.() ||
+  `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 
 const money = (value) => `${(Number(value) || 0).toFixed(2)} ج.م`;
 
@@ -49,6 +69,7 @@ export default function SalesPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const prefillApplied = useRef(false);
+  const fromServiceRef = useRef(null);
 
   const [sections, setSections] = useState([]);
   const [products, setProducts] = useState([]);
@@ -56,7 +77,7 @@ export default function SalesPage() {
   const [productSearch, setProductSearch] = useState("");
   const [invoice, setInvoice] = useState([]);
   const [customer, setCustomer] = useState({ name: "", phone: "", address: "" });
-  const [fulfillmentType, setFulfillmentType] = useState("PICKUP");
+  const [fulfillmentType, setFulfillmentType] = useState(type === "takeaway" ? "PICKUP" : "DELIVERY");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -154,6 +175,12 @@ export default function SalesPage() {
       });
     }
     if (skipped > 0) setError(`تم نقل ${lines.length} صنف، وتعذر مطابقة ${skipped} صنف مع الكتالوج الحالي.`);
+    if (location.state?.fromServiceId) {
+      fromServiceRef.current = {
+        id: location.state.fromServiceId,
+        version: location.state.fromServiceVersion ?? 0,
+      };
+    }
     navigate(location.pathname, { replace: true, state: {} });
   }, [loading, products, location.state, location.pathname, navigate]);
 
@@ -162,9 +189,11 @@ export default function SalesPage() {
       !activeSection || activeSection.id === "__all__"
         ? products
         : getProductsForSection(products, activeSection);
-    const query = productSearch.trim();
+    const query = productSearch.trim().toLowerCase();
     if (!query) return base;
-    return (base || []).filter((product) => String(product.name || "").includes(query));
+    return (base || []).filter((product) =>
+      String(product.name || "").toLowerCase().includes(query)
+    );
   }, [products, activeSection, productSearch]);
 
   const sectionOptions = useMemo(
@@ -197,22 +226,26 @@ export default function SalesPage() {
   const confirmSelection = (selection) => {
     const key = lineKey(selection);
     const editing = editingKey;
+    const nextLine = { key, ...buildLine(selection) };
     setInvoice((current) => {
-      const index = current.findIndex((x) => x.key === key);
-
-      // Re-opening a line replaces it instead of adding its quantity again.
       if (editing) {
-        if (index === -1) {
-          return [...current, { key, ...buildLine(selection) }];
+        // Remove the previous line being edited so changing size/variant/addons never duplicates it.
+        const withoutOld = current.filter((x) => x.key !== editing);
+        const existingIdx = withoutOld.findIndex((x) => x.key === key);
+        if (existingIdx !== -1) {
+          return withoutOld.map((x, i) =>
+            i === existingIdx ? { ...x, qty: x.qty + nextLine.qty } : x
+          );
         }
-        return current.map((x, i) => (i === index ? { ...x, ...buildLine(selection), key: x.key } : x));
+        return [...withoutOld, nextLine];
       }
 
+      const index = current.findIndex((x) => x.key === key);
       // Identical variant + add-on set: merge the quantity.
       if (index !== -1) {
         return current.map((x, i) => (i === index ? { ...x, qty: x.qty + selection.quantity } : x));
       }
-      return [...current, { key, ...buildLine(selection) }];
+      return [...current, nextLine];
     });
     setPicking(null);
     setEditingKey(null);
@@ -247,13 +280,21 @@ export default function SalesPage() {
         ...(line.addonIds?.length ? { addonIds: line.addonIds.map(String) } : {}),
         ...(line.notes ? { notes: line.notes } : {}),
       }));
+      const resolveLinkedService = () => {
+        if (!fromServiceRef.current?.id) return;
+        const { id: svcId, version } = fromServiceRef.current;
+        fromServiceRef.current = null;
+        void updateTableServiceRequest(svcId, version, "تم تأكيد الطلب في شاشة البيع", makeIdempotencyKey()).catch(() => {});
+      };
       const go = (to) => navigate(to, { replace: true });
       if (isTable) {
         if (tableContext?.session?.id) {
           const result = await addSessionItems.mutateAsync({ sessionId: tableContext.session.id, body: { items, expectedSessionVersion: tableContext.session.version, expectedOrderVersion: tableContext.order.version } });
+          resolveLinkedService();
           finishWithWarnings(result, () => go(`/admin/orders/tables/${id}`));
         } else {
           const result = await openTableOrder.mutateAsync({ tableId: id, body: { items, expectedTableVersion: tableContext?.table?.version } });
+          resolveLinkedService();
           finishWithWarnings(result, () => go(`/admin/orders/tables/${id}`));
         }
       } else {
@@ -277,153 +318,325 @@ export default function SalesPage() {
     setPendingNav(() => navigateFn);
   };
 
+  const pageTitle = isTable
+    ? `نقطة البيع — طاولة ${tableNumber ?? "..."}`
+    : type === "takeaway"
+    ? "نقطة البيع — طلب سفري (تيك أواي)"
+    : "نقطة البيع — طلب أونلاين (توصيل)";
+
   return (
     <div className="sales-page">
       <PageHeader
-        title={isTable ? `بيع - طاولة ${tableNumber ?? "..."}` : "طلب أونلاين"}
-        breadcrumbs={["الطلبات", "صفحة البيع"]}
+        title={pageTitle}
+        breadcrumbs={["الطلبات", isTable ? `طاولة ${tableNumber ?? id}` : "نقطة البيع"]}
       />
 
       {error && <p role="alert" className="sales-error">{error}</p>}
 
-      {allocationWarnings?.length > 0 && <div role="alert" className="sales-warning">
-        <div className="sales-warning-title"><AlertTriangle size={18} /><span>تم الخصم من دفعات منتهية الصلاحية</span></div>
-        <ul>{allocationWarnings.map((warning, index) => <li key={warning.batchId || index}>{warning.materialName || "مادة"} — دفعة #{warning.batchNumber || String(warning.batchId || "").slice(-6)} (انتهت {warning.expiryOn || "—"})</li>)}</ul>
-        <button type="button" className="btn-confirm-invoice" onClick={() => { setAllocationWarnings(null); if (pendingNav) pendingNav(); setPendingNav(null); }}>فهمت، متابعة</button>
-      </div>}
-
-      {loading && <p className="sales-loading">جاري تحميل المنتجات...</p>}
-
-      <div className="sales-layout">
-        {/* الأقسام — يمين (RTL) */}
-        <aside className="sales-sections-col">
-          <h3 className="sales-col-title">الأقسام</h3>
-          <div className="sales-sections-list">
-            {sectionOptions.map((section) => (
-              <button
-                key={section.id || section.name}
-                className={`sales-section-btn ${activeSection?.id === section.id ? "active" : ""}`}
-                onClick={() => setActiveSection(section)}
-              >
-                {section.name}
-              </button>
+      {allocationWarnings?.length > 0 && (
+        <div role="alert" className="sales-warning">
+          <div className="sales-warning-title">
+            <AlertTriangle size={18} />
+            <span>تم الخصم من دفعات منتهية الصلاحية</span>
+          </div>
+          <ul>
+            {allocationWarnings.map((warning, index) => (
+              <li key={warning.batchId || index}>
+                {warning.materialName || "مادة"} — دفعة #{warning.batchNumber || String(warning.batchId || "").slice(-6)} (انتهت {warning.expiryOn || "—"})
+              </li>
             ))}
+          </ul>
+          <button
+            type="button"
+            className="btn-confirm-invoice"
+            onClick={() => {
+              setAllocationWarnings(null);
+              if (pendingNav) pendingNav();
+              setPendingNav(null);
+            }}
+          >
+            فهمت، متابعة
+          </button>
+        </div>
+      )}
+
+      {loading && <p className="sales-loading">جاري تحميل كتالوج الأصناف...</p>}
+
+      <div className="sales-workspace">
+        {/* العمود 1 (يمين): شريط الأقسام */}
+        <aside className="sales-sections-col" aria-label="أقسام المنيو">
+          <div className="sales-col-header">
+            <div className="sales-col-header-text">
+              <Layers size={15} />
+              <span>الأقسام</span>
+            </div>
+            <span className="sales-count-badge">{sections.length}</span>
+          </div>
+          <div className="sales-sections-list">
+            {sectionOptions.map((section) => {
+              const isActive = activeSection?.id === section.id;
+              return (
+                <button
+                  key={section.id || section.name}
+                  type="button"
+                  className={`sales-section-btn ${isActive ? "active" : ""}`}
+                  onClick={() => setActiveSection(section)}
+                >
+                  <Coffee size={14} className="sales-section-btn__icon" />
+                  <span className="sales-section-btn__label">{section.name}</span>
+                </button>
+              );
+            })}
           </div>
         </aside>
 
-        {/* المنتجات — شمال/وسط (RTL) */}
-        <section className="sales-products-col">
-          <h3 className="sales-col-title">المنتجات{activeSection?.name && activeSection.id !== "__all__" ? ` — ${activeSection.name}` : ""}</h3>
-          <div className="sales-products-search">
-            <input
-              placeholder="ابحث باسم المنتج"
-              aria-label="بحث باسم المنتج"
-              value={productSearch}
-              onChange={(event) => setProductSearch(event.target.value)}
-            />
+        {/* العمود 2 (وسط): كتالوج المنتجات */}
+        <section className="sales-products-col" aria-label="قائمة المنتجات">
+          <div className="sales-products-topbar">
+            <div className="sales-category-info">
+              <h3 className="sales-category-title">
+                {activeSection?.name && activeSection.id !== "__all__" ? activeSection.name : "جميع الأصناف"}
+              </h3>
+              <span className="sales-count-badge">{visible.length} صنف</span>
+            </div>
+            <div className="sales-search-box">
+              <Search size={15} className="sales-search-icon" />
+              <input
+                placeholder="ابحث باسم المشروب أو المنتج..."
+                aria-label="بحث بالاسم"
+                value={productSearch}
+                onChange={(e) => setProductSearch(e.target.value)}
+              />
+              {productSearch && (
+                <button
+                  type="button"
+                  className="sales-search-clear"
+                  onClick={() => setProductSearch("")}
+                  title="مسح البحث"
+                >
+                  ✕
+                </button>
+              )}
+            </div>
           </div>
+
           <div className="sales-products-grid">
             {visible.map((product) => (
               <button
                 key={product.id}
-                className="sales-product-card"
-                onClick={() => openProduct(product)}
+                type="button"
+                className={`sales-product-card ${product.isUnavailable ? "sales-product-card--unavailable" : ""}`}
+                disabled={Boolean(product.isUnavailable)}
+                style={product.isUnavailable ? { opacity: 0.55, cursor: "not-allowed" } : undefined}
+                onClick={() => !product.isUnavailable && openProduct(product)}
               >
-                <Coffee size={16} className="sales-product-icon" />
-                <div className="sales-product-info">
-                  <strong className="sales-product-name">{product.name}</strong>
-                  <span className="sales-product-variant">
-                    {product.sizeCount ? `${product.sizeCount} حجم` : "بدون أحجام"}
-                    {product.hasAddons ? " • إضافات" : ""}
+                <div className="sales-product-card__header">
+                  <div className="sales-product-avatar">
+                    <Coffee size={18} />
+                  </div>
+                  <span className="sales-product-price">
+                    {product.isUnavailable ? "نافذ (86)" : product.basePrice != null ? money(product.basePrice) : "حسب الحجم"}
                   </span>
                 </div>
-                <span className="sales-product-price">
-                  {product.basePrice != null ? `يبدأ من ${money(product.basePrice)}` : "السعر حسب الحجم"}
-                </span>
+                <div className="sales-product-info">
+                  <strong className="sales-product-name">{product.name}</strong>
+                  <div className="sales-product-pills">
+                    {product.sizeCount > 0 ? (
+                      <span className="sales-mini-pill sales-mini-pill--size">
+                        {product.sizeCount} حجم
+                      </span>
+                    ) : (
+                      <span className="sales-mini-pill sales-mini-pill--standard">قياسي</span>
+                    )}
+                    {product.hasAddons && (
+                      <span className="sales-mini-pill sales-mini-pill--addons">+ إضافات</span>
+                    )}
+                  </div>
+                </div>
               </button>
             ))}
             {!visible.length && !loading && (
-              <div className="sales-empty">لا توجد منتجات في هذا القسم</div>
+              <div className="sales-empty-state">
+                <Coffee size={28} />
+                <p>لا توجد منتجات مطابقة في هذا القسم</p>
+              </div>
             )}
           </div>
         </section>
-      </div>
 
-      {/* الفاتورة — تحت (شريط كامل) */}
-      <div className="sales-invoice-strip">
-        <div className="sales-invoice-header">
-          <h3 className="sales-col-title">الفاتورة</h3>
-          <span className="sales-invoice-count">{invoice.length} منتج</span>
-        </div>
-
-        {!isTable && (
-          <div className="sales-customer-fields">
-            <div className="fulfillment-switch" role="group" aria-label="نوع الطلب">
-              <button type="button" className={fulfillmentType === "PICKUP" ? "active" : ""} onClick={() => setFulfillmentType("PICKUP")}>تيك أواي</button>
-              <button type="button" className={fulfillmentType === "DELIVERY" ? "active" : ""} onClick={() => setFulfillmentType("DELIVERY")}>أونلاين</button>
+        {/* العمود 3 (شمال): لوحة الفاتورة الكاملة */}
+        <aside className="sales-invoice-panel" aria-label="الفاتورة الحالية">
+          <div className="sales-invoice-panel__header">
+            <div className="sales-invoice-header-title">
+              <ShoppingBag size={17} />
+              <span>الفاتورة الحالية</span>
+              <span className="sales-count-badge sales-count-badge--gold">{invoice.length}</span>
             </div>
-            <label>
-              <span>اسم العميل</span>
-              <input placeholder="اسم العميل" value={customer.name} onChange={(e) => setCustomer({ ...customer, name: e.target.value })} />
-            </label>
-            <label>
-              <span>رقم الهاتف</span>
-              <input placeholder="رقم الهاتف" value={customer.phone} onChange={(e) => setCustomer({ ...customer, phone: e.target.value })} />
-            </label>
-            {fulfillmentType === "DELIVERY" && (
-              <label>
-                <span>عنوان التوصيل</span>
-                <input placeholder="عنوان التوصيل" value={customer.address} onChange={(e) => setCustomer({ ...customer, address: e.target.value })} />
-              </label>
+            {isTable ? (
+              <span className="sales-mode-pill sales-mode-pill--table">
+                <UtensilsCrossed size={12} />
+                طاولة {tableNumber ?? id}
+              </span>
+            ) : (
+              <span className="sales-mode-pill sales-mode-pill--counter">
+                {fulfillmentType === "PICKUP" ? "🥡 سفري" : "🛵 أونلاين"}
+              </span>
             )}
           </div>
-        )}
 
-        {invoice.length === 0 ? (
-          <div className="sales-empty">لم تُضف أي منتج بعد</div>
-        ) : (
-          <div className="sales-invoice-body">
-            {invoice.map((item, index) => (
-              <div className="sales-invoice-item" key={item.key}>
-                <div className="sales-invoice-item-info">
-                  <strong>{item.productName}</strong>
-                  <span>
-                    {[item.variant, item.size].filter(Boolean).join(" - ")}
-                    {item.addonNames?.length ? ` • ${item.addonNames.join(" + ")}` : ""}
-                  </span>
-                  {item.notes && <span className="sales-invoice-item-notes">ملاحظة: {item.notes}</span>}
-                </div>
-                <div className="sales-invoice-qty">
-                  <button onClick={() => updateQty(index, -1)} aria-label={`إنقاص كمية ${item.productName}`}><Minus size={14} /></button>
-                  <span>{item.qty}</span>
-                  <button onClick={() => updateQty(index, 1)} aria-label={`زيادة كمية ${item.productName}`}><Plus size={14} /></button>
-                </div>
-                <span className="sales-invoice-item-price">{money(item.price * item.qty)}</span>
-                <button className="sales-invoice-item-remove" onClick={() => editLine(item)} aria-label={`تعديل خيارات ${item.productName}`} title="تعديل الخيارات">
-                  <Pencil size={14} />
+          {!isTable && (
+            <div className="sales-customer-card">
+              <div className="fulfillment-switch" role="group" aria-label="نوع الاستلام">
+                <button
+                  type="button"
+                  className={fulfillmentType === "PICKUP" ? "active" : ""}
+                  onClick={() => setFulfillmentType("PICKUP")}
+                >
+                  🥡 سفري (تيك أواي)
                 </button>
-                <button className="sales-invoice-item-remove" onClick={() => removeItem(index)} aria-label={`حذف ${item.productName}`}>
-                  <Trash2 size={14} />
+                <button
+                  type="button"
+                  className={fulfillmentType === "DELIVERY" ? "active" : ""}
+                  onClick={() => setFulfillmentType("DELIVERY")}
+                >
+                  🛵 توصيل (أونلاين)
                 </button>
               </div>
-            ))}
-          </div>
-        )}
+              <div className="sales-customer-fields">
+                <div className="sales-input-group">
+                  <label>
+                    <UserRound size={12} />
+                    <span>اسم العميل</span>
+                  </label>
+                  <input
+                    placeholder="اسم العميل..."
+                    value={customer.name}
+                    onChange={(e) => setCustomer({ ...customer, name: e.target.value })}
+                  />
+                </div>
+                <div className="sales-input-group">
+                  <label>
+                    <Phone size={12} />
+                    <span>رقم الهاتف</span>
+                  </label>
+                  <input
+                    placeholder="01XXXXXXXXX"
+                    value={customer.phone}
+                    onChange={(e) => setCustomer({ ...customer, phone: e.target.value })}
+                  />
+                </div>
+                {fulfillmentType === "DELIVERY" && (
+                  <div className="sales-input-group sales-input-group--full">
+                    <label>
+                      <MapPin size={12} />
+                      <span>عنوان التوصيل</span>
+                    </label>
+                    <input
+                      placeholder="العنوان التفصيلي للعميل..."
+                      value={customer.address}
+                      onChange={(e) => setCustomer({ ...customer, address: e.target.value })}
+                    />
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
 
-        <div className="sales-invoice-footer">
-          <div className="sales-invoice-total">
-            <span>الإجمالي</span>
-            <strong>{total.toFixed(2)} ج.م</strong>
+          <div className="sales-invoice-body">
+            {invoice.length === 0 ? (
+              <div className="sales-invoice-empty">
+                <div className="sales-invoice-empty-icon">
+                  <Coffee size={32} />
+                </div>
+                <strong>الفاتورة فارغة</strong>
+                <span>اضغط على أي صنف من الكتالوج لإضافته للطلب</span>
+              </div>
+            ) : (
+              <div className="sales-invoice-list">
+                {invoice.map((item, index) => (
+                  <div className="sales-invoice-item" key={item.key || index}>
+                    <div className="sales-invoice-item__top">
+                      <div className="sales-invoice-item__name-wrap">
+                        <strong className="sales-invoice-item__name">{item.productName}</strong>
+                        <span className="sales-invoice-item__variant">
+                          {[item.variant, item.size].filter(Boolean).join(" - ")}
+                          {item.addonNames?.length ? ` • +${item.addonNames.join(", ")}` : ""}
+                        </span>
+                        {item.notes && (
+                          <span className="sales-invoice-item__note">📝 {item.notes}</span>
+                        )}
+                      </div>
+                      <div className="sales-invoice-item__actions">
+                        <button
+                          type="button"
+                          className="btn-line-action"
+                          onClick={() => editLine(item)}
+                          aria-label={`تعديل خيارات ${item.productName}`}
+                          title="تعديل الخيارات والحجم"
+                        >
+                          <Pencil size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-line-action btn-line-action--delete"
+                          onClick={() => removeItem(index)}
+                          aria-label={`حذف ${item.productName}`}
+                          title="حذف من الفاتورة"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    </div>
+                    <div className="sales-invoice-item__bottom">
+                      <div className="sales-stepper">
+                        <button
+                          type="button"
+                          onClick={() => updateQty(index, -1)}
+                          aria-label={`إنقاص ${item.productName}`}
+                        >
+                          <Minus size={12} />
+                        </button>
+                        <span className="sales-stepper__qty">{item.qty}</span>
+                        <button
+                          type="button"
+                          onClick={() => updateQty(index, 1)}
+                          aria-label={`زيادة ${item.productName}`}
+                        >
+                          <Plus size={12} />
+                        </button>
+                      </div>
+                      <span className="sales-invoice-item__price">
+                        {money(item.price * item.qty)}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
-          <button
-            className="btn-confirm-invoice"
-            disabled={saving || !invoice.length || (isTable && !tableContext)}
-            onClick={confirm}
-          >
-            <CheckCircle2 size={16} />
-            {saving ? "جاري الحفظ..." : "تأكيد الطلب"}
-          </button>
-        </div>
+
+          <div className="sales-invoice-footer">
+            <div className="sales-invoice-totals">
+              <div className="sales-total-row">
+                <span>عدد الأصناف:</span>
+                <strong>{invoice.reduce((sum, i) => sum + i.qty, 0)} قطعة</strong>
+              </div>
+              <div className="sales-total-row sales-total-row--grand">
+                <span>الإجمالي النهائي:</span>
+                <strong className="sales-grand-price">{total.toFixed(2)} ج.م</strong>
+              </div>
+            </div>
+            <button
+              type="button"
+              className="btn-confirm-order"
+              disabled={saving || !invoice.length || (isTable && !tableContext)}
+              onClick={confirm}
+            >
+              <CheckCircle2 size={18} />
+              <span>{saving ? "جاري التأكيد..." : "تأكيد وإرسال الطلب"}</span>
+            </button>
+          </div>
+        </aside>
       </div>
 
       <SalesOptionsDialog

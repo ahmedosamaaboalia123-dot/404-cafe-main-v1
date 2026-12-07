@@ -305,6 +305,15 @@ export async function cancelV1CurrentProposal(tableToken) {
   );
 }
 
+export async function getV1ActiveTableServices(tableToken) {
+  return unwrap(
+    await apiClient.get(
+      endpoints.v1.tableGuest.activeServices,
+      v1GuestHeaders(tableToken)
+    )
+  );
+}
+
 export async function createV1TableService({ type, details, requestedQuantity }, tableToken) {
   return unwrap(
     await apiClient.post(
@@ -315,11 +324,11 @@ export async function createV1TableService({ type, details, requestedQuantity },
   );
 }
 
-export async function cancelV1TableService(serviceId, tableToken) {
+export async function cancelV1TableService(serviceId, { expectedVersion, reason } = {}, tableToken) {
   return unwrap(
     await apiClient.post(
       endpoints.v1.tableGuest.cancelService(serviceId),
-      {},
+      { expectedVersion, ...(reason ? { reason } : {}) },
       v1GuestHeaders(tableToken, makeIdempotencyKey())
     )
   );

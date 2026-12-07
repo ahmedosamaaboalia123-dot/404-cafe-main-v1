@@ -450,7 +450,10 @@ describe('media assets', () => {
       ProductCategory: {
         findOne: () => ({ session: async () => ({ _id: id(), status: 'ACTIVE' }) })
       },
-      Product: { create: async ([v]) => [{ _id: id(), ...v }] }
+      Product: {
+        findOne: () => ({ session: async () => null }),
+        create: async ([v]) => [{ _id: id(), ...v }]
+      }
     };
     const created = await createProduct(
       { name: 'لاتيه', categoryId: String(id()), imageId: String(id()) },
@@ -553,7 +556,7 @@ describe('socket transport', () => {
     const joined = [];
     const socket = {
       handshake: { auth: { token: 'x' } },
-      data: { auth: { actorId: 'emp1', permissions: ['orders.read'] } },
+      data: { identity: { actorId: 'emp1', permissions: ['orders.read'] } },
       join: (room) => joined.push(room),
       on: vi.fn()
     };

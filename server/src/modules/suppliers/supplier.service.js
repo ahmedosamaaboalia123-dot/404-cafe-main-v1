@@ -38,12 +38,37 @@ export async function createSupplier(input, context = {}) {
   return runInTransaction(
     async (tx) => {
       const models = context.models ?? defaults;
+      const normalizedName = normalizeName(input.name);
+      const phoneNormalized = normalizePhone(input.phone);
+
+      if (typeof models.Supplier.findOne === 'function') {
+        const existingPhone = await models.Supplier.findOne({ phoneNormalized }).session(tx.session);
+        if (existingPhone && existingPhone.phoneNormalized === phoneNormalized) {
+          throw new ApiError({
+            code: 'DUPLICATE_SUPPLIER_PHONE',
+            status: 409,
+            messageAr: `يوجد مورد مسجل بالفعل برقم الهاتف هذا: ${existingPhone.name}`
+          });
+        }
+
+        const existingName = await models.Supplier.findOne({ normalizedName }).session(tx.session);
+        if (existingName && existingName.normalizedName === normalizedName) {
+          throw new ApiError({
+            code: 'DUPLICATE_SUPPLIER_NAME',
+            status: 409,
+            messageAr: `يوجد مورد مسجل بالفعل بهذا الاسم: ${existingName.name}`
+          });
+        }
+      }
+
       const [supplier] = await models.Supplier.create(
         [
           {
             ...input,
-            normalizedName: normalizeName(input.name),
-            phoneNormalized: normalizePhone(input.phone),
+            normalizedName,
+            phoneNormalized,
+            status: 'ACTIVE',
+            isArchived: false,
             createdBy: context.actorId
           }
         ],
@@ -92,12 +117,49 @@ export async function updateSupplier(id, patch, context = {}) {
           status: 409,
           messageAr: 'المورد غير موجود أو تم تعديله'
         });
-      for (const key of ['name', 'contactPerson', 'phone', 'city'])
+
+      if (patch.phone) {
+        const phoneNormalized = normalizePhone(patch.phone);
+        if (typeof models.Supplier.findOne === 'function') {
+          const existingPhone = await models.Supplier.findOne({
+            phoneNormalized,
+            _id: { $ne: id }
+          }).session(tx.session);
+          if (existingPhone && existingPhone.phoneNormalized === phoneNormalized && String(existingPhone._id) !== String(id)) {
+            throw new ApiError({
+              code: 'DUPLICATE_SUPPLIER_PHONE',
+              status: 409,
+              messageAr: `يوجد مورد مسجل بالفعل برقم الهاتف هذا: ${existingPhone.name}`
+            });
+          }
+        }
+        supplier.phone = patch.phone;
+        supplier.phoneNormalized = phoneNormalized;
+      }
+
+      if (patch.name) {
+        const normalizedName = normalizeName(patch.name);
+        if (typeof models.Supplier.findOne === 'function') {
+          const existingName = await models.Supplier.findOne({
+            normalizedName,
+            _id: { $ne: id }
+          }).session(tx.session);
+          if (existingName && existingName.normalizedName === normalizedName && String(existingName._id) !== String(id)) {
+            throw new ApiError({
+              code: 'DUPLICATE_SUPPLIER_NAME',
+              status: 409,
+              messageAr: `يوجد مورد مسجل بالفعل بهذا الاسم: ${existingName.name}`
+            });
+          }
+        }
+        supplier.name = patch.name;
+        supplier.normalizedName = normalizedName;
+      }
+
+      for (const key of ['contactPerson', 'city']) {
         if (patch[key] !== undefined) supplier[key] = patch[key];
-      if (patch.name) supplier.normalizedName = normalizeName(patch.name);
-      if (patch.phone) supplier.phoneNormalized = normalizePhone(patch.phone);
+      }
       supplier.updatedBy = context.actorId;
-      // Force a versioned write even when the same employee resubmits unchanged fields.
       supplier.markModified('updatedBy');
       await supplier.save({ session: tx.session });
       await writeAudit(audit(context, 'UPDATED', 'Supplier', supplier._id), { ...context, ...tx });
@@ -118,6 +180,80 @@ export async function updateSupplier(id, patch, context = {}) {
   );
 }
 
+export async function archiveSupplier(id, input = {}, context = {}) {
+  return runInTransaction(
+    async (tx) => {
+      const models = context.models ?? defaults;
+      const supplier = await models.Supplier.findById(id).session(tx.session);
+      if (!supplier) {
+        throw new ApiError({ code: 'SUPPLIER_NOT_FOUND', status: 404, messageAr: 'المورد غير موجود' });
+      }
+      if (input.expectedVersion !== undefined && supplier.version !== input.expectedVersion) {
+        throw new ApiError({ code: 'SUPPLIER_VERSION_CONFLICT', status: 409, messageAr: 'المورد غير موجود أو تم تعديله' });
+      }
+      supplier.status = 'ARCHIVED';
+      supplier.isArchived = true;
+      supplier.deletedAt = new Date();
+      supplier.deletedBy = context.actorId;
+      supplier.updatedBy = context.actorId;
+      supplier.markModified('status');
+      await supplier.save({ session: tx.session });
+
+      await writeAudit(audit(context, 'ARCHIVED', 'Supplier', supplier._id, { reason: input.reason ?? 'أرشفة المورد' }), { ...context, ...tx });
+      await enqueueDomainEvent(
+        {
+          aggregateType: 'Supplier',
+          aggregateId: String(supplier._id),
+          eventType: 'supplier.archived',
+          payload: { supplierId: String(supplier._id), status: 'ARCHIVED' },
+          sequence: supplier.version + 1
+        },
+        { ...context, ...tx }
+      );
+      return { supplier };
+    },
+    context,
+    context.transactionOptions
+  );
+}
+
+export async function unarchiveSupplier(id, input = {}, context = {}) {
+  return runInTransaction(
+    async (tx) => {
+      const models = context.models ?? defaults;
+      const supplier = await models.Supplier.findById(id).session(tx.session);
+      if (!supplier) {
+        throw new ApiError({ code: 'SUPPLIER_NOT_FOUND', status: 404, messageAr: 'المورد غير موجود' });
+      }
+      if (input.expectedVersion !== undefined && supplier.version !== input.expectedVersion) {
+        throw new ApiError({ code: 'SUPPLIER_VERSION_CONFLICT', status: 409, messageAr: 'المورد غير موجود أو تم تعديله' });
+      }
+      supplier.status = 'ACTIVE';
+      supplier.isArchived = false;
+      supplier.deletedAt = null;
+      supplier.deletedBy = null;
+      supplier.updatedBy = context.actorId;
+      supplier.markModified('status');
+      await supplier.save({ session: tx.session });
+
+      await writeAudit(audit(context, 'UNARCHIVED', 'Supplier', supplier._id), { ...context, ...tx });
+      await enqueueDomainEvent(
+        {
+          aggregateType: 'Supplier',
+          aggregateId: String(supplier._id),
+          eventType: 'supplier.unarchived',
+          payload: { supplierId: String(supplier._id), status: 'ACTIVE' },
+          sequence: supplier.version + 1
+        },
+        { ...context, ...tx }
+      );
+      return { supplier };
+    },
+    context,
+    context.transactionOptions
+  );
+}
+
 export async function assertSupplierExists(id, context = {}) {
   const model = context.models?.Supplier ?? Supplier;
   const supplier = await model.findById(id).session(context.session);
@@ -125,6 +261,7 @@ export async function assertSupplierExists(id, context = {}) {
     throw new ApiError({ code: 'SUPPLIER_NOT_FOUND', status: 404, messageAr: 'المورد غير موجود' });
   return supplier;
 }
+
 export async function getSupplierSnapshot(id, context = {}) {
   const supplier = await assertSupplierExists(id, context);
   return Object.freeze({
@@ -135,7 +272,7 @@ export async function getSupplierSnapshot(id, context = {}) {
   });
 }
 
-export async function deleteSupplier(id, input, context = {}) {
+export async function deleteSupplier(id, input = {}, context = {}) {
   return runInTransaction(
     async (tx) => {
       const models = context.models ?? defaults;
@@ -173,7 +310,8 @@ export async function deleteSupplier(id, input, context = {}) {
       };
       if (Object.keys(blockers).length)
         throw new ApiError({ code: 'SUPPLIER_DELETE_BLOCKED', status: 409, messageAr: 'لا يمكن حذف المورد لوجود بيانات مرتبطة به', details: { blockers } });
-      const snapshot = { name: supplier.name, phone: supplier.phone, city: supplier.city, reason: input.reason };
+      const reason = input.reason || 'حذف بناءً على طلب المستخدم';
+      const snapshot = { name: supplier.name, phone: supplier.phone, city: supplier.city, reason };
       await models.SupplierAccount.deleteOne({ _id: account._id }, { session: tx.session });
       await models.Supplier.deleteOne({ _id: supplier._id }, { session: tx.session });
       await writeAudit(audit(context, 'DELETED', 'Supplier', supplier._id, snapshot), { ...context, ...tx });
@@ -199,91 +337,109 @@ function balancesFor(kind, amount, account) {
       });
     return { debt: subtract(debt, amount), receivable };
   }
-  if (compare(amount, receivable) > 0)
-    throw new ApiError({
-      code: 'COLLECTION_EXCEEDS_RECEIVABLE',
-      status: 409,
-      messageAr: 'المبلغ أكبر من رصيد المستحقات'
-    });
-  return { debt, receivable: subtract(receivable, amount) };
+  if (kind === 'RECEIVABLE_COLLECTION') {
+    if (compare(amount, receivable) > 0)
+      throw new ApiError({
+        code: 'COLLECTION_EXCEEDS_RECEIVABLE',
+        status: 409,
+        messageAr: 'المبلغ أكبر من رصيد المستحقات'
+      });
+    return { debt, receivable: subtract(receivable, amount) };
+  }
 }
 
 async function recordEntry(supplierId, input, context) {
   try {
     return await runInTransaction(
-    async (tx) => {
-      const models = context.models ?? defaults;
-      const supplier = await models.Supplier.findById(supplierId).session(tx.session);
-      if (!supplier)
-        throw new ApiError({
-          code: 'SUPPLIER_NOT_FOUND',
-          status: 404,
-          messageAr: 'المورد غير موجود'
-        });
-      const account = await models.SupplierAccount.findOne({
-        supplierId,
-        version: input.expectedAccountVersion
-      }).session(tx.session);
-      if (!account)
-        throw new ApiError({
-          code: 'SUPPLIER_ACCOUNT_VERSION_CONFLICT',
-          status: 409,
-          messageAr: 'حساب المورد تغير، أعد تحميل الصفحة'
-        });
-      balancesFor(input.kind, input.amount, account);
-      applyEntryChange(account, input.kind, input.amount);
-      await account.save({ session: tx.session });
-      const entryId = new mongoose.Types.ObjectId();
-      let drawerTransaction = null;
-      if (['DEBT_PAYMENT', 'RECEIVABLE_COLLECTION'].includes(input.kind)) {
-        drawerTransaction = await createSupplierCashEffect(
-          { kind: input.kind, amount: toApiString(input.amount), supplierId, entryId },
+      async (tx) => {
+        const models = context.models ?? defaults;
+        const supplier = await models.Supplier.findById(supplierId).session(tx.session);
+        if (!supplier)
+          throw new ApiError({
+            code: 'SUPPLIER_NOT_FOUND',
+            status: 404,
+            messageAr: 'المورد غير موجود'
+          });
+        if (supplier.status === 'ARCHIVED' || supplier.isArchived === true)
+          throw new ApiError({
+            code: 'SUPPLIER_ARCHIVED',
+            status: 409,
+            messageAr: 'لا يمكن تسجيل حركات مالية لمورد مؤرشف — قم بتفعيله أولاً'
+          });
+
+        const accountQuery = { supplierId };
+        if (input.expectedAccountVersion !== undefined) {
+          accountQuery.version = input.expectedAccountVersion;
+        }
+        const account = await models.SupplierAccount.findOne(accountQuery).session(tx.session);
+        if (!account)
+          throw new ApiError({
+            code: 'SUPPLIER_ACCOUNT_VERSION_CONFLICT',
+            status: 409,
+            messageAr: 'حساب المورد تغير، أعد تحميل الصفحة'
+          });
+
+        balancesFor(input.kind, input.amount, account);
+        applyEntryChange(account, input.kind, input.amount);
+        await account.save({ session: tx.session });
+        const entryId = new mongoose.Types.ObjectId();
+        const paymentMethod = input.paymentMethod || 'CASH';
+        let drawerTransaction = null;
+
+        // ISSUE-11 & ISSUE-42: Independent Vouchers & Cashless payments (Bank, Instapay, Wallets do not trigger drawer)
+        if (['DEBT_PAYMENT', 'RECEIVABLE_COLLECTION'].includes(input.kind) && paymentMethod === 'CASH') {
+          drawerTransaction = await createSupplierCashEffect(
+            { kind: input.kind, amount: toApiString(input.amount), supplierId, entryId },
+            { ...context, ...tx }
+          );
+        }
+        const [entry] = await models.SupplierAccountEntry.create(
+          [
+            {
+              _id: entryId,
+              supplierId,
+              sequenceNo: account.version,
+              kind: input.kind,
+              amount: toDecimal128(input.amount),
+              occurredOn: input.occurredOn,
+              paymentMethod,
+              referenceNo: input.referenceNo,
+              recordedAt: new Date(),
+              recordedBy: context.actorId,
+              notes: input.notes,
+              debtBalanceAfter: account.debtBalance,
+              receivableBalanceAfter: account.receivableBalance,
+              origin: input.origin ?? 'MANUAL',
+              invoiceId: input.invoiceId,
+              invoiceNo: input.invoiceNo,
+              operationRequestId: context.operationRequestId,
+              drawerTransactionId: drawerTransaction?.transaction?._id ?? undefined
+            }
+          ],
+          { session: tx.session }
+        );
+        await writeAudit(
+          audit(context, `ACCOUNT_${input.kind}`, 'SupplierAccountEntry', entry._id, {
+            amount: toApiString(input.amount),
+            occurredOn: input.occurredOn
+          }),
           { ...context, ...tx }
         );
-      }
-      const [entry] = await models.SupplierAccountEntry.create(
-        [
+        await enqueueDomainEvent(
           {
-            _id: entryId,
-            supplierId,
-            sequenceNo: account.version,
-            kind: input.kind,
-            amount: toDecimal128(input.amount),
-            occurredOn: input.occurredOn,
-            recordedAt: new Date(),
-            recordedBy: context.actorId,
-            notes: input.notes,
-            debtBalanceAfter: account.debtBalance,
-            receivableBalanceAfter: account.receivableBalance,
-            origin: 'MANUAL',
-            operationRequestId: context.operationRequestId,
-            drawerTransactionId: drawerTransaction?.transaction?._id ?? undefined
-          }
-        ],
-        { session: tx.session }
-      );
-      await writeAudit(
-        audit(context, `ACCOUNT_${input.kind}`, 'SupplierAccountEntry', entry._id, {
-          amount: toApiString(input.amount),
-          occurredOn: input.occurredOn
-        }),
-        { ...context, ...tx }
-      );
-      await enqueueDomainEvent(
-        {
-          aggregateType: 'SupplierAccount',
-          aggregateId: String(account._id),
-          eventType: 'supplier.account-updated',
-          payload: {
-            supplierId: String(supplierId),
-            debtBalance: toApiString(account.debtBalance),
-            receivableBalance: toApiString(account.receivableBalance)
+            aggregateType: 'SupplierAccount',
+            aggregateId: String(account._id),
+            eventType: 'supplier.account-updated',
+            payload: {
+              supplierId: String(supplierId),
+              debtBalance: toApiString(account.debtBalance),
+              receivableBalance: toApiString(account.receivableBalance)
+            },
+            sequence: account.version
           },
-          sequence: account.version
-        },
-        { ...context, ...tx }
-      );
-      return { entry, account, drawerTransaction };
+          { ...context, ...tx }
+        );
+        return { entry, account, drawerTransaction };
       },
       context,
       context.transactionOptions
@@ -298,12 +454,29 @@ async function recordEntry(supplierId, input, context) {
       throw new ApiError({
         code: 'ENTRY_WRITE_CONFLICT',
         status: 409,
-        messageAr: 'تعارض في قيد المورد، أعد تحميل الصفحة'
+        messageAr: 'فشل حفظ الحركة المالية'
       });
     const account = await models.SupplierAccount.findOne({ supplierId }).lean();
-    return { entry: replayed, account, replayed: true };
+    return { entry: replayed, account, drawerTransaction: null, replayed: true };
   }
 }
+
+export async function recordSupplierDebtFromPurchase({ supplierId, invoiceNo, invoiceId, amount, occurredOn }, context = {}) {
+  return recordEntry(
+    supplierId,
+    {
+      kind: 'DEBT',
+      amount: String(amount),
+      occurredOn: occurredOn || new Date().toISOString().slice(0, 10),
+      notes: `فاتورة مشتريات آجل رقم ${invoiceNo}`,
+      origin: 'PURCHASE_INVOICE',
+      invoiceId,
+      invoiceNo
+    },
+    context
+  );
+}
+
 export const recordDebt = (supplierId, input, context) =>
   recordEntry(supplierId, { ...input, kind: 'DEBT' }, context);
 export const recordReceivable = (supplierId, input, context) =>

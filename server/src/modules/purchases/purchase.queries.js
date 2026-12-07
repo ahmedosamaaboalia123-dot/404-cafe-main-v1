@@ -15,21 +15,57 @@ export async function getPurchasesScreen(filters = {}, context = {}) {
         ? ['DRAFT', 'SPLIT', 'PARTIALLY_REGISTERED', 'REGISTERED']
         : ['DRAFT', 'SPLIT', 'PARTIALLY_REGISTERED'];
   const match = { status: { $in: status }, deletedAt: null };
-  const [groups, totalItems, summary] = await Promise.all([
+
+  // PUR-F17: Multi-criteria filters (search, supplierId, date range)
+  const escapeRegex = (val) => String(val).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const andConditions = [];
+  if (filters.search) {
+    const s = escapeRegex(String(filters.search).trim());
+    andConditions.push({
+      $or: [
+        { groupNo: { $regex: s, $options: 'i' } },
+        { supplierInvoiceRef: { $regex: s, $options: 'i' } }
+      ]
+    });
+  }
+  if (filters.supplierId) {
+    const itemGroupIds =
+      typeof m.PurchaseItem?.distinct === 'function'
+        ? await m.PurchaseItem.distinct('groupId', {
+            supplierId: filters.supplierId,
+            deletedAt: null
+          })
+        : [];
+    andConditions.push({
+      $or: [{ directSupplierId: filters.supplierId }, { _id: { $in: itemGroupIds } }]
+    });
+  }
+  if (andConditions.length === 1) {
+    Object.assign(match, andConditions[0]);
+  } else if (andConditions.length > 1) {
+    match.$and = andConditions;
+  }
+  if (filters.from || filters.to) {
+    match.invoiceDate = {};
+    if (filters.from) match.invoiceDate.$gte = filters.from;
+    if (filters.to) match.invoiceDate.$lte = filters.to;
+  }
+
+  // PUR-C05: Count statuses directly using indexed countDocuments queries to avoid COLLSCAN aggregation
+  const [groups, totalItems, draftCount, splitCount, partialCount, registeredCount] = await Promise.all([
     m.PurchaseGroup.find(match).sort({ createdAt: -1, _id: -1 }).skip(skip).limit(limit).lean(),
     m.PurchaseGroup.countDocuments(match),
-    m.PurchaseGroup.aggregate([
-      { $match: { deletedAt: null } },
-      { $group: { _id: '$status', count: { $sum: 1 } } }
-    ])
+    m.PurchaseGroup.countDocuments({ status: 'DRAFT', deletedAt: null }),
+    m.PurchaseGroup.countDocuments({ status: 'SPLIT', deletedAt: null }),
+    m.PurchaseGroup.countDocuments({ status: 'PARTIALLY_REGISTERED', deletedAt: null }),
+    m.PurchaseGroup.countDocuments({ status: 'REGISTERED', deletedAt: null })
   ]);
-  const counts = Object.fromEntries(summary.map((i) => [i._id, i.count]));
   return {
     summary: {
-      draft: counts.DRAFT ?? 0,
-      split: counts.SPLIT ?? 0,
-      partiallyRegistered: counts.PARTIALLY_REGISTERED ?? 0,
-      registered: counts.REGISTERED ?? 0
+      draft: draftCount,
+      split: splitCount,
+      partiallyRegistered: partialCount,
+      registered: registeredCount
     },
     groups: groups.map(groupDto),
     filters: { tabs: ['unregistered', 'registered', 'all'] },
@@ -63,6 +99,8 @@ export async function getPurchaseGroupPrintData(id, context = {}) {
   return {
     documentType: 'PURCHASE_GROUP',
     number: data.group.groupNo,
+    supplierInvoiceRef: data.group.supplierInvoiceRef ?? null,
+    invoiceDate: data.group.invoiceDate,
     status: data.group.status,
     dates: { invoiceDate: data.group.invoiceDate },
     items: data.items,

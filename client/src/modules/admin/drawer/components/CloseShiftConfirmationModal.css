@@ -1,0 +1,277 @@
+/* CloseShiftConfirmationModal.css - Premium 404 Coffee Light Mode */
+.close-shift-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background-color: rgba(43, 33, 27, 0.45);
+  backdrop-filter: blur(3px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 99999;
+  padding: 16px;
+  animation: fadeIn 0.15s ease-out;
+}
+
+.close-shift-modal-card {
+  width: 100%;
+  max-width: 500px;
+  background: #ffffff !important;
+  color: #2b211b !important;
+  border: 1px solid #ede3da !important;
+  border-radius: 0px !important;
+  box-shadow: 0 20px 45px rgba(43, 33, 27, 0.18) !important;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  direction: rtl;
+  text-align: right;
+}
+
+.close-shift-modal-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 20px;
+  background: #fdf2f2 !important;
+  border-bottom: 1px solid #fee2e2 !important;
+}
+
+.close-shift-modal-header .icon-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #dc2626 !important;
+}
+
+.close-shift-modal-header h2 {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: #991b1b !important;
+  letter-spacing: -0.01em;
+}
+
+.close-shift-modal-body {
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  background: #ffffff !important;
+}
+
+.close-shift-modal-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-bottom: 10px;
+  border-bottom: 1px dashed #ede3da !important;
+  font-size: 0.88rem;
+  color: #6f6258 !important;
+}
+
+.close-shift-modal-meta strong {
+  color: #2b211b !important;
+  font-family: monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.95rem;
+  letter-spacing: 0.05em;
+  font-weight: 700;
+}
+
+.close-shift-modal-amount-box {
+  background: #fcf9f5 !important;
+  border: 1px solid #ede3da !important;
+  border-radius: 0px !important;
+  padding: 14px;
+  text-align: center;
+}
+
+.close-shift-modal-amount-box .label {
+  display: block;
+  font-size: 0.85rem;
+  color: #6f6258 !important;
+  margin-bottom: 8px;
+  font-weight: 700;
+}
+
+.close-shift-modal-amount-box .amount-input-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.close-shift-modal-amount-box .amount-input {
+  font-size: 1.65rem;
+  font-weight: 800;
+  color: #6b3f1d !important;
+  font-family: monospace;
+  font-variant-numeric: tabular-nums;
+  background: #ffffff !important;
+  border: 1.5px solid #d1c7bc !important;
+  border-radius: 0px !important;
+  text-align: center;
+  width: 180px;
+  height: 46px;
+  padding: 0 10px;
+  outline: none;
+  transition: border-color 0.15s ease;
+}
+
+.close-shift-modal-amount-box .amount-input:focus {
+  border-color: #6b3f1d !important;
+  box-shadow: 0 0 0 2px rgba(107, 63, 29, 0.15);
+}
+
+.close-shift-modal-amount-box .currency-unit {
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: #8b5a32 !important;
+}
+
+.close-shift-modal-warning {
+  padding: 12px 14px;
+  background: #fef2f2 !important;
+  border: 1px solid #fecaca !important;
+  border-radius: 0px !important;
+  font-size: 0.83rem;
+  line-height: 1.5;
+  color: #991b1b !important;
+}
+
+.close-shift-modal-warning strong {
+  color: #7f1d1d !important;
+}
+
+.close-shift-modal-error-box {
+  padding: 12px 14px;
+  background: #fffbeb !important;
+  border: 1px solid #fde68a !important;
+  border-radius: 0px !important;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  text-align: right;
+}
+
+.close-shift-modal-error-box .error-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #b45309 !important;
+  font-weight: 800;
+  font-size: 0.85rem;
+}
+
+.close-shift-modal-error-box .error-desc {
+  margin: 0;
+  color: #92400e !important;
+  font-size: 0.79rem;
+  line-height: 1.4;
+}
+
+.close-shift-modal-error-box .force-close-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  color: #78350f !important;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.close-shift-modal-checkbox-label {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 0.88rem;
+  color: #2b211b !important;
+  cursor: pointer;
+  user-select: none;
+  padding: 8px 4px;
+}
+
+.close-shift-modal-checkbox-label span {
+  color: #2b211b !important;
+  font-weight: 600 !important;
+  line-height: 1.45;
+}
+
+.close-shift-modal-checkbox-label input[type="checkbox"],
+.force-close-toggle input[type="checkbox"] {
+  width: 19px;
+  height: 19px;
+  min-width: 19px;
+  margin-top: 2px;
+  cursor: pointer;
+  accent-color: #a72d31;
+  border-radius: 0px !important;
+}
+
+.close-shift-modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 14px 20px;
+  background: #fdfbf7 !important;
+  border-top: 1px solid #ede3da !important;
+}
+
+.close-shift-modal-footer button {
+  padding: 9px 18px;
+  font-size: 0.88rem;
+  font-weight: 700;
+  border-radius: 0px !important;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  display: inline-flex;
+  align-items: center;
+}
+
+.close-shift-modal-footer .btn-cancel {
+  background: #ffffff !important;
+  color: #5a4638 !important;
+  border: 1px solid #d1c7bc !important;
+}
+
+.close-shift-modal-footer .btn-cancel:hover:not(:disabled) {
+  background: #f5efe8 !important;
+  color: #2b211b !important;
+}
+
+.close-shift-modal-footer .btn-confirm {
+  background: #a72d31 !important;
+  color: #ffffff !important;
+  border: 1px solid #8e2327 !important;
+}
+
+.close-shift-modal-footer .btn-confirm:hover:not(:disabled) {
+  background: #8e2327 !important;
+}
+
+.close-shift-modal-footer .btn-confirm:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  filter: grayscale(0.5);
+}
+
+.close-shift-modal-footer .btn-force-confirm {
+  background: #d97706 !important;
+  color: #ffffff !important;
+  border: 1px solid #b45309 !important;
+}
+
+.close-shift-modal-footer .btn-force-confirm:hover:not(:disabled) {
+  background: #b45309 !important;
+}
+
+.close-shift-modal-footer .btn-force-confirm:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}

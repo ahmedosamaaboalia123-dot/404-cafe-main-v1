@@ -8,15 +8,26 @@ import {
   hashCanonicalRequest
 } from '../idempotency/idempotency.service.js';
 
-const actorFor = (req) =>
-  String(
-    req.auth?.actorId ??
-      req.publicOrder?.order?._id ??
-      req.tableGuest?.session?._id ??
-      req.validated?.body?.customer?.phone ??
-      req.ip ??
-      'anonymous'
-  );
+const actorFor = (req) => {
+  if (req.auth?.actorId) return String(req.auth.actorId);
+  if (req.publicOrder?.order?._id) return String(req.publicOrder.order._id);
+  if (req.guestSession?._id) return String(req.guestSession._id);
+  if (req.tableGuest?.session?._id) return String(req.tableGuest.session._id);
+  if (req.tableGuestSession?._id) return String(req.tableGuestSession._id);
+  if (req.tableSession?._id) return String(req.tableSession._id);
+  if (req.validated?.body?.customer?.phone) return String(req.validated.body.customer.phone);
+
+  const guestHeader =
+    req.headers?.['x-guest-session-id'] ??
+    req.headers?.['x-guest-session-token'] ??
+    req.headers?.['x-session-id'] ??
+    req.headers?.['x-device-fingerprint'];
+  if (guestHeader) return String(guestHeader);
+
+  const userAgent = req.headers?.['user-agent'];
+  const ip = req.ip ?? req.socket?.remoteAddress ?? 'anonymous';
+  return userAgent ? `${ip}:${userAgent}` : String(ip);
+};
 
 const publicActorHash = (value) => createHash('sha256').update(String(value)).digest('hex');
 
@@ -88,7 +99,7 @@ export function idempotentAsyncHandler(scope, handler, options = {}) {
             started.state === 'PROCESSING'
               ? 'العملية قيد التنفيذ بالفعل'
               : 'تعذّر تنفيذ المحاولة السابقة. أعد المحاولة.',
-          retryable: started.state === 'PROCESSING'
+          retryable: started.state === 'PROCESSING' || started.state === 'FAILED'
         });
       req.operationRequestId = operation._id;
       const captured = captureResponse(res);

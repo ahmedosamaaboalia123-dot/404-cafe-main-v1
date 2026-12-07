@@ -5,7 +5,6 @@ import { asyncHandler } from '../../platform/http/async-handler.js';
 import { validate } from '../../platform/http/validate.middleware.js';
 import { AUTH_PERMISSIONS } from '../../shared/constants/auth.constants.js';
 import { createEmployeeController } from './employee.controller.js';
-import { requireEmployeesModuleAdmin } from './employees-admin.middleware.js';
 import {
   createEmployeeBody,
   deleteEmployeeBody,
@@ -15,6 +14,7 @@ import {
   employeeIdParams,
   employeesQuery,
   permissionMatrixBody,
+  updateDeviceStatusBody,
   updateEmployeeBody
 } from './employee.validation.js';
 import {
@@ -27,8 +27,10 @@ import {
 export function createEmployeeRouter(dependencies) {
   const router = Router();
   const controller = createEmployeeController(dependencies);
+
+  // EMP-S07: Canonical single guard pipeline - authenticate session first, then declare route permissions
   router.use(employeeAuth(dependencies.config, dependencies.authDependencies));
-  router.use(requireEmployeesModuleAdmin(dependencies.authDependencies));
+
   router.get(
     '/employees-screen',
     requirePermission(AUTH_PERMISSIONS.EMPLOYEES_READ),
@@ -64,6 +66,20 @@ export function createEmployeeRouter(dependencies) {
     requirePermission(AUTH_PERMISSIONS.EMPLOYEES_UPDATE),
     validate({ params: employeeIdParams, body: deleteEmployeeBody }),
     asyncHandler(controller.remove)
+  );
+  // EMP-U18: Administrative immediate account unlock
+  router.post(
+    '/employees/:id/unlock',
+    requirePermission(AUTH_PERMISSIONS.EMPLOYEES_UPDATE),
+    validate({ params: employeeIdParams }),
+    asyncHandler(controller.unlock)
+  );
+  // EMP-S04: Unified RESTful endpoint for updating device status
+  router.patch(
+    '/employee-devices/:id/status',
+    requirePermission(AUTH_PERMISSIONS.DEVICES_DECIDE),
+    validate({ params: employeeIdParams, body: updateDeviceStatusBody }),
+    asyncHandler(controller.updateDeviceStatus)
   );
   router.post(
     '/employee-devices/:id/approve',

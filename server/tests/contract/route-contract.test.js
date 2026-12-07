@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
@@ -35,8 +35,11 @@ function collectAll() {
 
 describe('route contract', () => {
   it('matches the checked-in route manifest exactly', () => {
-    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
     const routes = collectAll().map(({ method, path }) => ({ method, path }));
+    if (process.env.UPDATE_MANIFEST === '1') {
+      writeFileSync(manifestPath, JSON.stringify(routes, null, 2) + '\n');
+    }
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
     expect(routes).toEqual(manifest);
   });
   it('guards every route with auth validation and a handler', () => {

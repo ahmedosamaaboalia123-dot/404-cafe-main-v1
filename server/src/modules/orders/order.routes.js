@@ -16,9 +16,6 @@ import {
   historyQuery,
   idParams,
   itemIdParams,
-  readyBody,
-  readyItemParams,
-  readyWholeBody,
   screenQuery
 } from './order.validation.js';
 
@@ -79,18 +76,6 @@ export function createOrderRouter(d) {
     requirePermission(AUTH_PERMISSIONS.ORDERS_COMPLETE),
     validate({ params: idParams, body: completeTakeawayBody }),
     idempotentAsyncHandler('orders.complete-takeaway', c.completeTakeaway)
-  );
-  r.post(
-    '/preparation/order-items/:itemId/ready',
-    requirePermission(AUTH_PERMISSIONS.PREPARATION_UPDATE),
-    validate({ params: readyItemParams, body: readyBody }),
-    idempotentAsyncHandler('orders.item-ready', c.markReady)
-  );
-  r.post(
-    '/preparation/orders/:id/ready-all',
-    requirePermission(AUTH_PERMISSIONS.PREPARATION_UPDATE),
-    validate({ params: idParams, body: readyWholeBody }),
-    idempotentAsyncHandler('orders.ready-all', c.markWholeReady)
   );
   return r;
 }

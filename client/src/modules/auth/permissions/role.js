@@ -5,10 +5,15 @@
  * response, so it is the reliable test. The level is deliberately ignored:
  * custom roles can use any level but must never gain administrator-only modules.
  *
- * Note: `shared/constants` exports `ROLE.ADMIN = 'admin'`, which is lowercase and
- * never matches the server's `'Admin'`. Do not use it for this check.
+ * Supports both role object ({ name: "Admin" }) and string value ("Admin").
  */
 export function isAdminRole(role) {
   if (!role) return false;
+  if (typeof role === "string") {
+    return role === "Admin" || role.toLowerCase() === "admin";
+  }
   return role.name === "Admin";
 }
+
+export { getRoleDisplayName, ROLE_LABELS_AR } from "../../../layouts/AdminLayout/components/Header/utils/roleLabels.js";
+

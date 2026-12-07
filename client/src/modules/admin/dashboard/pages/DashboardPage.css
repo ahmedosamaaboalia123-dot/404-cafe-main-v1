@@ -1,13 +1,821 @@
-.dashboard-page{min-height:100%;background:var(--background);color:var(--text-main)}
-.dashboard-content{width:min(100%,1440px);margin:auto;padding:20px 32px 44px}
-.dashboard-toolbar{display:flex;align-items:center;justify-content:flex-end;gap:12px;margin-bottom:14px}.dashboard-toolbar>span{font-size:12px;color:var(--text-secondary)}
-.dashboard-refresh{min-height:44px;display:flex;align-items:center;justify-content:center;gap:8px;padding:0 16px;border:1px solid var(--border-main);border-radius:12px;background:#fff;color:var(--text-main);font:inherit;font-size:12.5px;font-weight:700;cursor:pointer}.dashboard-refresh:disabled{opacity:.6;cursor:not-allowed}
-.dashboard-error,.dashboard-loading{display:flex;align-items:center;justify-content:center;gap:10px;min-height:100px;padding:18px;border:1px solid #f4d2d2;border-radius:14px;background:#fff4f4;color:#a33}.dashboard-error button{min-height:44px;margin-inline-start:auto;padding:0 15px;border:0;border-radius:10px;background:#a33;color:#fff;cursor:pointer}.dashboard-loading{min-height:220px;flex-direction:column;border-color:var(--border-main);background:#fff;color:var(--text-secondary)}
-.is-spinning{animation:dash-spin .8s linear infinite}@keyframes dash-spin{to{transform:rotate(360deg)}}
-.dashboard-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-bottom:16px}.dashboard-metric{display:flex;gap:14px;min-width:0;padding:19px;border:1px solid var(--border-main);border-radius:16px;background:#fff;box-shadow:var(--shadow-sm)}.dashboard-metric__icon{width:46px;height:46px;flex:0 0 46px;display:grid;place-items:center;border-radius:13px}.dashboard-metric p{font-size:12px;color:var(--text-secondary);margin-bottom:5px}.dashboard-metric strong{display:block;font-size:21px;line-height:1.25}.dashboard-metric div>span{display:block;margin-top:5px;font-size:11px;color:var(--text-secondary)}.dashboard-metric--brown .dashboard-metric__icon{background:#f5ebe2;color:#6b3f1d}.dashboard-metric--blue .dashboard-metric__icon{background:#edf5ff;color:#357dc4}.dashboard-metric--orange .dashboard-metric__icon{background:#fff5e6;color:#d78a1c}.dashboard-metric--red .dashboard-metric__icon{background:#fdecec;color:#d94b4b}
-.dashboard-main-grid{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(290px,.8fr);gap:16px;margin-bottom:16px}.dashboard-card{min-width:0;padding:21px;border:1px solid var(--border-main);border-radius:18px;background:#fff;box-shadow:var(--shadow-sm)}.dashboard-card__heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px}.dashboard-card__heading h3{font-size:16px}.dashboard-card__heading>a{min-height:44px;display:flex;align-items:center;gap:5px;color:var(--primary);font-size:12px;text-decoration:none}
-.dashboard-counts{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}.dashboard-counts>div{padding:17px;border:1px solid var(--border-light);border-radius:14px;background:var(--surface-soft)}.dashboard-counts span{width:36px;height:36px;display:grid;place-items:center;margin-bottom:12px;border-radius:10px;background:#fff;color:var(--primary)}.dashboard-counts strong,.dashboard-counts small{display:block}.dashboard-counts strong{font-size:20px}.dashboard-counts small{font-size:11px;color:var(--text-secondary)}
-.dashboard-alert-item{display:flex;align-items:center;gap:11px;min-height:61px;border-bottom:1px solid var(--border-light)}.dashboard-alert-item:last-child{border:0}.dashboard-alert-item svg{flex:0 0 auto;color:var(--warning)}.dashboard-alert-item strong{flex:1;min-width:0;font-size:13px}.dashboard-alert-item b{font-size:12px;color:var(--danger);white-space:nowrap}.dashboard-empty{min-height:120px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;color:var(--success);text-align:center}.dashboard-empty p{font-size:12px;color:var(--text-secondary)}
-@media(max-width:1100px){.dashboard-metrics{grid-template-columns:repeat(2,1fr)}.dashboard-main-grid{grid-template-columns:1fr}}
-@media(max-width:760px){.dashboard-content{padding:16px 14px 36px}.dashboard-refresh{width:100%}.dashboard-metrics{grid-template-columns:1fr 1fr;gap:10px}.dashboard-metric{padding:14px;gap:10px}.dashboard-metric__icon{width:40px;height:40px;flex:0 0 40px}.dashboard-metric strong{font-size:18px}.dashboard-card{padding:17px}.dashboard-error{align-items:stretch;flex-wrap:wrap}.dashboard-error button{width:100%;margin:0}.dashboard-counts>div{padding:14px}}
-@media(max-width:420px){.dashboard-metrics{grid-template-columns:1fr}}
+/* ==========================================================================
+   Executive Dashboard Styling (404 Cafe & Restaurant ERP)
+   Sharp-Edge Industrial Aesthetic (حواف حادة ومستقيمة)
+   Clean, Modern, Clutter-Free for Business Owners & Executives
+   ========================================================================== */
+
+.dashboard-exec {
+  min-height: 100%;
+  background: #f8fafc;
+  color: #1e293b;
+  padding: 24px 32px 48px;
+  font-family: inherit;
+}
+
+/* --------------------------------------------------------------------------
+   Executive Header
+   -------------------------------------------------------------------------- */
+.dash-exec-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-bottom: 24px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.dash-exec-header__left {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+
+.dash-exec-greeting h1 {
+  font-size: 22px;
+  font-weight: 800;
+  color: #0f172a;
+  margin: 0 0 4px 0;
+  letter-spacing: -0.02em;
+}
+
+.dash-exec-subtitle {
+  font-size: 13px;
+  color: #64748b;
+  margin: 0;
+}
+
+/* Shift Badge - Sharp Edges */
+.dash-shift-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-radius: 0;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.dash-shift-badge--open {
+  background: #ecfdf5;
+  color: #065f46;
+  border: 1px solid #a7f3d0;
+}
+
+.dash-shift-badge--none {
+  background: #f1f5f9;
+  color: #64748b;
+  border: 1px solid #e2e8f0;
+}
+
+.dash-shift-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 0;
+  background: #10b981;
+  box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.25);
+  animation: pulse-dot 2s infinite ease-in-out;
+}
+
+.dash-shift-dot--gray {
+  background: #94a3b8;
+  box-shadow: none;
+  animation: none;
+}
+
+@keyframes pulse-dot {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.5; transform: scale(0.9); }
+}
+
+.dash-exec-header__actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.dash-sync-stamp {
+  font-size: 12px;
+  color: #94a3b8;
+  font-variant-numeric: tabular-nums;
+}
+
+.dash-btn-refresh {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 16px;
+  height: 38px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+  border-radius: 0;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.dash-btn-refresh:hover:not(:disabled) {
+  background: #0f172a;
+  color: #ffffff;
+  border-color: #0f172a;
+}
+
+.dash-btn-refresh:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* Spin animation */
+.is-spinning {
+  animation: dash-spin 0.8s linear infinite;
+}
+
+@keyframes dash-spin {
+  to { transform: rotate(360deg); }
+}
+
+/* Loading & Error States - Sharp Edges */
+.dash-loading-card,
+.dash-error-card {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+  border-radius: 0;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  margin-bottom: 20px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.dash-loading-card {
+  color: #64748b;
+  min-height: 180px;
+}
+
+.dash-error-card {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #b91c1c;
+}
+
+.dash-error-card button {
+  padding: 6px 14px;
+  background: #b91c1c;
+  color: #fff;
+  border: none;
+  border-radius: 0;
+  font-weight: 700;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+/* --------------------------------------------------------------------------
+   KPI 4-Card Row - Sharp Edges
+   -------------------------------------------------------------------------- */
+.dash-kpi-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.dash-kpi-card {
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 0;
+  padding: 20px;
+  box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.03);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 134px;
+  transition: transform 0.15s ease, border-color 0.15s ease;
+  position: relative;
+}
+
+.dash-kpi-card:hover {
+  transform: translateY(-2px);
+  border-color: #94a3b8;
+}
+
+.dash-kpi-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.dash-kpi-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #475569;
+}
+
+.dash-kpi-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 0;
+  display: grid;
+  place-items: center;
+  border: 1px solid transparent;
+}
+
+.dash-kpi-val {
+  font-size: 25px;
+  font-weight: 800;
+  color: #0f172a;
+  letter-spacing: -0.02em;
+  margin-bottom: 8px;
+}
+
+.dash-kpi-footer {
+  font-size: 12px;
+  color: #64748b;
+}
+
+.dash-kpi-note {
+  font-size: 12px;
+  color: #64748b;
+}
+
+.dash-kpi-note strong {
+  color: #0f172a;
+}
+
+/* Differentials (Up / Down) - Sharp Edges */
+.dash-kpi-diff {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 700;
+  font-size: 11.5px;
+  border-radius: 0;
+  padding: 2px 7px;
+  border: 1px solid transparent;
+}
+
+.dash-kpi-diff--up {
+  background: #ecfdf5;
+  color: #059669;
+  border-color: #a7f3d0;
+}
+
+.dash-kpi-diff--down {
+  background: #fef2f2;
+  color: #dc2626;
+  border-color: #fecaca;
+}
+
+/* Card Tones */
+.dash-kpi-card--gold {
+  border-top: 3px solid #8b5e34;
+}
+
+.dash-kpi-card--gold .dash-kpi-icon {
+  background: #fdf6ec;
+  color: #8b5e34;
+  border-color: #fed7aa;
+}
+
+.dash-kpi-card--blue {
+  border-top: 3px solid #2563eb;
+}
+
+.dash-kpi-card--blue .dash-kpi-icon {
+  background: #eff6ff;
+  color: #2563eb;
+  border-color: #bfdbfe;
+}
+
+.dash-kpi-card--emerald {
+  border-top: 3px solid #059669;
+}
+
+.dash-kpi-card--emerald .dash-kpi-icon {
+  background: #ecfdf5;
+  color: #059669;
+  border-color: #a7f3d0;
+}
+
+.dash-kpi-card--amber {
+  border-top: 3px solid #d97706;
+}
+
+.dash-kpi-card--amber .dash-kpi-icon {
+  background: #fffbeb;
+  color: #d97706;
+  border-color: #fde68a;
+}
+
+/* --------------------------------------------------------------------------
+   Visual Analytics (Charts Grid) - Sharp Edges
+   -------------------------------------------------------------------------- */
+.dash-charts-grid {
+  display: grid;
+  grid-template-columns: 1.8fr 1.2fr;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.dash-card {
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 0;
+  padding: 22px;
+  box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.03);
+}
+
+.dash-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 18px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.dash-card-title {
+  font-size: 15px;
+  font-weight: 800;
+  color: #0f172a;
+  margin: 0 0 3px 0;
+}
+
+.dash-card-subtitle {
+  font-size: 12px;
+  color: #64748b;
+  display: block;
+}
+
+.dash-card-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #8b5e34;
+  text-decoration: none;
+  padding: 4px 8px;
+  border: 1px solid #e2e8f0;
+  border-radius: 0;
+  transition: all 0.15s ease;
+}
+
+.dash-card-link:hover {
+  background: #8b5e34;
+  color: #ffffff;
+  border-color: #8b5e34;
+}
+
+/* Chart View Toggle Tabs - Sharp Edges */
+.dash-chart-toggle {
+  display: flex;
+  align-items: center;
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  border-radius: 0;
+  padding: 2px;
+  gap: 0;
+}
+
+.dash-chart-tab {
+  padding: 5px 12px;
+  font-size: 11.5px;
+  font-weight: 700;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: #64748b;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.dash-chart-tab.active {
+  background: #0f172a;
+  color: #ffffff;
+}
+
+.dash-chart-canvas {
+  margin-right: -10px;
+  margin-left: -10px;
+}
+
+/* Custom Chart Tooltip - Sharp Edges */
+.dash-chart-tooltip {
+  background: #0f172a;
+  color: #ffffff;
+  border-radius: 0;
+  padding: 8px 12px;
+  border: 1px solid #334155;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+  font-size: 12px;
+}
+
+.dash-chart-tooltip__label {
+  display: block;
+  font-size: 11px;
+  color: #94a3b8;
+  margin-bottom: 3px;
+}
+
+.dash-chart-tooltip__val {
+  display: block;
+  font-size: 14px;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.dash-chart-tooltip__sub {
+  display: block;
+  font-size: 11px;
+  color: #38bdf8;
+  margin-top: 3px;
+}
+
+/* Donut Chart Container */
+.dash-donut-container {
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  gap: 16px;
+  padding: 10px 0;
+}
+
+.dash-donut-wrapper {
+  position: relative;
+  width: 170px;
+  height: 170px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 170px;
+}
+
+.dash-donut-center {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  text-align: center;
+  pointer-events: none;
+}
+
+.dash-donut-center-label {
+  display: block;
+  font-size: 11px;
+  color: #64748b;
+}
+
+.dash-donut-center-val {
+  display: block;
+  font-size: 14px;
+  font-weight: 800;
+  color: #0f172a;
+  line-height: 1.2;
+}
+
+/* Channel Legend - Sharp Edges */
+.dash-channel-legend {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dash-legend-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 10px;
+  border-radius: 0;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+}
+
+.dash-legend-start {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dash-legend-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 0;
+  flex: 0 0 8px;
+}
+
+.dash-legend-name {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #1e293b;
+}
+
+.dash-legend-end {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.dash-legend-pct {
+  font-size: 12px;
+  font-weight: 700;
+  color: #64748b;
+  min-width: 32px;
+  text-align: left;
+}
+
+.dash-legend-amt {
+  font-size: 12px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+/* --------------------------------------------------------------------------
+   Operations 2-Column Grid - Sharp Edges
+   -------------------------------------------------------------------------- */
+.dash-split-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+/* Hall Overview Stats - Sharp Edges */
+.dash-hall-overview {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+.dash-hall-stat {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 0;
+  padding: 14px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.dash-hall-stat-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 0;
+  display: grid;
+  place-items: center;
+  flex: 0 0 36px;
+  border: 1px solid transparent;
+}
+
+.dash-hall-stat-icon--tables {
+  background: #ecfdf5;
+  color: #059669;
+  border-color: #a7f3d0;
+}
+
+.dash-hall-stat-icon--waiter {
+  background: #fffbeb;
+  color: #d97706;
+  border-color: #fde68a;
+}
+
+.dash-hall-stat-icon--delivery {
+  background: #eff6ff;
+  color: #2563eb;
+  border-color: #bfdbfe;
+}
+
+.dash-hall-stat strong {
+  display: block;
+  font-size: 16px;
+  font-weight: 800;
+  color: #0f172a;
+  margin-bottom: 2px;
+}
+
+.dash-hall-stat small {
+  display: block;
+  font-size: 11px;
+  color: #64748b;
+  white-space: nowrap;
+}
+
+/* Drawer Row - Sharp Edges */
+.dash-drawer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 0;
+  margin-bottom: 12px;
+}
+
+.dash-drawer-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+}
+
+.dash-drawer-label {
+  color: #64748b;
+}
+
+.dash-drawer-info strong {
+  color: #0f172a;
+  font-weight: 700;
+}
+
+.dash-drawer-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  background: #ffffff;
+  border: 1px solid #94a3b8;
+  border-radius: 0;
+  color: #1e293b;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.dash-drawer-btn:hover {
+  background: #0f172a;
+  color: #ffffff;
+  border-color: #0f172a;
+}
+
+/* Alerts Box - Sharp Edges */
+.dash-alerts-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dash-alert-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  background: #fffbeb;
+  border: 1px solid #fef3c7;
+  border-radius: 0;
+  color: #92400e;
+}
+
+.dash-alert-icon {
+  color: #d97706;
+  flex: 0 0 16px;
+}
+
+.dash-alert-text {
+  flex: 1;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.dash-alert-count {
+  background: #fef3c7;
+  color: #b45309;
+  padding: 2px 8px;
+  border-radius: 0;
+  font-size: 12px;
+  border: 1px solid #fde68a;
+}
+
+.dash-clean-state {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  border-radius: 0;
+  color: #166534;
+}
+
+.dash-clean-icon {
+  color: #16a34a;
+  flex: 0 0 22px;
+}
+
+.dash-clean-state strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 700;
+  margin-bottom: 2px;
+}
+
+.dash-clean-state p {
+  margin: 0;
+  font-size: 11.5px;
+  color: #15803d;
+}
+
+/* --------------------------------------------------------------------------
+   Quick Jump Navigation Bar - Sharp Edges
+   -------------------------------------------------------------------------- */
+.dash-quick-nav {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 18px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 0;
+  flex-wrap: wrap;
+}
+
+.dash-quick-nav-label {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #475569;
+  white-space: nowrap;
+}
+
+.dash-quick-links {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.dash-quick-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border: 1px solid #cbd5e1;
+  border-radius: 0;
+  background: #f8fafc;
+  color: #334155;
+  text-decoration: none;
+  font-size: 12px;
+  font-weight: 700;
+  transition: all 0.15s ease;
+}
+
+.dash-quick-pill:hover {
+  background: #0f172a;
+  color: #ffffff;
+  border-color: #0f172a;
+}
+
+/* --------------------------------------------------------------------------
+   Responsive Breakpoints
+   -------------------------------------------------------------------------- */
+@media (max-width: 1200px) {
+  .dash-charts-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 992px) {
+  .dash-kpi-row {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .dash-split-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 768px) {
+  .dashboard-exec {
+    padding: 16px 14px 36px;
+  }
+
+  .dash-exec-header {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .dash-exec-header__actions {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .dash-kpi-row {
+    grid-template-columns: 1fr;
+  }
+
+  .dash-donut-container {
+    flex-direction: column;
+  }
+
+  .dash-hall-overview {
+    grid-template-columns: 1fr;
+  }
+}

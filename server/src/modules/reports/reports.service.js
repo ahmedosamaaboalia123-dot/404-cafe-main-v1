@@ -103,6 +103,90 @@ function quality(failedSources) {
   return { dataQuality: unique.length > 0 ? 'ERROR' : 'COMPLETE', failedSources: unique };
 }
 
+function generateSmartInsights({ sales, inventory, drawer, suppliers, delegates }) {
+  const insights = [];
+  const netSalesNum = Number(sales?.summary?.netSales || 0);
+  const cogsNum = Number(sales?.summary?.cogs || 0);
+  const grossProfitNum = Number(sales?.summary?.grossProfit || 0);
+
+  // 1. Food Cost & Profitability Insight
+  if (netSalesNum > 0) {
+    const foodCostPct = Math.round((cogsNum / netSalesNum) * 100);
+    const marginPct = Math.round((grossProfitNum / netSalesNum) * 100);
+    if (foodCostPct > 35) {
+      insights.push({
+        id: 'INS-01',
+        type: 'WARNING',
+        category: 'COST',
+        title: 'ارتفاع نسبة تكلفة الخامات (Food Cost)',
+        message: `تكلفة الخامات تمثل ${foodCostPct}% من المبيعات (المعدل القياسي للكافيهات 28-35%). يُنصح بمراجعة تسعير المنتجات أو التفاوض على أسعار المواد الخام مع الموردين.`
+      });
+    } else {
+      insights.push({
+        id: 'INS-01',
+        type: 'SUCCESS',
+        category: 'PROFIT',
+        title: 'هامش ربح إجمالي ممتاز',
+        message: `يحقق الكافيه هامش ربح إجمالي يبلغ ${marginPct}%، وتكلفة المواد عند ${foodCostPct}% وهي نسبة صحية وممتازة.`
+      });
+    }
+  }
+
+  // 2. Top Product / Star Item
+  const topProduct = sales?.breakdowns?.topProducts?.[0];
+  if (topProduct) {
+    insights.push({
+      id: 'INS-02',
+      type: 'INFO',
+      category: 'MENU',
+      title: `الصنف الأكثر مبيعاً: ${topProduct.product}${topProduct.size ? ` (${topProduct.size})` : ''}`,
+      message: `حقق مبيعات بقيمة ${Number(topProduct.total).toLocaleString('ar-EG')} ج.م بعدد ${topProduct.quantity} طلب. ننصح بالحفاظ على توافر مواده الخام دائماً وتدريب الكاشير على ترشيحه.`
+    });
+  }
+
+  // 3. Inventory / Expiry Insight
+  const expiring = inventory?.summary?.expiringBatches || 0;
+  if (expiring > 0) {
+    insights.push({
+      id: 'INS-03',
+      type: 'URGENT',
+      category: 'INVENTORY',
+      title: 'دفعات مخزون تقترب من انتهاء الصلاحية',
+      message: `توجد ${expiring} دفعة مخزون تقترب من تاريخ انتهائها. يُنصح بإطلاق عروض ترويجية سريعة لتصريفها وتجنب تسجيل هدر مالي.`
+    });
+  }
+
+  // 4. Cash Flow & Drawer
+  const cashIn = Number(drawer?.summary?.cashIn || 0);
+  const cashOut = Number(drawer?.summary?.cashOut || 0);
+  if (cashOut > 0 && cashIn > 0) {
+    const expenseRatio = Math.round((cashOut / cashIn) * 100);
+    if (expenseRatio > 40) {
+      insights.push({
+        id: 'INS-04',
+        type: 'WARNING',
+        category: 'CASH',
+        title: 'ارتفاع المصروفات النقدية من الخزينة',
+        message: `المصروفات النقدية المسحوبة من الدرج تمثل ${expenseRatio}% من الوارد النقدي. يُنصح بتدقيق أذونات الصرف اليدوية وحصرها بالفواتير الرسمية.`
+      });
+    }
+  }
+
+  // 5. Suppliers Payable Balance
+  const supplierDebt = Number(suppliers?.summary?.debt || 0);
+  if (supplierDebt > 0) {
+    insights.push({
+      id: 'INS-05',
+      type: 'INFO',
+      category: 'SUPPLIERS',
+      title: 'ديون مستحقة للموردين',
+      message: `إجمالي المستحقات القائمة للموردين تبلغ ${supplierDebt.toLocaleString('ar-EG')} ج.م. يُنصح بجدولة الدفعات لضمان استمرارية التوريد دون ضغط السيولة.`
+    });
+  }
+
+  return insights;
+}
+
 export async function getFinancialReportScreen(filters = {}, context = {}) {
   const range = resolveRange(filters, context.now);
   return cachedReport(
@@ -125,6 +209,17 @@ export async function getFinancialReportScreen(filters = {}, context = {}) {
       const drawer = await safe('Drawer', () => buildDrawer(range, {}, context));
       const suppliers = await safe('Supplier', () => buildSuppliers(range, {}, context));
       const delegates = await safe('Delegate', () => buildDelegates(range, {}, context));
+      const netSalesNum = Number(sales?.summary?.netSales || 0);
+      const grossProfitNum = Number(sales?.summary?.grossProfit || 0);
+      const cogsNum = Number(sales?.summary?.cogs || 0);
+      const grossMarginPercent = netSalesNum > 0 ? Math.round((grossProfitNum / netSalesNum) * 100) : null;
+      const foodCostPercent = netSalesNum > 0 ? Math.round((cogsNum / netSalesNum) * 100) : null;
+      const netCashFlow = (drawer?.summary?.cashIn != null && drawer?.summary?.cashOut != null)
+        ? toApiString(subtract(drawer.summary.cashIn, drawer.summary.cashOut))
+        : null;
+
+      const insights = generateSmartInsights({ sales, inventory, drawer, suppliers, delegates });
+
       const payload = {
         period: { from: range.from, to: range.to },
         comparisonPeriod:
@@ -136,13 +231,17 @@ export async function getFinancialReportScreen(filters = {}, context = {}) {
           netSales: sales?.summary.netSales ?? null,
           cogs: sales?.summary.cogs ?? null,
           grossProfit: sales?.summary.grossProfit ?? null,
+          grossMarginPercent,
+          foodCostPercent,
           cashIn: drawer?.summary.cashIn ?? null,
           cashOut: drawer?.summary.cashOut ?? null,
+          netCashFlow,
           inventoryValue: inventory?.summary.stockValue ?? null,
           supplierDebt: suppliers?.summary.debt ?? null,
           supplierReceivable: suppliers?.summary.receivable ?? null,
           delegateOutstanding: delegates?.summary.outstanding ?? null
         },
+        insights,
         charts: {
           salesTrend: sales?.trend ?? [],
           channelMix: sales?.breakdowns?.channelMix ?? []
@@ -200,9 +299,13 @@ async function buildSales(range, extra, context) {
   const byDay = new Map();
   for (const order of orders) {
     const day = DateTime.fromJSDate(order.createdAt).setZone('Africa/Cairo').toFormat('yyyy-MM-dd');
-    const row = byDay.get(day) ?? { date: day, orders: 0, total: '0' };
+    const row = byDay.get(day) ?? { date: day, orders: 0, total: '0', cogs: '0', profit: '0' };
     row.orders += 1;
     row.total = toApiString(add(row.total, order.total));
+    if (order.actualInventoryCost) {
+      row.cogs = toApiString(add(row.cogs, order.actualInventoryCost));
+    }
+    row.profit = toApiString(subtract(row.total, row.cogs));
     byDay.set(day, row);
   }
   const byChannel = new Map();
@@ -289,13 +392,34 @@ async function buildInventory(range, extra, context) {
     movements.filter((movement) => movement.kind === 'WITHDRAWAL'),
     (movement) => movement.inventoryValue
   );
+  // RET-S06: Feed Mod_Reports with net PurchaseReturn inventory value (returns minus void restorations) and priceVariance
+  const grossReturnValue = sumMoney(
+    movements.filter((movement) => movement.kind === 'PURCHASE_RETURN'),
+    (movement) => movement.inventoryValue
+  );
+  const voidRestoreValue = sumMoney(
+    movements.filter((movement) => movement.kind === 'PURCHASE_RETURN_RESTORE'),
+    (movement) => movement.inventoryValue
+  );
+  const netReturnDiff = subtract(grossReturnValue, voidRestoreValue);
+  const purchaseReturnValue = compare(netReturnDiff, '0') > 0 ? toApiString(netReturnDiff) : '0';
+  let purchaseReturnPriceVariance = '0';
+  if (typeof context.purchaseReturnsPort?.getFinancialSummary === 'function') {
+    const retSummary = await context.purchaseReturnsPort.getFinancialSummary(
+      { from: range.from, to: range.to },
+      context
+    );
+    purchaseReturnPriceVariance = retSummary?.priceVariance ?? '0';
+  }
   return {
     summary: {
       stockValue: sumMoney(batches, (batch) => batch.remainingInventoryValue),
       batchCount: batches.length,
       expiringBatches: expiring,
       expiredBatches: expired,
-      withdrawalValue
+      withdrawalValue,
+      purchaseReturnValue,
+      purchaseReturnPriceVariance
     },
     movements,
     breakdowns: {

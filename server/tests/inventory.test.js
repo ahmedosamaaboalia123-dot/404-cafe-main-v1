@@ -11,7 +11,8 @@ import {
   updateBatchExpiry,
   withdrawBatchQuantity
 } from '../src/modules/inventory/inventory.service.js';
-import { createRawMaterial } from '../src/modules/inventory/material.service.js';
+import { createRawMaterial, deleteRawMaterial } from '../src/modules/inventory/material.service.js';
+import { getWarningsScreen } from '../src/modules/warnings/warning.queries.js';
 import { calculateConversionFactor } from '../src/modules/inventory/unit.service.js';
 
 const chain = (value) => ({
@@ -581,6 +582,186 @@ describe('sale deduction splitting, priority, cost, and expiry warnings', () => 
     );
     expect(warnings).toEqual([]);
   });
+
+  describe('SP-45 concrete functional and database tests (TEST-INV-03, TEST-INV-05, TEST-INV-07)', () => {
+    it('TEST-INV-03: split batch consumption consumes older batch completely and remaining from second', async () => {
+      const materialId = new mongoose.Types.ObjectId();
+      const older = batch({ materialId, quantity: '400', value: '40', priority: 1, expiryOn: '2030-01-01' });
+      const newer = batch({ materialId, quantity: '600', value: '90', priority: 2, expiryOn: '2030-01-01' });
+
+      const { allocations, warnings } = await allocateRecipeRequirements(
+        [{ materialId, quantitySmall: '700' }],
+        { type: 'ORDER_ITEM', id: 'order-1', orderItemId: 'order-1', occurredOn: '2026-09-11', reason: 'طلب تجزئة' },
+        {
+          session: {},
+          businessDate: '2026-09-11',
+          actorId: new mongoose.Types.ObjectId(),
+          models: allocateModels([older, newer], { materialName: 'بن إسبريسو' })
+        }
+      );
+
+      expect(allocations).toHaveLength(2);
+      expect(toApiString(older.remainingQuantitySmall)).toBe('0');
+      expect(toApiString(older.remainingInventoryValue)).toBe('0');
+      expect(toApiString(newer.remainingQuantitySmall)).toBe('300');
+      expect(allocations.map((a) => toApiString(a.quantitySmall))).toEqual(['400', '300']);
+      expect(allocations.map((a) => toApiString(a.inventoryValue))).toEqual(['40', '45']);
+      expect(warnings).toEqual([]);
+    });
+
+    it('TEST-INV-05: cashier order consuming near-expiry batch succeeds with visual warning without sale blocking', async () => {
+      const materialId = new mongoose.Types.ObjectId();
+      const nearExpiryBatch = batch({ materialId, quantity: '1000', value: '150', priority: 1, expiryOn: '2026-09-10' });
+      nearExpiryBatch.batchNumber = 'LOT-EXP-01';
+
+      const result = await allocateRecipeRequirements(
+        [{ materialId, quantitySmall: '250' }],
+        { type: 'ORDER_ITEM', id: 'order-2', orderItemId: 'order-2', occurredOn: '2026-09-11', reason: 'طلب كاشير' },
+        {
+          session: {},
+          businessDate: '2026-09-11',
+          actorId: new mongoose.Types.ObjectId(),
+          models: allocateModels([nearExpiryBatch], { materialName: 'سيرب فانيليا' })
+        }
+      );
+
+      expect(result.allocations).toHaveLength(1);
+      expect(toApiString(nearExpiryBatch.remainingQuantitySmall)).toBe('750');
+      expect(result.warnings).toHaveLength(1);
+      expect(result.warnings[0]).toMatchObject({
+        materialId: String(materialId),
+        batchId: String(nearExpiryBatch._id),
+        batchNumber: 'LOT-EXP-01',
+        materialName: 'سيرب فانيليا',
+        daysOverdue: 1
+      });
+    });
+
+    it('TEST-INV-07: rejects future-dated withdrawal movements via Zod validation', async () => {
+      const { withdrawalBody } = await import('../src/modules/inventory/inventory.validation.js');
+      const futureDate = '2099-01-01';
+
+      const parseResult = withdrawalBody.safeParse({
+        batchId: new mongoose.Types.ObjectId().toString(),
+        quantityLarge: '5',
+        reason: 'هدر تجريبي',
+        occurredOn: futureDate,
+        expectedBatchVersion: 1
+      });
+
+      expect(parseResult.success).toBe(false);
+      const errors = parseResult.error.flatten();
+      expect(errors.fieldErrors.occurredOn).toContain('لا يمكن تسجيل حركة بتاريخ مستقبلي');
+    });
+
+    it('TEST-INV-11: atomic order item swap cancels old ingredient allocations and books new ones', async () => {
+      const { swapOrderItem } = await import('../src/modules/orders/order.service.js');
+      const orderId = new mongoose.Types.ObjectId();
+      const oldItemId = new mongoose.Types.ObjectId();
+      const newProductId = new mongoose.Types.ObjectId();
+      const newSizeId = new mongoose.Types.ObjectId();
+
+      const orderDoc = {
+        _id: orderId,
+        orderNumber: 'ORD-00000008',
+        version: 0,
+        status: 'PREPARING',
+        fulfillmentType: 'DINE_IN',
+        businessDate: '2026-09-11',
+        eventSequence: 1,
+        subtotal: toDecimal128('50'),
+        total: toDecimal128('50'),
+        balanceDue: toDecimal128('50'),
+        paidAmount: toDecimal128('0'),
+        refundedAmount: toDecimal128('0'),
+        tax: toDecimal128('0'),
+        discount: toDecimal128('0'),
+        deliveryFee: toDecimal128('0'),
+        actualInventoryCost: toDecimal128('10'),
+        actualProfit: toDecimal128('40'),
+        itemsCostStatus: 'COMPLETE',
+        save: vi.fn(async () => {})
+      };
+
+      const oldItemDoc = {
+        _id: oldItemId,
+        orderId,
+        roundNumber: 1,
+        status: 'PREPARING',
+        allocationIds: ['alloc-old-1'],
+        quantity: 1,
+        lineSubtotal: toDecimal128('30'),
+        actualInventoryCost: toDecimal128('10'),
+        save: vi.fn(async () => {})
+      };
+
+      let restoredAllocations = [];
+      let allocatedRequirements = [];
+
+      const result = await swapOrderItem(
+        orderId,
+        oldItemId,
+        {
+          item: {
+            productId: newProductId,
+            productSizeId: newSizeId,
+            quantity: 1
+          },
+          reason: 'تبديل العميل لمشروب آخر'
+        },
+        {
+          session: {},
+          actorId: new mongoose.Types.ObjectId(),
+          actorType: 'EMPLOYEE',
+          requestId: 'test-swap-req',
+          auditModel: { create: async ([v]) => [v] },
+          outboxModel: { create: async ([v]) => [v] },
+          sequenceModel: { findOneAndUpdate: async () => ({ value: 1 }) },
+          businessConfig: { taxRate: '0', deliveryFee: '0' },
+          orderModels: {
+            Order: { findById: () => chain(orderDoc), findOne: () => chain(orderDoc) },
+            OrderItem: {
+              findOne: () => chain(oldItemDoc),
+              find: () => chain([oldItemDoc]),
+              countDocuments: async () => 1,
+              create: async ([data]) => [{ ...data, _id: new mongoose.Types.ObjectId(), save: vi.fn(async () => {}) }]
+            },
+            OrderStatusEvent: { create: vi.fn(async () => [{}]) },
+            OrderItemStatusEvent: { create: vi.fn(async () => [{}]) }
+          },
+          inventoryPort: {
+            restore: vi.fn(async (ids) => {
+              restoredAllocations = ids;
+              return [{ alreadyRestored: false }];
+            }),
+            allocate: vi.fn(async (reqs) => {
+              allocatedRequirements = reqs;
+              return {
+                allocations: [{ _id: 'alloc-new-1', inventoryValue: '12' }],
+                warnings: []
+              };
+            })
+          },
+          productsPort: {
+            snapshot: vi.fn(async () => ({
+              product: { id: String(newProductId), name: 'كورتادو' },
+              type: { id: 'type-1', name: 'قهوة' },
+              size: { id: String(newSizeId), name: 'عادي' },
+              addons: [],
+              recipe: [{ materialId: new mongoose.Types.ObjectId(), quantitySmall: '20', materialName: 'بن', unitName: 'جرام' }],
+              recipeVersion: 1,
+              unitSellingPrice: '45'
+            }))
+          }
+        }
+      );
+
+      expect(restoredAllocations).toEqual(['alloc-old-1']);
+      expect(allocatedRequirements).toHaveLength(1);
+      expect(result.oldItem.cancellationReason).toContain('تبديل العميل لمشروب آخر');
+      expect(result.newItem.productName).toBe('كورتادو');
+    });
+  });
 });
 
 describe('batch priority uniqueness', () => {
@@ -694,5 +875,90 @@ describe('batch priority uniqueness', () => {
         { session: {}, actorId: new mongoose.Types.ObjectId(), models }
       )
     ).rejects.toMatchObject({ code: 11000 });
+  });
+
+  // TEST-INV-09: Soft Delete / Archiving of Raw Material & Excluded from Warnings
+  it('TEST-INV-09: soft archives raw material without physical delete and excludes it from warnings', async () => {
+    const materialId = new mongoose.Types.ObjectId();
+    const actorId = new mongoose.Types.ObjectId();
+    let saved = false;
+    const material = {
+      _id: materialId,
+      name: 'قهوة اسبريسو خاصة',
+      version: 2,
+      status: 'ACTIVE',
+      isArchived: false,
+      save: vi.fn(async () => {
+        saved = true;
+      })
+    };
+
+    const models = {
+      RawMaterial: {
+        findOne: vi.fn(() => chain(material)),
+        deleteOne: vi.fn()
+      }
+    };
+
+    const countFn = () => ({ session: async () => 0 });
+    const dummyModel = { countDocuments: vi.fn(countFn) };
+    const materialDeleteModels = {
+      RawMaterialBatch: dummyModel,
+      InventoryMovement: dummyModel,
+      InventoryAllocation: dummyModel,
+      PurchaseItem: dummyModel,
+      PurchaseReturnItem: dummyModel,
+      ProductRecipe: dummyModel,
+      ProductType: dummyModel
+    };
+
+    const result = await deleteRawMaterial(
+      materialId,
+      { expectedVersion: 2, reason: 'توقف التعامل على هذا الصنف' },
+      {
+        session: {},
+        models,
+        materialDeleteModels,
+        actorId,
+        actorType: 'EMPLOYEE'
+      }
+    );
+
+    expect(result.archived).toBe(true);
+    expect(material.status).toBe('ARCHIVED');
+    expect(material.isArchived).toBe(true);
+    expect(material.archiveReason).toBe('توقف التعامل على هذا الصنف');
+    expect(models.RawMaterial.deleteOne).not.toHaveBeenCalled();
+    expect(saved).toBe(true);
+
+    // Verify warnings query excludes archived materials
+    let capturedFilter = null;
+    const warningModels = {
+      RawMaterial: {
+        find: vi.fn((queryFilter) => {
+          capturedFilter = queryFilter;
+          return {
+            select: () => ({
+              lean: async () => []
+            })
+          };
+        })
+      },
+      RawMaterialBatch: {
+        find: vi.fn(() => ({
+          select: () => ({
+            lean: async () => []
+          })
+        }))
+      }
+    };
+
+    const warnings = await getWarningsScreen(
+      { page: 1, limit: 10 },
+      { warningModels, businessDate: '2026-11-10', includeDrawerWarnings: false }
+    );
+    expect(warnings.items).toHaveLength(0);
+    expect(capturedFilter.status).toEqual({ $ne: 'ARCHIVED' });
+    expect(capturedFilter.isArchived).toEqual({ $ne: true });
   });
 });

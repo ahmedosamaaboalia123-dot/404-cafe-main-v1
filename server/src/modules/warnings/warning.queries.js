@@ -89,6 +89,8 @@ function buildItems(materials, batches, businessToday) {
 async function loadSources(filters, context) {
   const models = context.warningModels ?? context.models ?? defaults;
   const materialMatch = {
+    status: { $ne: 'ARCHIVED' },
+    isArchived: { $ne: true },
     ...(filters.materialId ? { _id: filters.materialId } : {}),
     ...(filters.supplierId ? { supplierId: filters.supplierId } : {})
   };
@@ -227,5 +229,16 @@ export async function getWarningsSummary(context = {}) {
     dataQuality: result.dataQuality,
     failedSources: result.failedSources,
     sourceVersions: result.sourceVersions
+  };
+}
+
+/**
+ * RET-S03: Immediately invalidate proactive warnings cache when batches are returned or restored
+ */
+export function invalidateWarningsCache(materialIds = [], cache = snapshotCache) {
+  cache.clear();
+  return {
+    invalidated: true,
+    affectedMaterials: Array.isArray(materialIds) ? materialIds.map(String) : []
   };
 }

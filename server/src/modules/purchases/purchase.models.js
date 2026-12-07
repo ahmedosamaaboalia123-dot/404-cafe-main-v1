@@ -1,9 +1,12 @@
 import mongoose from 'mongoose';
 const options = { timestamps: true, versionKey: 'version', optimisticConcurrency: true };
+const ISO_DATE_REGEX = [/^\d{4}-\d{2}-\d{2}$/, 'صيغة التاريخ يجب أن تكون YYYY-MM-DD'];
 const groupSchema = new mongoose.Schema(
   {
     groupNo: { type: String, required: true, unique: true },
-    invoiceDate: { type: String, required: true },
+    supplierInvoiceRef: { type: String, trim: true, default: null },
+    invoiceDate: { type: String, required: true, match: ISO_DATE_REGEX },
+    directSupplierId: { type: mongoose.Schema.Types.ObjectId, ref: 'Supplier', default: null },
     status: {
       type: String,
       enum: ['DRAFT', 'SPLIT', 'PARTIALLY_REGISTERED', 'REGISTERED'],
@@ -19,13 +22,33 @@ const groupSchema = new mongoose.Schema(
     updatedBy: mongoose.Schema.Types.ObjectId,
     registeredAt: Date,
     registeredBy: mongoose.Schema.Types.ObjectId,
+    archivedAt: { type: Date, default: null },
+    archivedBy: mongoose.Schema.Types.ObjectId,
     deletedAt: Date,
     deletedBy: mongoose.Schema.Types.ObjectId,
-    operationRequestId: { type: mongoose.Schema.Types.ObjectId, unique: true, sparse: true }
+    operationRequestId: { type: mongoose.Schema.Types.ObjectId }
   },
   options
 );
-groupSchema.index({ status: 1, createdAt: -1, _id: -1 });
+groupSchema.index({ deletedAt: 1, status: 1, createdAt: -1, _id: -1 });
+groupSchema.index({ deletedAt: 1, directSupplierId: 1, createdAt: -1 });
+groupSchema.index({ archivedAt: 1 }, { sparse: true });
+groupSchema.index({ directSupplierId: 1, supplierInvoiceRef: 1 }, { sparse: true });
+groupSchema.index({ supplierInvoiceRef: 1 }, { sparse: true });
+groupSchema.index(
+  { operationRequestId: 1 },
+  { unique: true, partialFilterExpression: { operationRequestId: { $type: 'objectId' } } }
+);
+groupSchema.index(
+  { status: 1, createdAt: -1 },
+  {
+    name: 'partial_open_receipts',
+    partialFilterExpression: {
+      status: { $in: ['DRAFT', 'SPLIT', 'PARTIALLY_REGISTERED'] },
+      deletedAt: null
+    }
+  }
+);
 const itemSchema = new mongoose.Schema(
   {
     groupId: { type: mongoose.Schema.Types.ObjectId, required: true },
@@ -35,7 +58,8 @@ const itemSchema = new mongoose.Schema(
     supplierId: { type: mongoose.Schema.Types.ObjectId, required: true },
     supplierSnapshot: { type: mongoose.Schema.Types.Mixed, required: true },
     unitSnapshot: { type: mongoose.Schema.Types.Mixed, required: true },
-    lastBatchPriceSnapshot: mongoose.Schema.Types.Decimal128,
+    lastBatchPriceSnapshot: { type: mongoose.Schema.Types.Decimal128, default: null },
+    currency: { type: String, default: 'EGP' },
     quantityLarge: { type: mongoose.Schema.Types.Decimal128, required: true },
     quantitySmall: { type: mongoose.Schema.Types.Decimal128, required: true },
     largeUnitPrice: { type: mongoose.Schema.Types.Decimal128, required: true },
@@ -43,16 +67,20 @@ const itemSchema = new mongoose.Schema(
     status: { type: String, enum: ['PENDING', 'REGISTERED'], default: 'PENDING' },
     batchId: mongoose.Schema.Types.ObjectId,
     movementId: mongoose.Schema.Types.ObjectId,
-    receivedOn: String,
-    expiryOn: { type: String, default: null },
+    receivedOn: { type: String, match: ISO_DATE_REGEX },
+    expiryOn: { type: String, default: null, match: ISO_DATE_REGEX },
     registeredAt: Date,
-    registeredBy: mongoose.Schema.Types.ObjectId
+    registeredBy: mongoose.Schema.Types.ObjectId,
+    deletedAt: { type: Date, default: null },
+    deletedBy: mongoose.Schema.Types.ObjectId
   },
   options
 );
-itemSchema.index({ groupId: 1, materialId: 1 }, { unique: true });
+itemSchema.index({ groupId: 1, _id: 1 });
+itemSchema.index({ groupId: 1, status: 1 });
 itemSchema.index({ supplierInvoiceId: 1, status: 1 });
 itemSchema.index({ batchId: 1 }, { unique: true, sparse: true });
+itemSchema.index({ movementId: 1 }, { sparse: true });
 const invoiceSchema = new mongoose.Schema(
   {
     groupId: { type: mongoose.Schema.Types.ObjectId, required: true },
@@ -67,6 +95,20 @@ const invoiceSchema = new mongoose.Schema(
     itemCount: { type: Number, required: true },
     registeredCount: { type: Number, default: 0 },
     subtotal: { type: mongoose.Schema.Types.Decimal128, required: true },
+    paidAmount: {
+      type: mongoose.Schema.Types.Decimal128,
+      default: () => mongoose.Types.Decimal128.fromString('0')
+    },
+    paymentMethod: {
+      type: String,
+      enum: ['CREDIT', 'CASH', 'BANK_TRANSFER', 'INSTAPAY', 'WALLET'],
+      default: 'CREDIT'
+    },
+    paymentStatus: {
+      type: String,
+      enum: ['UNPAID', 'PARTIALLY_PAID', 'PAID'],
+      default: 'UNPAID'
+    },
     currency: { type: String, default: 'EGP' },
     splitVersion: { type: Number, required: true },
     createdBy: mongoose.Schema.Types.ObjectId
@@ -74,6 +116,8 @@ const invoiceSchema = new mongoose.Schema(
   options
 );
 invoiceSchema.index({ groupId: 1, supplierId: 1, splitVersion: 1 }, { unique: true });
+invoiceSchema.index({ supplierId: 1, status: 1, createdAt: -1 });
+invoiceSchema.index({ supplierId: 1, status: 1, subtotal: 1, createdAt: -1 });
 invoiceSchema.index({ status: 1, createdAt: -1, _id: -1 });
 export const PurchaseGroup =
   mongoose.models.PurchaseGroup ?? mongoose.model('PurchaseGroup', groupSchema);

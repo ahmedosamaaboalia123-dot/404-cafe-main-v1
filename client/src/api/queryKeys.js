@@ -4,7 +4,7 @@ const entityKeys = (name) => ({
   lists: () => [name, "list"],
   list: (params = {}) => [name, "list", stableParams(params)],
   details: () => [name, "detail"],
-  detail: (id, include) => [name, "detail", String(id), include || null],
+  detail: (id, params) => params ? [name, "detail", String(id), typeof params === 'object' ? stableParams(params) : params] : [name, "detail", String(id)],
 });
 
 export const queryKeys = {

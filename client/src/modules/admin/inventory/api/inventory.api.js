@@ -15,9 +15,9 @@ export const INVENTORY_ENDPOINTS = Object.freeze({
 });
 
 export const inventoryApi = {
-  async screen(params = {}) { return unwrapData(await v1Client.get(INVENTORY_ENDPOINTS.screen, { params: normalizePageParams(params) })); },
+  async screen(params = {}) { return unwrapData(await v1Client.get(INVENTORY_ENDPOINTS.screen, { params: normalizePageParams(params, { allowLargeLimit: true }) })); },
   async create(body, idempotencyKey) { return unwrapData(await v1Client.post(INVENTORY_ENDPOINTS.create, body, { headers: operationHeaders({ idempotencyKey }) })); },
-  async details(id, include = ["batches", "movements"]) { return unwrapData(await v1Client.get(INVENTORY_ENDPOINTS.details(id), { params: { include: include.join(",") } })); },
+  async details(id, include = ["batches", "movements", "affectedProducts"], query = {}) { return unwrapData(await v1Client.get(INVENTORY_ENDPOINTS.details(id), { params: { include: include.join(","), ...query } })); },
   async update(id, body, idempotencyKey) { return unwrapData(await v1Client.patch(INVENTORY_ENDPOINTS.details(id), body, { headers: operationHeaders({ idempotencyKey }) })); },
   async deleteMaterial(id, body, idempotencyKey) { return unwrapData(await v1Client.delete(INVENTORY_ENDPOINTS.details(id), { data: body, headers: operationHeaders({ idempotencyKey }) })); },
   async withdraw(id, body, idempotencyKey) { return unwrapData(await v1Client.post(INVENTORY_ENDPOINTS.withdraw(id), body, { headers: operationHeaders({ idempotencyKey }) })); },

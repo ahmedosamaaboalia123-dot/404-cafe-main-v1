@@ -5,7 +5,7 @@ export async function nextSequence(name, context = {}) {
   const counter = await model.findOneAndUpdate(
     { _id: name },
     { $inc: { value: 1 } },
-    { upsert: true, new: true, session: context.session, setDefaultsOnInsert: true }
+    { upsert: true, new: true, setDefaultsOnInsert: true }
   );
   return counter.value;
 }

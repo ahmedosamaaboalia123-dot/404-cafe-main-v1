@@ -76,6 +76,11 @@ export const AUTH_PERMISSIONS = Object.freeze({
   REPORTS_EXPORT: 'reports.export',
   AUDIT_READ: 'audit.read',
   AUDIT_EXPORT: 'audit.export',
+  BACKUPS_READ: 'backups.read',
+  BACKUPS_CREATE: 'backups.create',
+  BACKUPS_VERIFY: 'backups.verify',
+  BACKUPS_RESTORE: 'backups.restore',
+  BACKUPS_DELETE: 'backups.delete',
   NOTIFICATIONS_READ: 'notifications.read',
   MEDIA_READ: 'media.read',
   MEDIA_UPLOAD: 'media.upload'

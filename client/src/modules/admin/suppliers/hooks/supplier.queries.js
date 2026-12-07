@@ -12,3 +12,17 @@ export function useSupplierDetailsQuery(id) {
 export function useSupplierEntriesQuery(id, params) {
   return useQuery({ queryKey: ["suppliers", "entries", String(id), params], queryFn: async () => toSupplierEntries(await suppliersApi.entries(id, params)), enabled: Boolean(id), placeholderData: (previous) => previous });
 }
+export function useSupplierOptionsQuery(search) {
+  return useQuery({
+    queryKey: ["suppliers", "options", search],
+    queryFn: async () => {
+      const res = await suppliersApi.options({ search, limit: 30 });
+      return (res ?? []).map((s) => ({
+        value: s.id,
+        label: s.name,
+        description: `${s.contactPerson} - ${s.phone}`
+      }));
+    },
+    staleTime: 60 * 1000
+  });
+}

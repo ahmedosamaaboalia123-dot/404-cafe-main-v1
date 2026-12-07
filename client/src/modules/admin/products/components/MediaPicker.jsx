@@ -1,12 +1,10 @@
 import { useEffect, useState } from "react";
-import { Image as ImageIcon, Upload, Check } from "lucide-react";
+import { Image as ImageIcon, Upload, Check, Crop } from "lucide-react";
 import { AsyncState, ServerPagination } from "@/shared/components";
 import { toMediaContentSrc } from "../api/media.api";
 import { toMediaAsset, useMediaDetails, useMediaList, useUploadMedia } from "../hooks/media.hooks";
 import "./MediaPicker.css";
 
-// Backend contract: GET /media/:id -> { asset, signed: { url, exp }, directUrl }
-// Images hosted in the cloud arrive with their secure_url, so no lookup is needed.
 function pickSigned(details) {
   if (!details || typeof details !== "object") return null;
   const direct = details.directUrl || details.asset?.url;
@@ -14,7 +12,6 @@ function pickSigned(details) {
   return toMediaContentSrc(details.signed);
 }
 
-// Backend contract: POST /media/uploads -> 201 { asset: { id, url, version, ... } }
 function extractUploaded(data) {
   const asset = data?.asset || {};
   const id = asset.id;
@@ -22,8 +19,75 @@ function extractUploaded(data) {
   return { id: String(id), url: asset.url || null, version: Number(asset.version ?? 0) };
 }
 
-export function ProductThumb({ imageId, url }) {
-  const direct = url || null;
+/**
+ * PRD-U14: Client-side 1:1 square crop + WebP conversion via HTML5 Canvas.
+ */
+async function cropToSquareWebp(sourceFile, targetSize = 600) {
+  if (
+    typeof document === "undefined" ||
+    typeof Image === "undefined" ||
+    typeof URL?.createObjectURL !== "function"
+  ) {
+    return sourceFile;
+  }
+  return new Promise((resolve) => {
+    const objectUrl = URL.createObjectURL(sourceFile);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        URL.revokeObjectURL(objectUrl);
+        const side = Math.min(img.naturalWidth || img.width, img.naturalHeight || img.height);
+        if (!side) {
+          resolve(sourceFile);
+          return;
+        }
+        const sx = Math.floor(((img.naturalWidth || img.width) - side) / 2);
+        const sy = Math.floor(((img.naturalHeight || img.height) - side) / 2);
+        const outDim = Math.min(side, targetSize);
+        const canvas = document.createElement("canvas");
+        canvas.width = outDim;
+        canvas.height = outDim;
+        const ctx = canvas.getContext("2d");
+        if (!ctx || typeof canvas.toBlob !== "function") {
+          resolve(sourceFile);
+          return;
+        }
+        ctx.drawImage(img, sx, sy, side, side, 0, 0, outDim, outDim);
+        canvas.toBlob(
+          (blob) => {
+            if (!blob) {
+              resolve(sourceFile);
+              return;
+            }
+            const baseName = (sourceFile.name || "product").replace(/\.[^.]+$/, "");
+            const croppedFile = new File([blob], `${baseName}-1x1.webp`, {
+              type: "image/webp",
+              lastModified: Date.now(),
+            });
+            resolve(croppedFile);
+          },
+          "image/webp",
+          0.88
+        );
+      } catch {
+        resolve(sourceFile);
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      resolve(sourceFile);
+    };
+    img.src = objectUrl;
+  });
+}
+
+export function ProductThumb({ imageId, url, resolveSigned = false }) {
+  // PRD-U15: Pre-project direct content URL to prevent N+1 useMediaDetails requests per table row
+  const direct =
+    url ||
+    (!resolveSigned && imageId
+      ? `/api/v1/media/${encodeURIComponent(String(imageId))}/content`
+      : null);
   const detailsQuery = useMediaDetails(!direct && imageId ? imageId : undefined);
   if (!direct && !imageId) {
     return (
@@ -35,7 +99,7 @@ export function ProductThumb({ imageId, url }) {
   if (direct) {
     return (
       <span className="product-thumb">
-        <img src={direct} alt="صورة المنتج" loading="lazy" />
+        <img src={direct} alt="صورة المنتج" loading="lazy" decoding="async" />
       </span>
     );
   }
@@ -56,7 +120,7 @@ export function ProductThumb({ imageId, url }) {
   }
   return (
     <span className="product-thumb">
-      <img src={src} alt="صورة المنتج" loading="lazy" />
+      <img src={src} alt="صورة المنتج" loading="lazy" decoding="async" />
     </span>
   );
 }
@@ -88,8 +152,12 @@ export default function MediaPicker({ value, onChange, imageUrl = null }) {
   const [fileError, setFileError] = useState("");
   const [page, setPage] = useState(1);
   const [selectedId, setSelectedId] = useState(value ? String(value) : "");
+  const [isDragging, setIsDragging] = useState(false);
+  const [cropSquare, setCropSquare] = useState(true);
 
-  const listQuery = useMediaList(tab === "existing" ? { status: "READY", page, limit: 10 } : { status: "READY", page: 1, limit: 10 });
+  const listQuery = useMediaList(
+    tab === "existing" ? { status: "READY", page, limit: 10 } : { status: "READY", page: 1, limit: 10 }
+  );
   const upload = useUploadMedia();
 
   useEffect(() => {
@@ -106,21 +174,40 @@ export default function MediaPicker({ value, onChange, imageUrl = null }) {
     return () => URL.revokeObjectURL(url);
   }, [file]);
 
-  const pickFile = (event) => {
+  const validateAndPrepareFile = async (rawFile) => {
     upload.resetAttempt();
     setFileError("");
-    const next = event.target.files?.[0];
-    if (!next) return;
+    if (!rawFile) return;
     const allowed = ["image/jpeg", "image/png", "image/webp"];
-    if (!allowed.includes(next.type)) {
+    if (!allowed.includes(rawFile.type)) {
       setFileError("الصيغة غير مدعومة — استخدم jpeg أو png أو webp");
       return;
     }
-    if (next.size > 2 * 1024 * 1024) {
-      setFileError("حجم الصورة أكبر من 2MB");
+    if (rawFile.size > 4 * 1024 * 1024) {
+      setFileError("حجم الصورة أكبر من 4MB");
       return;
     }
-    setFile(next);
+    const prepared = cropSquare ? await cropToSquareWebp(rawFile, 600) : rawFile;
+    if (prepared.size > 2 * 1024 * 1024) {
+      setFileError("حجم الصورة بعد المعالجة أكبر من 2MB");
+      return;
+    }
+    setFile(prepared);
+  };
+
+  const pickFile = (event) => {
+    const next = event.target.files?.[0];
+    validateAndPrepareFile(next);
+  };
+
+  const handleDrop = (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    setIsDragging(false);
+    const dropped = event.dataTransfer?.files?.[0];
+    if (dropped) {
+      validateAndPrepareFile(dropped);
+    }
   };
 
   const submitUpload = () => {
@@ -137,7 +224,6 @@ export default function MediaPicker({ value, onChange, imageUrl = null }) {
           return;
         }
         setFile(null);
-        // `fresh` lets the parent drop the remote copy if the product save fails.
         onChange?.(uploaded.id, { fresh: true, url: uploaded.url, version: uploaded.version });
       },
     });
@@ -154,14 +240,18 @@ export default function MediaPicker({ value, onChange, imageUrl = null }) {
           <ProductThumb imageId={currentValue} url={imageUrl} />
           <div>
             <strong>صورة مختارة</strong>
-            <small>معرف: {currentValue}</small>
+            <small className="tabular-nums">معرف: {currentValue}</small>
           </div>
-          <button type="button" className="media-picker__clear" onClick={() => onChange?.(null, { fresh: false, url: null })}>
+          <button
+            type="button"
+            className="media-picker__clear"
+            onClick={() => onChange?.(null, { fresh: false, url: null })}
+          >
             إزالة الصورة
           </button>
         </div>
       ) : (
-        <p className="media-picker__hint">لا توجد صورة مختارة — ارفع جديدة أو اختر من الجاهزة.</p>
+        <p className="media-picker__hint">لا توجد صورة مختارة — اسحب وأفلت صورة أو اختر من الجاهزة.</p>
       )}
 
       <div className="media-picker__tabs" role="tablist" aria-label="مصدر الصورة">
@@ -187,14 +277,31 @@ export default function MediaPicker({ value, onChange, imageUrl = null }) {
 
       {tab === "upload" ? (
         <div className="media-picker__pane">
-          <label className="media-picker__file">
+          <label
+            className={`media-picker__file ${isDragging ? "is-dragging" : ""}`}
+            onDragOver={(event) => {
+              event.preventDefault();
+              setIsDragging(true);
+            }}
+            onDragLeave={() => setIsDragging(false)}
+            onDrop={handleDrop}
+          >
             <Upload size={16} />
-            <span>اختيار صورة (jpeg/png/webp حتى 2MB)</span>
+            <span>اسحب وأفلت الصورة هنا أو اضغط للاختيار (JPEG / PNG / WebP)</span>
             <input type="file" accept="image/jpeg,image/png,image/webp" onChange={pickFile} />
+          </label>
+          <label className="media-picker__crop-toggle">
+            <input
+              type="checkbox"
+              checked={cropSquare}
+              onChange={(event) => setCropSquare(event.target.checked)}
+            />
+            <Crop size={14} />
+            <span>قص تلقائي مربع متناسق 1:1 وضغط WebP للمنيو</span>
           </label>
           {localUrl && (
             <div className="media-picker__preview">
-              <img src={localUrl} alt="معاينة محلية" />
+              <img src={localUrl} alt="معاينة محلية 1:1" />
             </div>
           )}
           {(fileError || upload.isError) && (
@@ -202,7 +309,12 @@ export default function MediaPicker({ value, onChange, imageUrl = null }) {
               {fileError || upload.error?.message || "تعذر رفع الصورة"}
             </p>
           )}
-          <button type="button" className="media-picker__primary" disabled={!file || upload.isPending} onClick={submitUpload}>
+          <button
+            type="button"
+            className="media-picker__primary"
+            disabled={!file || upload.isPending}
+            onClick={submitUpload}
+          >
             {upload.isPending ? "جاري الرفع..." : "رفع واختيار"}
           </button>
         </div>
@@ -227,13 +339,18 @@ export default function MediaPicker({ value, onChange, imageUrl = null }) {
                   aria-pressed={selectedId === String(asset.id)}
                 >
                   <ProductThumb imageId={String(asset.id)} url={asset.url} />
-                  <small>#{asset.assetNo || String(asset.id).slice(-6)}</small>
+                  <small className="tabular-nums">#{asset.assetNo || String(asset.id).slice(-6)}</small>
                   <span>{asset.statusLabel || "جاهزة"}</span>
                 </button>
               ))}
             </div>
           </AsyncState>
-          <ServerPagination meta={listQuery.data?.pageMeta} onPageChange={setPage} disabled={listQuery.isFetching} label="صورة" />
+          <ServerPagination
+            meta={listQuery.data?.pageMeta}
+            onPageChange={setPage}
+            disabled={listQuery.isFetching}
+            label="صورة"
+          />
           <ExistingPreview mediaId={selectedId} url={selectedAsset?.url} />
           <button
             type="button"

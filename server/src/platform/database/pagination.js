@@ -1,9 +1,11 @@
 import { ApiError } from '../http/api-error.js';
 
-export function parsePage(query = {}) {
+export function parsePage(query = {}, options = {}) {
   const page = Number(query.page ?? 1);
   const limit = Number(query.limit ?? 10);
-  if (!Number.isInteger(page) || page < 1 || !Number.isInteger(limit) || limit < 1 || limit > 10) {
+  const maxLimit = Number(options.maxLimit ?? 100);
+  // ADR-04 & EMP-U11: Support dynamic pagination up to 100 while keeping limit > 10 configurable
+  if (!Number.isInteger(page) || page < 1 || !Number.isInteger(limit) || limit < 1 || limit > maxLimit) {
     throw new ApiError({
       code: 'INVALID_PAGINATION',
       status: 422,

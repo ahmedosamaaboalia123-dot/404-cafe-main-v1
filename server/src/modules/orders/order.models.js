@@ -62,12 +62,38 @@ const orderSchema = new mongoose.Schema(
     eventSequence: { type: Number, required: true, default: 0 },
     invoiceRevision: { type: Number, required: true, default: 1 },
     cancellationReason: String,
-    operationRequestId: mongoose.Schema.Types.ObjectId
+    operationRequestId: mongoose.Schema.Types.ObjectId,
+    // PRP-F15 & PRP-F16: Allergy safety alerts and prep duration telemetry
+    hasAllergyAlert: { type: Boolean, default: false },
+    allergyNotes: String,
+    preparedAt: Date,
+    prepDurationSeconds: Number,
+    // PRP-D09: Direct table number snapshot eliminating cross-table lookups (O(1))
+    tableNumber: String,
+    // PRP-F14: Rush / VIP priority flags for kitchen prioritization
+    isRush: { type: Boolean, default: false },
+    priority: { type: String, enum: ['NORMAL', 'RUSH', 'VIP'], default: 'NORMAL' }
   },
   { timestamps: true, versionKey: 'version', optimisticConcurrency: true }
 );
 orderSchema.index({ status: 1, fulfillmentType: 1, createdAt: -1, _id: -1 });
+// PRP-D01: Ascending compound FIFO index strictly matching KDS preparation queue
+orderSchema.index({ status: 1, fulfillmentType: 1, createdAt: 1, _id: 1 });
+// PRP-D13: Unindexed realtime synchronization sort elimination
+orderSchema.index({ status: 1, createdAt: 1, _id: 1 });
+// PRP-F14: Rush / VIP priority index for KDS queue escalation
+orderSchema.index({ isRush: -1, priority: -1, createdAt: 1 });
+// PRP-D07: Smart Partial Index exclusively indexing active orders in RAM cache
+orderSchema.index(
+  { status: 1, createdAt: 1, _id: 1 },
+  {
+    name: 'idx_orders_active_kds_partial',
+    partialFilterExpression: { status: { $in: ['CONFIRMED', 'PREPARING', 'READY'] } }
+  }
+);
 orderSchema.index({ customerPhone: 1, createdAt: -1, _id: -1 });
+orderSchema.index({ customerId: 1, createdAt: -1, _id: -1 });
+orderSchema.index({ assignedDelegateId: 1, status: 1, createdAt: -1 });
 orderSchema.index({ tableSessionId: 1, createdAt: -1 });
 orderSchema.index({ operationRequestId: 1 }, { unique: true, sparse: true });
 
@@ -92,6 +118,7 @@ const itemSchema = new mongoose.Schema(
       }
     ],
     quantity: { type: Number, required: true, min: 1 },
+    roundNumber: { type: Number, required: true, default: 1, min: 1 },
     lineSubtotal: money,
     actualInventoryCost: money,
     actualProfit: money,
@@ -104,12 +131,19 @@ const itemSchema = new mongoose.Schema(
       default: 'PREPARING'
     },
     cancellationReason: String,
-    operationRequestId: mongoose.Schema.Types.ObjectId
+    operationRequestId: mongoose.Schema.Types.ObjectId,
+    // PRP-F15 & PRP-F16: Item allergy warnings and individual prep telemetry
+    allergens: [String],
+    hasAllergyAlert: { type: Boolean, default: false },
+    preparedAt: Date,
+    prepDurationSeconds: Number
   },
   { timestamps: true, versionKey: 'version', optimisticConcurrency: true }
 );
 itemSchema.index({ orderId: 1, lineNo: 1 }, { unique: true });
 itemSchema.index({ orderId: 1, status: 1, _id: 1 });
+itemSchema.index({ orderId: 1, roundNumber: 1, status: 1 });
+itemSchema.index({ roundNumber: 1, status: 1, createdAt: 1 });
 
 const immutableHooks = (schema, name) => {
   for (const hook of [
@@ -161,6 +195,8 @@ const itemEventSchema = new mongoose.Schema(
   { timestamps: { createdAt: true, updatedAt: false }, versionKey: false }
 );
 itemEventSchema.index({ orderItemId: 1, sequence: 1 });
+// PRP-D10: Reverse compound index for instantaneous O(log N) full ticket item event timeline lookup
+itemEventSchema.index({ orderId: 1, sequence: 1 });
 immutableHooks(itemEventSchema, 'ORDER_ITEM_STATUS_EVENT');
 
 export const Order = mongoose.models.Order ?? mongoose.model('Order', orderSchema);

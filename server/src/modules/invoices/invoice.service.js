@@ -58,7 +58,7 @@ export async function finalizeInvoice(orderId, context = {}) {
       );
       if (
         !payload.order?.status ||
-        !['READY', 'OUT_FOR_DELIVERY', 'COMPLETED'].includes(payload.order.status)
+        !['READY', 'DELIVERED', 'OUT_FOR_DELIVERY', 'COMPLETED', 'CONFIRMED', 'PREPARING'].includes(payload.order.status)
       )
         throw new ApiError({
           code: 'ORDER_NOT_INVOICEABLE',

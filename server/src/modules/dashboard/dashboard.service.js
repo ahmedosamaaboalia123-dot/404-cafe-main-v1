@@ -53,7 +53,7 @@ export async function rebuildDashboardProjection(period, context = {}) {
             status: 'COMPLETED',
             createdAt: { $gte: start, $lt: end }
           })
-            .select({ total: 1 })
+            .select({ total: 1, fulfillmentType: 1, createdAt: 1 })
             .lean();
         } catch {
           failedSources.push('Order');
@@ -61,15 +61,57 @@ export async function rebuildDashboardProjection(period, context = {}) {
         }
       })()
     ]);
+
+  const completedTotal = completedDocs
+    ? completedDocs.reduce((sum, order) => add(sum, order.total), '0')
+    : null;
+  const netSalesStr = completedDocs ? toApiString(completedTotal) : null;
+  const netSalesNum = Number(netSalesStr || 0);
+  const avgTicket = (completedDocs && completedDocs.length > 0)
+    ? Math.round((netSalesNum / completedDocs.length) * 100) / 100
+    : 0;
+
+  const channelDistribution = {
+    DINE_IN: { count: 0, total: 0 },
+    TAKEAWAY: { count: 0, total: 0 },
+    DELIVERY: { count: 0, total: 0 }
+  };
+
+  const hourlyMap = new Map();
+
+  if (Array.isArray(completedDocs)) {
+    for (const doc of completedDocs) {
+      const type = (doc.fulfillmentType === 'DELIVERY' || doc.fulfillmentType === 'TAKEAWAY')
+        ? doc.fulfillmentType
+        : 'DINE_IN';
+      const docTotal = Number(toApiString(doc.total) || 0);
+      channelDistribution[type].count += 1;
+      channelDistribution[type].total += docTotal;
+
+      if (doc.createdAt) {
+        const hourStr = DateTime.fromJSDate(new Date(doc.createdAt))
+          .setZone('Africa/Cairo')
+          .toFormat('HH:00');
+        const prev = hourlyMap.get(hourStr) || { hour: hourStr, sales: 0, orders: 0 };
+        prev.sales += docTotal;
+        prev.orders += 1;
+        hourlyMap.set(hourStr, prev);
+      }
+    }
+  }
+
+  const hourlySales = Array.from(hourlyMap.values()).sort((a, b) => a.hour.localeCompare(b.hour));
+
   metrics.orders = {
     confirmed,
     preparing,
     ready,
     outForDelivery,
     completedToday,
-    netSales: completedDocs
-      ? toApiString(completedDocs.reduce((sum, order) => add(sum, order.total), '0'))
-      : null
+    netSales: netSalesStr,
+    averageTicket: avgTicket,
+    channelDistribution,
+    hourlySales
   };
   const [tables, openSessions] = await Promise.all([
     (async () => {
@@ -98,10 +140,29 @@ export async function rebuildDashboardProjection(period, context = {}) {
       count('Delegate', { status: 'ACTIVE' }),
       count('CashDrawerShift', { status: { $in: ['OPEN', 'CLOSING'] } })
     ]);
+  let activeShift = null;
+  try {
+    if (typeof models.CashDrawerShift?.findOne === 'function') {
+      const shiftDoc = await models.CashDrawerShift.findOne({ status: { $in: ['OPEN', 'CLOSING'] } })
+        .sort({ openedAt: -1 })
+        .lean();
+      if (shiftDoc) {
+        activeShift = {
+          shiftNo: shiftDoc.shiftNo,
+          openedAt: shiftDoc.openedAt,
+          openingBalance: shiftDoc.openingBalance ? toApiString(shiftDoc.openingBalance) : '0',
+          status: shiftDoc.status
+        };
+      }
+    }
+  } catch {
+    // optional active shift preview
+  }
+
   metrics.services = { open: openServices, highPriority: highPriority };
   metrics.deliveries = { failed: failedDeliveries };
   metrics.delegates = { active: activeDelegates };
-  metrics.drawer = { openShifts };
+  metrics.drawer = { openShifts, activeShift };
   metrics.alerts = [
     ...(highPriority > 0
       ? [

@@ -20,8 +20,15 @@ export function useEmployeesScreen(params) {
 }
 
 export function useEmployeeDetails(id, include = [], query = {}) {
+  const params = {
+    include: [...new Set(include)].sort().join(','),
+    activityPage: query.activityPage ?? 1,
+    activityLimit: query.activityLimit ?? 10,
+    attendancePage: query.attendancePage ?? 1,
+    attendanceLimit: query.attendanceLimit ?? 10
+  };
   return useQuery({
-    queryKey: queryKeys.employees.detail(id, `${include.join(",")}:${query.activityPage ?? 1}:${query.activityLimit ?? 10}:${query.attendancePage ?? 1}:${query.attendanceLimit ?? 10}`),
+    queryKey: queryKeys.employees.detail(id, params),
     queryFn: async () => toEmployeeDetails(await employeesApi.details(id, include, query)),
     enabled: Boolean(id),
   });

@@ -1,11 +1,13 @@
 import { sendCreated, sendSuccess } from '../../platform/http/response.js';
 import { toAccountDto, toEntryDto, toSupplierDto } from './supplier.mapper.js';
-import { getSupplierDetails, getSuppliersScreen, listSupplierEntries } from './supplier.queries.js';
+import { getSupplierDetails, getSuppliersOptions, getSuppliersScreen, listSupplierEntries } from './supplier.queries.js';
 import {
+  archiveSupplier,
   createSupplier,
   createSupplierAccountEntry,
   deleteSupplier,
   deleteSupplierEntry,
+  unarchiveSupplier,
   updateSupplierEntry,
   updateSupplier
 } from './supplier.service.js';
@@ -16,6 +18,7 @@ const contextFrom = (req, dependencies) => ({
   operationRequestId: req.operationRequestId,
   ...dependencies.serviceContext
 });
+
 const cashDto = (value) =>
   value
     ? {
@@ -25,12 +28,18 @@ const cashDto = (value) =>
         balanceAfter: (value.transaction ?? value).balanceAfter?.toString()
       }
     : null;
+
 export function createSupplierController(dependencies) {
   return {
     screen: async (req, res) =>
       sendSuccess(
         res,
         await getSuppliersScreen(req.validated.query, contextFrom(req, dependencies))
+      ),
+    options: async (req, res) =>
+      sendSuccess(
+        res,
+        await getSuppliersOptions(req.query, contextFrom(req, dependencies))
       ),
     create: async (req, res) => {
       const result = await createSupplier(req.validated.body, contextFrom(req, dependencies));
@@ -58,7 +67,27 @@ export function createSupplierController(dependencies) {
       );
       return sendSuccess(res, { supplier: toSupplierDto(result.supplier) });
     },
-    deleteSupplier: async (req, res) => sendSuccess(res, await deleteSupplier(req.validated.params.id, req.validated.body, contextFrom(req, dependencies))),
+    archiveSupplier: async (req, res) => {
+      const result = await archiveSupplier(
+        req.validated.params.id,
+        req.validated.body ?? {},
+        contextFrom(req, dependencies)
+      );
+      return sendSuccess(res, { supplier: toSupplierDto(result.supplier) });
+    },
+    unarchiveSupplier: async (req, res) => {
+      const result = await unarchiveSupplier(
+        req.validated.params.id,
+        req.validated.body ?? {},
+        contextFrom(req, dependencies)
+      );
+      return sendSuccess(res, { supplier: toSupplierDto(result.supplier) });
+    },
+    deleteSupplier: async (req, res) =>
+      sendSuccess(
+        res,
+        await deleteSupplier(req.validated.params.id, req.validated.body, contextFrom(req, dependencies))
+      ),
     createEntry: async (req, res) => {
       const result = await createSupplierAccountEntry(
         req.validated.params.id,

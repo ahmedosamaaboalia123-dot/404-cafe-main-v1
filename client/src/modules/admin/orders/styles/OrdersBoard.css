@@ -1,0 +1,396 @@
+/* ══════════════════════════════════════════════════════════════════
+   OrdersBoard.css - Online & Takeaway Order Board Styling
+   Unified with TablesScreen visual language (Card-Grid, Stats, Tabular Nums)
+   ══════════════════════════════════════════════════════════════════ */
+
+.orders-board-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm, 12px);
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 10px 16px;
+  font-family: var(--font-family, system-ui, -apple-system, sans-serif);
+  box-sizing: border-box;
+}
+
+.orders-board-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.btn-new-order-top {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 0 16px;
+  border: none;
+  border-radius: 8px;
+  background: #593215;
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  box-shadow: 0 2px 6px rgba(89, 50, 21, 0.2);
+}
+
+.btn-new-order-top:hover {
+  background: #44240d;
+}
+
+/* ── Summary Stats Row (Matching tables-stats-row) ── */
+.orders-stats-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+
+.orders-stat-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 12px;
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  text-align: center;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+}
+
+.orders-stat-card--total {
+  border-right: 4px solid #111827;
+}
+
+.orders-stat-card--preparing {
+  border-right: 4px solid #f59e0b;
+}
+
+.orders-stat-card--ready {
+  border-right: 4px solid #10b981;
+}
+
+.orders-stat-card--delegate {
+  border-right: 4px solid #8b5cf6;
+}
+
+.orders-stat-value {
+  font-size: 20px;
+  font-weight: 800;
+  color: #111827;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.orders-stat-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: #6b7280;
+}
+
+/* ── Toolbar: Filter Tabs + Search ── */
+.orders-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.orders-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.orders-tab {
+  padding: 6px 14px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #4b5563;
+  transition: all 0.15s ease;
+  font-family: inherit;
+}
+
+.orders-tab:hover {
+  background: #f9fafb;
+  color: #111827;
+}
+
+.orders-tab.active {
+  background: #111827;
+  color: #ffffff;
+  border-color: #111827;
+}
+
+.orders-search-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 260px;
+}
+
+.orders-search-icon {
+  position: absolute;
+  right: 10px;
+  color: #9ca3af;
+  pointer-events: none;
+}
+
+.orders-search-input {
+  width: 100%;
+  height: 36px;
+  padding: 0 32px 0 10px;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  background: #ffffff;
+  font-family: inherit;
+  font-size: 12px;
+  color: #111827;
+  box-sizing: border-box;
+}
+
+.orders-search-input:focus {
+  outline: none;
+  border-color: #593215;
+  box-shadow: 0 0 0 2px rgba(89, 50, 21, 0.1);
+}
+
+/* ── Cards Grid (Matching tables-grid) ── */
+.orders-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 12px;
+  padding: 2px 0;
+}
+
+/* ── Order Card Base ── */
+.order-board-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 12px;
+  min-height: 140px;
+  background: #ffffff;
+  border: 2px solid #e5e7eb;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  text-align: right;
+  font-family: inherit;
+  box-sizing: border-box;
+}
+
+.order-board-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06);
+}
+
+/* Status Variations */
+.order-board-card--new {
+  border: 2px dashed #10b981;
+  background: #f0fdf4;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: #047857;
+}
+
+.order-board-card--new:hover {
+  background: #dcfce7;
+  border-color: #059669;
+}
+
+.order-board-card--new-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: #dcfce7;
+  color: #059669;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.order-board-card--new-text {
+  font-size: 13px;
+  font-weight: 800;
+  color: #065f46;
+}
+
+.order-board-card--preparing {
+  border-color: #f59e0b;
+  background: #fffdf5;
+}
+
+.order-board-card--ready {
+  border-color: #10b981;
+  background: #f7fef9;
+}
+
+.order-board-card--delegate {
+  border-color: #8b5cf6;
+  background: #faf8ff;
+}
+
+.order-board-card--completed {
+  border-color: #9ca3af;
+  background: #f9fafb;
+}
+
+/* Card Top */
+.order-board-card__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.order-board-card__number {
+  font-size: 16px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: #111827;
+}
+
+.order-board-card__badges {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.order-board-badge {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+
+.order-board-badge--type {
+  background: #f3f4f6;
+  color: #4b5563;
+}
+
+.order-board-badge--preparing {
+  background: #fef3c7;
+  color: #b45309;
+  border: 1px solid #fde68a;
+}
+
+.order-board-badge--ready {
+  background: #dcfce7;
+  color: #047857;
+  border: 1px solid #86efac;
+}
+
+.order-board-badge--delegate {
+  background: #ede9fe;
+  color: #6d28d9;
+  border: 1px solid #ddd6fe;
+}
+
+.order-board-badge--completed {
+  background: #f3f4f6;
+  color: #4b5563;
+  border: 1px solid #e5e7eb;
+}
+
+/* Card Meta */
+.order-board-card__meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  color: #4b5563;
+  margin-bottom: 8px;
+}
+
+.order-board-meta-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.order-board-meta-icon {
+  flex-shrink: 0;
+  color: #9ca3af;
+}
+
+.order-board-customer-name {
+  font-weight: 700;
+  color: #111827;
+}
+
+/* Card Progress & Total */
+.order-board-card__info {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(0, 0, 0, 0.06);
+}
+
+.order-board-pill {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.order-board-pill--ready {
+  background: #dcfce7;
+  color: #047857;
+  border: 1px solid #86efac;
+}
+
+.order-board-pill--total {
+  font-size: 13px;
+  font-weight: 800;
+  color: #8c4a16;
+}
+
+.order-board-empty {
+  grid-column: 1 / -1;
+  min-height: 180px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: #9ca3af;
+  font-size: 13px;
+  font-weight: 600;
+  border: 1px dashed #e5e7eb;
+  border-radius: 8px;
+  padding: 20px;
+  background: #ffffff;
+}
+
+/* Responsive */
+@media (max-width: 860px) {
+  .orders-stats-row {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .orders-grid {
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  }
+}

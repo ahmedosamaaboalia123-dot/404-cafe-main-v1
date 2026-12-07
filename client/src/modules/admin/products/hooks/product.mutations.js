@@ -17,6 +17,7 @@ function useProductMutation(name, mutation, { productId, onSuccess } = {}) {
         queryClient.invalidateQueries({ queryKey: queryKeys.products.all }),
         productId ? queryClient.invalidateQueries({ queryKey: queryKeys.products.detail(productId) }) : Promise.resolve(),
         queryClient.invalidateQueries({ queryKey: queryKeys.catalog }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.materials.all }),
       ]);
       onSuccess?.(data, variables);
     },
@@ -35,6 +36,12 @@ export const useCreateProduct = (options) =>
 
 export const useUpdateProduct = (productId, options) =>
   useProductMutation("product:update", (body, key) => productsApi.update(productId, body, key), { productId, ...options });
+
+export const useBulkUpdateProducts = (options) =>
+  useProductMutation("product:bulk-update", (body, key) => productsApi.bulkUpdate(body, key), options);
+
+export const useImportCatalog = (options) =>
+  useProductMutation("product:import-catalog", (body, key) => productsApi.importCatalog(body, key), options);
 
 export const useCreateProductType = (productId, options) =>
   useProductMutation("product:create-type", (body, key) => productsApi.createType(productId, body, key), { productId, ...options });
@@ -72,11 +79,29 @@ export const useDeleteProduct = (productId, options) =>
 export const useCreateProductAddon = (productId, options) =>
   useProductMutation("product:create-addon", (body, key) => productsApi.createAddon(productId, body, key), { productId, ...options });
 
+export const useCreateCentralAddon = (options) =>
+  useProductMutation("product:create-central-addon", (body, key) => productsApi.createCentralAddon(body, key), options);
+
 export const useUpdateProductAddon = (productId, options) =>
   useProductMutation("product:update-addon", (body, key) => {
     const { addonId, ...payload } = body;
     return productsApi.updateAddon(addonId, payload, key);
   }, { productId, ...options });
+
+export const useDeleteProductAddon = (productId, options) =>
+  useProductMutation("product:delete-addon", (body, key) => {
+    const { addonId } = body;
+    return productsApi.deleteAddon(addonId, key);
+  }, { productId, ...options });
+
+export const useToggleProductAvailability = (options) =>
+  useProductMutation("product:toggle-availability", (body, key) => {
+    const { productId, ...payload } = body;
+    return productsApi.toggleAvailability(productId, payload, key);
+  }, options);
+
+export const useEmergencyMaterialSwap = (options) =>
+  useProductMutation("product:emergency-swap", (body, key) => productsApi.emergencySwap(body, key), options);
 
 export const useReplaceRecipe = (productId, options) =>
   useProductMutation("product:replace-recipe", (body, key) => {

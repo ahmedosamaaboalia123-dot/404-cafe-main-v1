@@ -37,9 +37,11 @@ describe('decimal and pagination primitives', () => {
     expect(compare('999999999999999999.99', '999999999999999999.98')).toBe(1);
   });
 
-  it('enforces ten rows and stable ordering', () => {
+  it('enforces page limit bounds and stable ordering', () => {
     expect(parsePage({})).toEqual({ page: 1, limit: 10 });
-    expect(() => parsePage({ limit: 11 })).toThrow(ApiError);
+    expect(parsePage({ limit: 25 })).toEqual({ page: 1, limit: 25 });
+    expect(() => parsePage({ limit: 101 })).toThrow(ApiError);
+    expect(() => parsePage({ limit: 11 }, { maxLimit: 10 })).toThrow(ApiError);
     expect(appendStableTieBreaker({ createdAt: -1 })).toEqual({ createdAt: -1, _id: -1 });
     expect(buildPageMeta({ page: 2, limit: 10, totalItems: 21, sort: { name: 1 } })).toMatchObject({
       totalPages: 3,

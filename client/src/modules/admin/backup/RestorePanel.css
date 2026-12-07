@@ -1,0 +1,224 @@
+/* 404 Coffee & Restaurant ERP - Disaster Recovery & Backup Panel CSS
+   Conforms strictly to ADR-08 Industrial Sharp 0px Architecture */
+
+.restore-panel {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-md, 16px);
+    padding: var(--space-md, 16px);
+    background: var(--surface-card, #ffffff);
+    border-radius: 0px !important;
+    border: 1px solid var(--border-color, #E5E7EB);
+}
+
+.restore-panel__kpis {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: var(--space-md, 16px);
+}
+
+.restore-kpi-card {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 14px 16px;
+    background: var(--surface-soft, #F8F3ED);
+    border: 1px solid var(--border-color, #E5E7EB);
+    border-radius: 0px !important;
+}
+
+.restore-kpi-card__title {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--text-muted, #6B7280);
+}
+
+.restore-kpi-card__value {
+    font-size: 20px;
+    font-weight: 800;
+    color: var(--text-main, #111827);
+    font-variant-numeric: tabular-nums;
+}
+
+.restore-kpi-card__sub {
+    font-size: 11px;
+    color: #8C786A;
+}
+
+.restore-panel__actions {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border-color, #E5E7EB);
+}
+
+.restore-table-container {
+    overflow-x: auto;
+    border: 1px solid var(--border-color, #E5E7EB);
+    border-radius: 0px !important;
+}
+
+.restore-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+    text-align: right;
+}
+
+.restore-table th {
+    background: var(--surface-soft, #F8F3ED);
+    color: var(--text-main, #111827);
+    font-weight: 700;
+    padding: 10px 14px;
+    border-bottom: 2px solid var(--border-color, #E5E7EB);
+    white-space: nowrap;
+}
+
+.restore-table td {
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border-color, #E5E7EB);
+    color: var(--text-main, #111827);
+    font-variant-numeric: tabular-nums;
+}
+
+.restore-table tr:hover {
+    background: rgba(0, 0, 0, 0.02);
+}
+
+.restore-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    font-size: 11px;
+    font-weight: 700;
+    border-radius: 0px !important;
+    white-space: nowrap;
+}
+
+.restore-badge--worm {
+    background: #FEF3C7;
+    color: #92400E;
+    border: 1px solid #FCD34D;
+}
+
+.restore-badge--unlocked {
+    background: #E5E7EB;
+    color: #374151;
+    border: 1px solid #D1D5DB;
+}
+
+.restore-badge--cloud {
+    background: #D1FAE5;
+    color: #065F46;
+    border: 1px solid #6EE7B7;
+}
+
+.restore-badge--local {
+    background: #EFF6FF;
+    color: #1E40AF;
+    border: 1px solid #93C5FD;
+}
+
+.restore-checksum-chip {
+    font-family: monospace;
+    font-size: 11px;
+    background: #F3F4F6;
+    padding: 2px 6px;
+    border: 1px solid #E5E7EB;
+    border-radius: 0px !important;
+    cursor: pointer;
+}
+
+.restore-btn {
+    border-radius: 0px !important;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+
+/* Modal styles for 3-click disaster recovery */
+.restore-modal-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: rgba(0, 0, 0, 0.65);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 10000;
+    backdrop-filter: blur(2px);
+}
+
+.restore-modal {
+    width: 90%;
+    max-width: 540px;
+    background: #ffffff;
+    border: 2px solid #DC2626;
+    border-radius: 0px !important;
+    box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.4);
+    padding: 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+.restore-modal__header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: #DC2626;
+    font-weight: 800;
+    font-size: 18px;
+    border-bottom: 1px solid #FEE2E2;
+    padding-bottom: 12px;
+}
+
+.restore-modal__warning {
+    background: #FEF2F2;
+    border: 1px solid #FCA5A5;
+    border-radius: 0px !important;
+    padding: 12px 14px;
+    font-size: 12.5px;
+    color: #991B1B;
+    line-height: 1.5;
+}
+
+.restore-modal__step {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.restore-modal__label {
+    font-size: 12px;
+    font-weight: 700;
+    color: #374151;
+}
+
+.restore-modal__input {
+    width: 100%;
+    padding: 8px 12px;
+    border: 1px solid #D1D5DB;
+    border-radius: 0px !important;
+    font-size: 13px;
+    outline: none;
+    box-sizing: border-box;
+}
+
+.restore-modal__input:focus {
+    border-color: #DC2626;
+}
+
+.restore-modal__actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 8px;
+    border-top: 1px solid #E5E7EB;
+    padding-top: 14px;
+}

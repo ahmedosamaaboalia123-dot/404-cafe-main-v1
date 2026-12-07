@@ -1,13 +1,33 @@
 import { ConciergeBell, Droplets, ReceiptText, PartyPopper, TriangleAlert } from "lucide-react";
+import { SERVICE_TYPE_META } from "../constants/serviceTypes";
 
-const services = [
-  { type: "CALL_WAITER", title: "مناداة جرسون", text: "اطلب حضور الجرسون للطاولة", icon: ConciergeBell },
-  { type: "WATER_REQUEST", title: "طلب مياه", text: "اطلب مياه للطاولة", icon: Droplets },
-  { type: "PARTY_SURPRISE", title: "تجهيز مفاجأة حفلة", text: "اطلب تجهيز مفاجأة للطاولة", icon: PartyPopper },
-  { type: "BILL_REQUEST", title: "طلب الحساب", text: "اطلب تجهيز فاتورة الطاولة", icon: ReceiptText },
-  { type: "REPORT_PROBLEM", title: "ظهور مشكلة", text: "أبلغ الجرسون عن مشكلة", icon: TriangleAlert },
-];
+const icons = {
+  CALL_WAITER: ConciergeBell,
+  WATER_REQUEST: Droplets,
+  PARTY_SURPRISE: PartyPopper,
+  BILL_REQUEST: ReceiptText,
+  REPORT_PROBLEM: TriangleAlert,
+};
 
-export default function TableWaiterServicesGrid({ pendingType, onRequest }) {
-  return <div className="waiter-services-grid">{services.map(({ type, title, text, icon: Icon }) => <button key={type} disabled={Boolean(pendingType)} onClick={() => onRequest(type, title)}><Icon/><strong>{pendingType === type ? "جاري الإرسال..." : title}</strong><span>{text}</span></button>)}</div>;
+// TSV-F04: `disabledTypes` lets the page proactively disable unavailable services.
+export default function TableWaiterServicesGrid({ pendingType, onRequest, disabledTypes = [] }) {
+  return (
+    <div className="waiter-services-grid">
+      {Object.entries(SERVICE_TYPE_META).map(([type, { title, text }]) => {
+        const Icon = icons[type];
+        const unavailable = disabledTypes.includes(type);
+        return (
+          <button
+            key={type}
+            disabled={Boolean(pendingType) || unavailable}
+            onClick={() => onRequest(type, title)}
+          >
+            <Icon />
+            <strong>{pendingType === type ? "جاري الإرسال..." : title}</strong>
+            <span>{unavailable && type === "BILL_REQUEST" ? "لا يوجد طلب نشط على الطاولة" : text}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
 }

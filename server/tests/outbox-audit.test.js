@@ -77,7 +77,7 @@ describe('audit and transactional outbox', () => {
     ).rejects.toThrow(/transaction/);
   });
 
-  it('requires the audit write to share a transaction by default', async () => {
+  it('requires the audit write to share a transaction when explicitly required', async () => {
     await expect(
       writeAudit(
         {
@@ -90,7 +90,7 @@ describe('audit and transactional outbox', () => {
           result: 'SUCCESS',
           severity: 'INFO'
         },
-        { auditModel: {} }
+        { auditModel: {}, requireTransaction: true }
       )
     ).rejects.toThrow(/transaction/);
   });

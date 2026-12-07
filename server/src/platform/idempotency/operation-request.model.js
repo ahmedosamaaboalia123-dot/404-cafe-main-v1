@@ -18,6 +18,8 @@ const schema = new mongoose.Schema(
 );
 schema.index({ actorId: 1, scope: 1, key: 1 }, { unique: true });
 schema.index({ status: 1, leaseUntil: 1 });
+// PRP-D11: 48-hour automatic TTL purge index for completed/stale idempotency operation records
+schema.index({ createdAt: 1 }, { expireAfterSeconds: 172800 });
 
 export const OperationRequest =
   mongoose.models.OperationRequest ?? mongoose.model('OperationRequest', schema);

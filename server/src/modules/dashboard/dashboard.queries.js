@@ -33,10 +33,30 @@ export async function getDashboardScreen(filters = {}, context = {}) {
     .sort({ createdAt: -1, _id: -1 })
     .select({ createdAt: 1 })
     .lean();
+
+  let weeklyTrends = [];
+  try {
+    const pastDailies = await models.DashboardDaily.find({})
+      .sort({ period: -1 })
+      .limit(7)
+      .select({ period: 1, 'metrics.orders.netSales': 1, 'metrics.orders.completedToday': 1 })
+      .lean();
+    if (pastDailies?.length) {
+      weeklyTrends = pastDailies.reverse().map((d) => ({
+        period: d.period,
+        netSales: Number(d.metrics?.orders?.netSales || 0),
+        orders: d.metrics?.orders?.completedToday || 0
+      }));
+    }
+  } catch {
+    // optional trends
+  }
+
   return {
     period,
     comparisonPeriod: previousPeriod,
     summary: daily.metrics,
+    weeklyTrends,
     comparison: previous
       ? {
           netSales: previous.metrics?.orders?.netSales ?? null,

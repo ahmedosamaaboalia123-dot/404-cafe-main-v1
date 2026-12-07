@@ -6,11 +6,15 @@ import { createAttendanceRouter } from '../modules/attendance/attendance.routes.
 import { createSupplierRouter } from '../modules/suppliers/supplier.routes.js';
 import { createInventoryRouter } from '../modules/inventory/inventory.routes.js';
 import { createWarningRouter } from '../modules/warnings/warning.routes.js';
-import { getWarningsSummary } from '../modules/warnings/warning.public-service.js';
+import { getWarningsSummary, invalidateWarningsCache } from '../modules/warnings/warning.public-service.js';
 import { createCatalogRouter, createProductRouter } from '../modules/products/product.routes.js';
 import { listProductsByMaterial } from '../modules/products/product.public-service.js';
 import { createPurchaseRouter } from '../modules/purchases/purchase.routes.js';
 import { createPurchaseReturnRouter } from '../modules/purchase-returns/purchase-return.routes.js';
+import {
+  getPurchaseReturnsFinancialSummary,
+  validateReceiptHasNoActiveReturns
+} from '../modules/purchase-returns/purchase-return.public-service.js';
 import {
   createBatchFromPurchase,
   simulateRecipeRequirements,
@@ -40,12 +44,22 @@ import {
   getAssignmentByOrder
 } from '../modules/delivery/delivery.public-service.js';
 import {
+  adminCancelServiceRequest,
+  cancelServiceRequest,
   closeSessionServices,
   createOrderReviewRequest,
-  resolveProposalServices
+  createServiceRequest,
+  getTableServicesStats,
+  rebuildServiceProjections,
+  resolveProposalServices,
+  resolveServiceRequest
 } from '../modules/table-services/table-services.public-service.js';
 import { createTablesRouter } from '../modules/tables/tables.routes.js';
-import { closeSessionForOrder } from '../modules/tables/tables.public-service.js';
+import {
+  closeSessionForOrder,
+  hasActiveOccupiedTables,
+  resolveTableNumbersForOrders
+} from '../modules/tables/tables.public-service.js';
 import { createDeliveryRouter } from '../modules/delivery/delivery.routes.js';
 import { confirmDeliveryReceipt } from '../modules/delivery/delivery.public-service.js';
 import { createCustomerExperienceRouter } from '../modules/customer-experience/customer-experience.routes.js';
@@ -54,35 +68,56 @@ import { createPublicReviewRouter, createReviewRouter } from '../modules/reviews
 import { submitOrderReview } from '../modules/reviews/review.service.js';
 import {
   recordCustomerOrderCompletion,
-  upsertCustomerForOrder
+  revertOrderMetrics,
+  upsertCustomerForOrder,
+  validateCustomerNotBlocked
 } from '../modules/customers/customer.public-service.js';
 import { getOrderReview, listCustomerReviews } from '../modules/reviews/review.public-service.js';
 import { listCustomerOrders } from '../modules/orders/order.public-service.js';
 import { createPreparationRouter } from '../modules/preparation/preparation.routes.js';
+import { createPreparationPort } from '../modules/preparation/preparation.service.js';
 import { createOrderRouter } from '../modules/orders/order.routes.js';
 import {
   applyOrderPaymentSummary,
   getOrderForPayment,
   getOrderInvoicePayload,
-  getOrderPaymentSummary
+  getOrderPaymentSummary,
+  hasUnsettledShiftOrders
 } from '../modules/orders/order.public-service.js';
 import { createPaymentRouter } from '../modules/payments/payment.routes.js';
 import { createInvoiceRouter } from '../modules/invoices/invoice.routes.js';
-import { calculateOrderPaymentSummary } from '../modules/payments/payment.public-service.js';
+import {
+  calculateOrderPaymentSummary,
+  collectCard,
+  collectCash,
+  refundOrderPayments
+} from '../modules/payments/payment.public-service.js';
 import { buildInvoicePreview } from '../modules/invoices/invoice.public-service.js';
 import {
   createSupplierSettlement,
   changeSupplierSettlement,
   hasOpenShiftForEmployee,
   getOpenShiftWarnings,
-  createSourceCashTransaction
+  createSourceCashTransaction,
+  recordOrderRefund,
+  createBatchSourceCashTransactions,
+  getDrawerHealthProbe,
+  getDailyDrawerMetricsForDashboard,
+  getDrawerReportSummary,
+  countSupplierDrawerTransactions
 } from '../modules/drawer/drawer.public-service.js';
 import {
   listSupplierSummaries,
   assertSupplierExists
 } from '../modules/suppliers/supplier.public-service.js';
 import { listByEmployee } from '../modules/attendance/attendance.public-service.js';
-import { getEmployeeNames } from '../modules/employees/employees.public-service.js';
+import {
+  getEmployeeNames,
+  getEmployeeById,
+  hasEmployeePermission,
+  getActiveEmployeesSummary,
+  getEmployeesHealthProbe
+} from '../modules/employees/employees.public-service.js';
 import { listAuditByActor } from '../platform/audit/audit.queries.js';
 import { employeeAuth } from '../platform/auth/employee-auth.middleware.js';
 import { asyncHandler } from '../platform/http/async-handler.js';
@@ -108,7 +143,8 @@ export function createV1Router(dependencies = {}) {
         assertSupplierExists
       },
       warningsPort: dependencies.serviceContext?.warningsPort ?? {
-        getSummary: getWarningsSummary
+        getSummary: getWarningsSummary,
+        onBatchReturned: invalidateWarningsCache
       },
       productsPort: dependencies.serviceContext?.productsPort ?? {
         listByMaterial: listProductsByMaterial
@@ -118,11 +154,21 @@ export function createV1Router(dependencies = {}) {
         createBatch: createBatchFromPurchase,
         lockMaterialSupplierAndUnits
       },
+      purchaseReturnsPort: dependencies.serviceContext?.purchaseReturnsPort ?? {
+        validateReceiptHasNoActiveReturns,
+        getFinancialSummary: getPurchaseReturnsFinancialSummary
+      },
       drawerPort: dependencies.serviceContext?.drawerPort ?? {
         createSupplierSettlement,
         changeSupplierSettlement,
         hasOpenShiftForEmployee,
-        createSourceCashTransaction
+        createSourceCashTransaction,
+        recordOrderRefund,
+        createBatchSourceCashTransactions,
+        getDrawerHealthProbe,
+        getDailyDrawerMetricsForDashboard,
+        getDrawerReportSummary,
+        countSupplierDrawerTransactions
       },
       drawerWarningsPort: dependencies.serviceContext?.drawerWarningsPort ?? {
         getOpenShiftWarnings
@@ -131,15 +177,28 @@ export function createV1Router(dependencies = {}) {
       employeeDirectoryPort: dependencies.serviceContext?.employeeDirectoryPort ?? {
         getNamesByIds: getEmployeeNames
       },
+      employeesPort: dependencies.serviceContext?.employeesPort ?? {
+        getNamesByIds: getEmployeeNames,
+        getById: getEmployeeById,
+        hasPermission: hasEmployeePermission,
+        getActiveSummary: getActiveEmployeesSummary,
+        getHealthProbe: getEmployeesHealthProbe
+      },
       auditPort: dependencies.serviceContext?.auditPort ?? { listByActor: listAuditByActor },
       ordersPort: dependencies.serviceContext?.ordersPort ?? {
         getForPayment: getOrderForPayment,
         applyPaymentSummary: applyOrderPaymentSummary,
         getSummary: getOrderPaymentSummary,
-        getInvoicePayload: getOrderInvoicePayload
+        getInvoicePayload: getOrderInvoicePayload,
+        hasUnsettledShiftOrders
       },
       ordersPaymentPort: dependencies.serviceContext?.ordersPaymentPort ?? {
         summary: calculateOrderPaymentSummary
+      },
+      paymentsPort: dependencies.serviceContext?.paymentsPort ?? {
+        collect: collectCash,
+        collectCard,
+        refund: refundOrderPayments
       },
       ordersInvoicePort: dependencies.serviceContext?.ordersInvoicePort ?? {
         preview: buildInvoicePreview
@@ -149,7 +208,9 @@ export function createV1Router(dependencies = {}) {
       },
       customersPort: dependencies.serviceContext?.customersPort ?? {
         upsertForOrder: upsertCustomerForOrder,
-        recordCompletion: recordCustomerOrderCompletion
+        recordCompletion: recordCustomerOrderCompletion,
+        revertOrderMetrics,
+        validateCustomerNotBlocked
       },
       customersOrdersPort: dependencies.serviceContext?.customersOrdersPort ?? {
         listByCustomer: listCustomerOrders
@@ -170,12 +231,21 @@ export function createV1Router(dependencies = {}) {
         confirmReceipt: confirmDeliveryReceipt
       },
       tablesPort: dependencies.serviceContext?.tablesPort ?? {
-        closeSession: closeSessionForOrder
+        closeSession: closeSessionForOrder,
+        hasActiveOccupiedTables,
+        resolveTableNumbers: resolveTableNumbersForOrders,
+        resolveTableNumbersForOrders
       },
       tableServicesPort: dependencies.serviceContext?.tableServicesPort ?? {
         notifyProposal: createOrderReviewRequest,
         resolveProposalCalls: resolveProposalServices,
-        closeSessionServices
+        closeSessionServices,
+        createServiceRequest,
+        resolveServiceRequest,
+        cancelServiceRequest,
+        adminCancelServiceRequest,
+        getTableServicesStats,
+        rebuildServiceProjections
       },
       orderCasesDeliveryPort: dependencies.serviceContext?.orderCasesDeliveryPort ?? {
         closeForCancelledOrder: closeCancelledAssignments
@@ -186,6 +256,9 @@ export function createV1Router(dependencies = {}) {
       }
     }
   };
+  if (!runtimeDependencies.serviceContext.preparationPort) {
+    runtimeDependencies.serviceContext.preparationPort = createPreparationPort(runtimeDependencies);
+  }
   router.get('/', (_req, res) =>
     res.json({ ok: true, data: { name: '404 Coffee API', version: 'v1' } })
   );

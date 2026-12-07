@@ -5,10 +5,14 @@ import { v1Client } from "@/api/v1Client";
 
 export const PRODUCT_ENDPOINTS = Object.freeze({
   screen: "/products-screen",
+  centralAddons: "/product-addons",
+  bulkUpdate: "/products/bulk",
   categories: "/product-categories",
   categoryDetails: (id) => `/product-categories/${encodeURIComponent(id)}`,
   create: "/products",
   details: (id) => `/products/${encodeURIComponent(id)}`,
+  toggleAvailability: (id) => `/products/${encodeURIComponent(id)}/availability`,
+  emergencySwap: "/products/recipes/emergency-swap",
   types: (id) => `/products/${encodeURIComponent(id)}/types`,
   typeDetails: (id, typeId) => `/products/${encodeURIComponent(id)}/types/${encodeURIComponent(typeId)}`,
   sizes: (id) => `/products/${encodeURIComponent(id)}/sizes`,
@@ -17,10 +21,21 @@ export const PRODUCT_ENDPOINTS = Object.freeze({
   addonDetails: (id) => `/product-addons/${encodeURIComponent(id)}`,
   recipe: (id) => `/product-sizes/${encodeURIComponent(id)}/recipe`,
   catalog: "/catalog",
+  barcode: (code) => `/products/barcode/${encodeURIComponent(code)}`,
+  offlineBundle: "/products/offline-bundle",
+  exportCatalog: "/products-catalog/export",
+  importCatalog: "/products-catalog/import",
 });
 
 export const productsApi = {
   async screen(params = {}) { return unwrapData(await v1Client.get(PRODUCT_ENDPOINTS.screen, { params: normalizePageParams(params) })); },
+  async centralAddons(params = {}) { return unwrapData(await v1Client.get(PRODUCT_ENDPOINTS.centralAddons, { params: normalizePageParams(params) })); },
+  async createCentralAddon(body, idempotencyKey) { return unwrapData(await v1Client.post(PRODUCT_ENDPOINTS.centralAddons, body, { headers: operationHeaders({ idempotencyKey }) })); },
+  async bulkUpdate(body, idempotencyKey) { return unwrapData(await v1Client.patch(PRODUCT_ENDPOINTS.bulkUpdate, body, { headers: operationHeaders({ idempotencyKey }) })); },
+  async exportCatalog() { return unwrapData(await v1Client.get(PRODUCT_ENDPOINTS.exportCatalog)); },
+  async importCatalog(body, idempotencyKey) { return unwrapData(await v1Client.post(PRODUCT_ENDPOINTS.importCatalog, body, { headers: operationHeaders({ idempotencyKey }) })); },
+  async resolveBarcode(code) { return unwrapData(await v1Client.get(PRODUCT_ENDPOINTS.barcode(code))); },
+  async getOfflineBundle() { return unwrapData(await v1Client.get(PRODUCT_ENDPOINTS.offlineBundle)); },
   async createCategory(body, idempotencyKey) { return unwrapData(await v1Client.post(PRODUCT_ENDPOINTS.categories, body, { headers: operationHeaders({ idempotencyKey }) })); },
   async updateCategory(id, body, idempotencyKey) { return unwrapData(await v1Client.patch(PRODUCT_ENDPOINTS.categoryDetails(id), body, { headers: operationHeaders({ idempotencyKey }) })); },
   async create(body, idempotencyKey) { return unwrapData(await v1Client.post(PRODUCT_ENDPOINTS.create, body, { headers: operationHeaders({ idempotencyKey }) })); },
@@ -35,6 +50,9 @@ export const productsApi = {
   async deleteProduct(id, idempotencyKey) { return unwrapData(await v1Client.delete(PRODUCT_ENDPOINTS.details(id), { headers: operationHeaders({ idempotencyKey }) })); },
   async createAddon(id, body, idempotencyKey) { return unwrapData(await v1Client.post(PRODUCT_ENDPOINTS.addons(id), body, { headers: operationHeaders({ idempotencyKey }) })); },
   async updateAddon(id, body, idempotencyKey) { return unwrapData(await v1Client.patch(PRODUCT_ENDPOINTS.addonDetails(id), body, { headers: operationHeaders({ idempotencyKey }) })); },
+  async deleteAddon(id, idempotencyKey) { return unwrapData(await v1Client.delete(PRODUCT_ENDPOINTS.addonDetails(id), { headers: operationHeaders({ idempotencyKey }) })); },
+  async toggleAvailability(id, body, idempotencyKey) { return unwrapData(await v1Client.patch(PRODUCT_ENDPOINTS.toggleAvailability(id), body, { headers: operationHeaders({ idempotencyKey }) })); },
+  async emergencySwap(body, idempotencyKey) { return unwrapData(await v1Client.post(PRODUCT_ENDPOINTS.emergencySwap, body, { headers: operationHeaders({ idempotencyKey }) })); },
   async replaceRecipe(id, body, idempotencyKey) { return unwrapData(await v1Client.put(PRODUCT_ENDPOINTS.recipe(id), body, { headers: operationHeaders({ idempotencyKey }) })); },
   async catalog(params = {}) { return unwrapData(await v1Client.get(PRODUCT_ENDPOINTS.catalog, { params: normalizePageParams(params) })); },
 };

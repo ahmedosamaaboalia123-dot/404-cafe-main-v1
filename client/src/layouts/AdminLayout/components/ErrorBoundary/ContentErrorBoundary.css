@@ -1,0 +1,122 @@
+/* ContentErrorBoundary.css - ADR-08 Sharp 0px ERP Standard */
+.content-error-boundary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 380px;
+  padding: 32px 16px;
+  direction: rtl;
+  box-sizing: border-box;
+}
+
+.content-error-boundary__card {
+  max-width: 580px;
+  width: 100%;
+  background: var(--surface, #1e1b18);
+  border: 1px solid var(--border-color, rgba(255, 255, 255, 0.1));
+  border-radius: 0px !important;
+  padding: 32px 24px;
+  text-align: center;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.35);
+  box-sizing: border-box;
+}
+
+.content-error-boundary__icon-wrapper {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  background: rgba(239, 68, 68, 0.12);
+  border: 1px solid rgba(239, 68, 68, 0.3);
+  border-radius: 0px !important;
+  margin-bottom: 20px;
+}
+
+.content-error-boundary__icon {
+  color: #ef4444;
+}
+
+.content-error-boundary__title {
+  margin: 0 0 12px 0;
+  font-size: 18px;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.content-error-boundary__description {
+  margin: 0 0 20px 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-secondary, #a8a29e);
+}
+
+.content-error-boundary__details {
+  margin-bottom: 24px;
+  padding: 10px 14px;
+  background: rgba(0, 0, 0, 0.4);
+  border: 1px solid rgba(239, 68, 68, 0.2);
+  border-radius: 0px !important;
+  text-align: start;
+  overflow-x: auto;
+}
+
+.content-error-boundary__details code {
+  font-family: var(--font-mono, monospace);
+  font-size: 12px;
+  color: #fca5a5;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.content-error-boundary__actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.content-error-boundary__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 16px;
+  font-size: 13px;
+  font-weight: 600;
+  border-radius: 0px !important;
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.1s ease;
+  box-sizing: border-box;
+}
+
+.content-error-boundary__btn:active {
+  transform: scale(0.96);
+}
+
+.content-error-boundary__btn:focus-visible {
+  outline: 2px solid var(--primary, #D97706);
+  outline-offset: 2px;
+}
+
+.content-error-boundary__btn--retry {
+  background: var(--primary, #D97706);
+  border: 1px solid var(--primary-border, #b45309);
+  color: #ffffff;
+}
+
+.content-error-boundary__btn--retry:hover {
+  background: var(--primary-hover, #b45309);
+}
+
+.content-error-boundary__btn--home {
+  background: transparent;
+  border: 1px solid var(--border-color, rgba(255, 255, 255, 0.15));
+  color: var(--text-primary, #ffffff);
+}
+
+.content-error-boundary__btn--home:hover {
+  background: rgba(255, 255, 255, 0.05);
+}

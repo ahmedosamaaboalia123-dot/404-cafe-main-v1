@@ -43,7 +43,8 @@ const SCOPE_LABELS = {
   reports: 'التقارير',
   audit: 'التدقيق',
   notifications: 'الإشعارات',
-  media: 'الوسائط'
+  media: 'الوسائط',
+  backups: 'النسخ الاحتياطي'
 };
 
 const ACTION_LABELS = {
@@ -75,7 +76,9 @@ const ACTION_LABELS = {
   write: 'قيد',
   export: 'تصدير',
   upload: 'رفع',
-  view: 'عرض'
+  view: 'عرض',
+  verify: 'فحص',
+  restore: 'استعادة'
 };
 
 export function permissionLabel(key) {

@@ -19,7 +19,16 @@ const materialSchema = new mongoose.Schema(
   {
     name: { type: String, required: true, trim: true },
     normalizedName: { type: String, required: true },
-    supplierId: { type: mongoose.Schema.Types.ObjectId, ref: 'Supplier', required: true },
+    sku: { type: String, trim: true, uppercase: true },
+    barcode: { type: String, trim: true },
+    category: {
+      type: String,
+      enum: ['BEVERAGE_INGREDIENT', 'PACKAGING_DISPOSABLE', 'OPERATIONAL_SUPPLY', 'OTHER'],
+      default: 'BEVERAGE_INGREDIENT',
+      index: true
+    },
+    supplierId: { type: mongoose.Schema.Types.ObjectId, ref: 'Supplier', required: false },
+    suppliers: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Supplier' }],
     largeUnitId: { type: mongoose.Schema.Types.ObjectId, ref: 'MeasurementUnit', required: true },
     smallUnitId: { type: mongoose.Schema.Types.ObjectId, ref: 'MeasurementUnit', required: true },
     conversionFactor: { type: mongoose.Schema.Types.Decimal128, required: true },
@@ -27,6 +36,28 @@ const materialSchema = new mongoose.Schema(
     referenceLargeUnitPrice: mongoose.Schema.Types.Decimal128,
     currency: { type: String, default: 'EGP' },
     minStockSmall: { type: mongoose.Schema.Types.Decimal128, required: true },
+    maxStockSmall: mongoose.Schema.Types.Decimal128,
+    prepLossPercent: { type: mongoose.Schema.Types.Decimal128, default: () => mongoose.Types.Decimal128.fromString('0') },
+    storageCondition: {
+      type: String,
+      enum: ['DRY', 'CHILLED_4C', 'FROZEN_MINUS_18'],
+      default: 'DRY'
+    },
+    allergens: [{ type: String, trim: true }],
+    isComposite: { type: Boolean, default: false, index: true },
+    compositeRecipe: [
+      {
+        materialId: { type: mongoose.Schema.Types.ObjectId, ref: 'RawMaterial' },
+        quantitySmall: mongoose.Schema.Types.Decimal128
+      }
+    ],
+    status: {
+      type: String,
+      enum: ['ACTIVE', 'ARCHIVED'],
+      default: 'ACTIVE',
+      index: true
+    },
+    isArchived: { type: Boolean, default: false, index: true },
     expiryAlertDays: { type: Number, min: 0, max: 3650, required: true },
     unitsLocked: { type: Boolean, default: false },
     supplierLockedAt: { type: Date, default: null },
@@ -41,7 +72,15 @@ const materialSchema = new mongoose.Schema(
 );
 materialSchema.index({ supplierId: 1, name: 1 });
 materialSchema.index({ normalizedName: 1, _id: 1 });
+materialSchema.index({ sku: 1 }, { unique: true, sparse: true });
+materialSchema.index({ barcode: 1 }, { sparse: true });
+materialSchema.index({ normalizedName: 1, status: 1 });
 materialSchema.index({ operationRequestId: 1 }, { unique: true, sparse: true });
+// INV-D11: Partial B-Tree index for unique name among active materials
+materialSchema.index(
+  { normalizedName: 1 },
+  { unique: true, partialFilterExpression: { status: 'ACTIVE' } }
+);
 
 const batchSchema = new mongoose.Schema(
   {
@@ -99,6 +138,8 @@ const batchSchema = new mongoose.Schema(
 );
 batchSchema.index({ materialId: 1, salePriority: 1, _id: 1 });
 batchSchema.index({ materialId: 1, remainingQuantitySmall: 1 });
+// INV-D02: ESR-compliant index for active batch queries on raw materials screen
+batchSchema.index({ materialId: 1, remainingQuantitySmall: 1, salePriority: 1 });
 // Guards the max+1 priority assignment in createBatchFromPurchase against
 // concurrent creations. Created via the index pipeline (never drops).
 batchSchema.index({ materialId: 1, salePriority: 1 }, { unique: true });
@@ -114,9 +155,12 @@ const movementSchema = new mongoose.Schema(
       enum: [
         'PURCHASE_RECEIPT',
         'PURCHASE_RETURN',
+        'PURCHASE_RETURN_RESTORE',
         'SALE_CONSUMPTION',
         'SALE_CANCELLATION_RESTORE',
-        'WITHDRAWAL'
+        'WITHDRAWAL',
+        'COMPOSITE_PREP_CONSUMPTION',
+        'STOCK_VARIANCE_ADJUSTMENT'
       ],
       required: true
     },
@@ -141,6 +185,9 @@ movementSchema.index({ batchId: 1, sequenceNo: 1 }, { unique: true });
 movementSchema.index({ sourceType: 1, sourceId: 1, batchId: 1, kind: 1 }, { unique: true });
 movementSchema.index({ reversesMovementId: 1 }, { unique: true, sparse: true });
 movementSchema.index({ materialId: 1, recordedAt: -1, _id: -1 });
+// INV-D01: ESR-compliant compound indexes preventing 32MB in-memory sort limit
+movementSchema.index({ materialId: 1, occurredOn: -1, _id: -1 });
+movementSchema.index({ occurredOn: -1, _id: -1 });
 for (const hook of [
   'updateOne',
   'updateMany',

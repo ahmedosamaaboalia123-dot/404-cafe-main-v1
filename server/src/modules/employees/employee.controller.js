@@ -1,7 +1,7 @@
 import { sendCreated, sendSuccess } from '../../platform/http/response.js';
-import { createEmployee, decideDevice, deleteEmployee, updateEmployee } from './employee.service.js';
+import { createEmployee, decideDevice, deleteEmployee, unlockEmployeeAccount, updateEmployee } from './employee.service.js';
 import { getEmployeeDetails, getEmployeesScreen, listEmployeeDevices } from './employee.queries.js';
-import { toDeviceDto, toEmployeePrivateDto } from './employee.mapper.js';
+import { toDeviceDto, toEmployeeDto, toEmployeePrivateDto } from './employee.mapper.js';
 import { replacePermissionMatrix } from './permission.service.js';
 import {
   createRole,
@@ -67,6 +67,26 @@ export function createEmployeeController(dependencies) {
           contextFrom(req, dependencies)
         )
       ),
+    unlock: async (req, res) => {
+      const unlocked = await unlockEmployeeAccount(
+        req.validated.params.id,
+        contextFrom(req, dependencies)
+      );
+      return sendSuccess(res, { employee: toEmployeeDto(unlocked) });
+    },
+    updateDeviceStatus: async (req, res) => {
+      const { status, ...rest } = req.validated.body;
+      const result = await decideDevice(
+        req.validated.params.id,
+        status,
+        rest,
+        contextFrom(req, dependencies)
+      );
+      return sendSuccess(res, {
+        device: toDeviceDto(result.device),
+        revokedSessionsCount: result.revokedSessionsCount
+      });
+    },
     approveDevice: async (req, res) => {
       const result = await decideDevice(
         req.validated.params.id,

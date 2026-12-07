@@ -1,5 +1,5 @@
 import { sendCreated, sendSuccess } from '../../platform/http/response.js';
-import { batchDto, movementDto } from '../inventory/inventory.queries.js';
+import { batchDto, movementDto } from '../inventory/inventory.public-service.js';
 import {
   getPurchaseGroupDetails,
   getPurchaseGroupPrintData,
@@ -68,6 +68,7 @@ export function createPurchaseController(d) {
         movement: movementDto(x.movement),
         groupStatus: x.group.status,
         supplierInvoiceStatus: x.supplierInvoice.status,
+        settlement: x.settlement ?? null,
         warningsSummary: x.warningsSummary
       });
     },
@@ -83,7 +84,8 @@ export function createPurchaseController(d) {
           batch: batchDto(v.batch),
           movement: movementDto(v.movement)
         })),
-        group: groupDto(x.group)
+        group: groupDto(x.group),
+        settlements: x.settlements ?? []
       });
     },
     groupPrint: async (req, res) =>

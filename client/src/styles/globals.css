@@ -47,10 +47,10 @@
   /* ======================
      Sidebar
   ====================== */
-  --sidebar-width: 200px;
+  --sidebar-width: 245px;
   --sidebar-bg: var(--header-bg);
   --sidebar-item-height: 46px;
-  --sidebar-item-radius: 12px;
+  --sidebar-item-radius: 0px;
   --sidebar-active-bg: #6B3F1D;
   --sidebar-active-text: #FFFFFF;
 
@@ -69,11 +69,25 @@
   --section-gap: 24px;
   --content-width: 1400px;
 
+  /* ==========================================================================
+     Central Hierarchical Z-Index Token Matrix (HSB-S02 & HSB-S13)
+     Defines strict layer hierarchy preventing component collisions.
+     ========================================================================== */
+  --z-base: 1;
+  --z-header: 100;
+  --z-sidebar-desktop: 110;
+  --z-backdrop: 1100;
+  --z-sidebar-mobile: 1200;
+  --z-dropdown: 1300;
+  --z-modal: 1400;
+  --z-toast: 1500;
+  --z-topmost: 9999;
+
   /* ======================
      Cards
   ====================== */
   --card-bg: #FFFFFF;
-  --card-radius: 16px;
+  --card-radius: 0px;
   --card-padding: 24px;
   --card-border: 1px solid #EDE3DA;
   --card-shadow: 0 2px 10px rgba(60, 40, 20, .05);
@@ -82,7 +96,7 @@
      Forms
   ====================== */
   --input-height: 44px;
-  --input-radius: 10px;
+  --input-radius: 0px;
   --input-padding: 16px;
   --input-bg: #FFFFFF;
   --input-border: #EDE3DA;
@@ -92,7 +106,7 @@
      Buttons
   ====================== */
   --button-height: 42px;
-  --button-radius: 10px;
+  --button-radius: 0px;
   --button-padding-x: 20px;
 
   --button-primary-bg: #6B3F1D;
@@ -201,10 +215,14 @@ html, body, #root, .customer-layout-root {
   -webkit-font-smoothing: antialiased;
 }
 
+/* HSB-S09: Dynamic 100dvh viewports preventing tablet keyboard / browser bar clipping */
 .admin-layout {
   display: flex;
   flex-direction: row;
+  min-height: 100vh;
+  min-height: 100dvh;
   height: 100vh;
+  height: 100dvh;
   overflow: hidden;
   background-color: var(--background, #FCF9F5);
 }
@@ -214,8 +232,20 @@ html, body, #root, .customer-layout-root {
   flex-direction: column;
   flex: 1;
   min-width: 0;
+  min-height: 100vh;
+  min-height: 100dvh;
   height: 100vh;
+  height: 100dvh;
   overflow: hidden;
+}
+
+/* HSB-S06: Layout Containment & Anti-Blowout architecture */
+.admin-main main,
+.app-shell__content,
+.app-shell__main {
+  min-width: 0 !important;
+  contain: inline-size;
+  overflow-x: hidden !important;
 }
 
 .admin-main main {
@@ -235,11 +265,14 @@ html, body, #root, .customer-layout-root {
 
   .admin-sidebar-backdrop {
     position: fixed;
-    z-index: 1100;
+    z-index: var(--z-backdrop, 1100);
     inset: 0;
     display: block;
     border: 0;
     background: rgba(43, 33, 27, .52);
+    /* HSB-U18: Glassmorphic depth and backdrop-filter blur for mobile navigation */
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
     opacity: 0;
     visibility: hidden;
     pointer-events: none;
@@ -253,6 +286,37 @@ html, body, #root, .customer-layout-root {
   }
 }
 
+/* HSB-S13: Dedicated Topmost Toast Portal Layer */
+.admin-toast-portal,
+#admin-toast-portal,
+.Toastify__toast-container {
+  z-index: var(--z-toast, 1500) !important;
+}
+
+/* HSB-C18: Skip to Main Content Link for WCAG 2.1 Access (Criterion 2.4.1) */
+.admin-skip-to-content {
+  position: fixed;
+  top: -120px;
+  right: 16px;
+  z-index: var(--z-topmost, 9999);
+  padding: 10px 18px;
+  background: var(--primary, #D97706);
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 13px;
+  text-decoration: none;
+  border-radius: 0px !important;
+  border: 1px solid var(--primary-border, #b45309);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+  transition: top 0.2s ease;
+}
+
+.admin-skip-to-content:focus-visible {
+  top: 16px;
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+}
+
 * {
   font-family: var(--font-family, 'Cairo', sans-serif);
 }
@@ -264,4 +328,137 @@ html, body, #root, .customer-layout-root {
   color: #5a4638;
   background: #faf6f0;
   font-size: 0.9rem;
+}
+
+/* =========================================================================
+   Universal Flexible Tables & Visible Horizontal Scrollbar Architecture
+   Enforces horizontal scrolling and prevents action buttons from stacking.
+   ========================================================================= */
+
+.table-responsive,
+.table-responsive-container,
+.drawer-table-scroll,
+.customer-orders-table-wrapper,
+.supplier-table-wrap,
+.table-scroll-wrap,
+[class*="table-responsive"],
+[class*="-table-scroll"],
+[class*="table-wrap"] {
+  width: 100% !important;
+  max-width: 100% !important;
+  overflow-x: auto !important;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch !important;
+  scrollbar-width: thin !important;
+  scrollbar-color: #8b5a32 #f3ece5 !important;
+  -ms-overflow-style: auto !important;
+}
+
+.table-responsive::-webkit-scrollbar,
+.table-responsive-container::-webkit-scrollbar,
+.drawer-table-scroll::-webkit-scrollbar,
+.customer-orders-table-wrapper::-webkit-scrollbar,
+.supplier-table-wrap::-webkit-scrollbar,
+.table-scroll-wrap::-webkit-scrollbar,
+[class*="table-responsive"]::-webkit-scrollbar,
+[class*="-table-scroll"]::-webkit-scrollbar,
+[class*="table-wrap"]::-webkit-scrollbar {
+  display: block !important;
+  height: 8px !important;
+  width: 8px !important;
+}
+
+.table-responsive::-webkit-scrollbar-track,
+.table-responsive-container::-webkit-scrollbar-track,
+.drawer-table-scroll::-webkit-scrollbar-track,
+.customer-orders-table-wrapper::-webkit-scrollbar-track,
+.supplier-table-wrap::-webkit-scrollbar-track,
+.table-scroll-wrap::-webkit-scrollbar-track,
+[class*="table-responsive"]::-webkit-scrollbar-track,
+[class*="-table-scroll"]::-webkit-scrollbar-track,
+[class*="table-wrap"]::-webkit-scrollbar-track {
+  background: #f8f3ed !important;
+  border-radius: 4px;
+}
+
+.table-responsive::-webkit-scrollbar-thumb,
+.table-responsive-container::-webkit-scrollbar-thumb,
+.drawer-table-scroll::-webkit-scrollbar-thumb,
+.customer-orders-table-wrapper::-webkit-scrollbar-thumb,
+.supplier-table-wrap::-webkit-scrollbar-thumb,
+.table-scroll-wrap::-webkit-scrollbar-thumb,
+[class*="table-responsive"]::-webkit-scrollbar-thumb,
+[class*="-table-scroll"]::-webkit-scrollbar-thumb,
+[class*="table-wrap"]::-webkit-scrollbar-thumb {
+  background: #8b5a32 !important;
+  border-radius: 4px;
+}
+
+.table-responsive::-webkit-scrollbar-thumb:hover,
+.table-responsive-container::-webkit-scrollbar-thumb:hover,
+.drawer-table-scroll::-webkit-scrollbar-thumb:hover,
+.customer-orders-table-wrapper::-webkit-scrollbar-thumb:hover,
+.supplier-table-wrap::-webkit-scrollbar-thumb:hover,
+.table-scroll-wrap::-webkit-scrollbar-thumb:hover,
+[class*="table-responsive"]::-webkit-scrollbar-thumb:hover,
+[class*="-table-scroll"]::-webkit-scrollbar-thumb:hover,
+[class*="table-wrap"]::-webkit-scrollbar-thumb:hover {
+  background: #6b3f1d !important;
+}
+
+.table-responsive table,
+.table-responsive-container table,
+.drawer-table-scroll table,
+.customer-orders-table-wrapper table,
+.supplier-table-wrap table,
+.table-scroll-wrap table,
+[class*="table-responsive"] table,
+[class*="-table-scroll"] table,
+[class*="table-wrap"] table {
+  min-width: 780px !important;
+}
+
+.table-responsive th,
+.table-responsive td,
+.table-responsive-container th,
+.table-responsive-container td,
+.drawer-table-scroll th,
+.drawer-table-scroll td,
+.customer-orders-table-wrapper th,
+.customer-orders-table-wrapper td,
+.supplier-table-wrap th,
+.supplier-table-wrap td,
+[class*="table-responsive"] th,
+[class*="table-responsive"] td,
+[class*="-table-scroll"] th,
+[class*="-table-scroll"] td,
+[class*="table-wrap"] th,
+[class*="table-wrap"] td {
+  white-space: nowrap !important;
+}
+
+td .actions,
+td .action-buttons,
+td .table-actions,
+td .table-row-actions,
+td .btn-group,
+td .actions-cell,
+td .operations-cell,
+td .action-col,
+td > div[style*="display: flex"],
+td > div[style*="display:flex"] {
+  display: inline-flex !important;
+  flex-direction: row !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  gap: 6px !important;
+  white-space: nowrap !important;
+}
+
+td button,
+td a.btn,
+td .btn,
+td .action-btn {
+  white-space: nowrap !important;
+  flex-shrink: 0 !important;
 }

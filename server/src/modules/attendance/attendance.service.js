@@ -4,17 +4,24 @@ import { enqueueDomainEvent } from '../../platform/events/outbox-writer.js';
 import { ApiError } from '../../platform/http/api-error.js';
 import { Employee } from '../employees/employee.models.js';
 import { AttendanceAdjustment, AttendanceRecord } from './attendance.models.js';
-import { calculateAttendanceMetrics, resolveAttendanceDate } from './attendance.metrics.js';
+import { calculateAttendanceMetrics, normalizeTime, resolveAttendanceDate } from './attendance.metrics.js';
 import { assertEmployeeHasNoOpenDrawer } from './drawer-checkout.port.js';
 
 const defaults = { Employee, AttendanceRecord, AttendanceAdjustment };
-const scheduleOf = (employee) => ({
-  workStart: employee.workStart,
-  workEnd: employee.workEnd,
-  crossesMidnight: employee.crossesMidnight,
-  timezone: employee.timezone,
-  graceMinutes: employee.graceMinutes
-});
+const scheduleOf = (employee) => {
+  const workStart = normalizeTime(employee.workStart || '08:00');
+  const workEnd = normalizeTime(employee.workEnd || '16:00');
+  const crossesMidnight = Boolean(
+    employee.crossesMidnight ?? (workEnd < workStart)
+  );
+  return {
+    workStart,
+    workEnd,
+    crossesMidnight,
+    timezone: employee.timezone || 'Africa/Cairo',
+    graceMinutes: Number(employee.graceMinutes ?? 0)
+  };
+};
 const auditEvent = (context, action, record, metadataSafe = {}) => ({
   eventType: `ATTENDANCE_${action}`,
   category: 'HR',

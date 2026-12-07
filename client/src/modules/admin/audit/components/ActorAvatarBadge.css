@@ -1,0 +1,188 @@
+/* AUD-U17: Actor Avatar & Role Badge Styles */
+/* Strict 0px Sharp Industrial ERP Aesthetics (ADR-08) */
+
+.actor-badge-container {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: inherit;
+  vertical-align: middle;
+  border-radius: 0px !important;
+  user-select: none;
+}
+
+.actor-badge__avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  letter-spacing: -0.5px;
+  border-radius: 0px !important;
+  border: 1px solid currentColor;
+  box-sizing: border-box;
+  flex-shrink: 0;
+  transition: opacity 0.15s ease-in-out;
+}
+
+/* Size Variants */
+.actor-badge--sm .actor-badge__avatar {
+  width: 22px;
+  height: 22px;
+  font-size: 11px;
+}
+.actor-badge--md .actor-badge__avatar {
+  width: 28px;
+  height: 28px;
+  font-size: 12px;
+}
+.actor-badge--lg .actor-badge__avatar {
+  width: 34px;
+  height: 34px;
+  font-size: 14px;
+}
+
+/* Meta Information Box */
+.actor-badge__meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: right;
+  min-width: 0;
+}
+
+.actor-badge__name-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.actor-badge__name {
+  font-size: 13px;
+  font-weight: 600;
+  color: #1e1e1e;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 160px;
+}
+
+.actor-badge__code {
+  font-size: 11px;
+  font-weight: 500;
+  color: #6c757d;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Role Tag: Sharp, High-Contrast WCAG AAA (>7:1) */
+.actor-badge__role-tag {
+  display: inline-block;
+  align-self: flex-start;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 0px !important;
+  border: 1px solid transparent;
+  line-height: 1.2;
+  white-space: nowrap;
+  letter-spacing: 0.2px;
+}
+
+/* Tone Variants */
+/* 1. Admin / Manager: Deep Crimson / Burgundy */
+.actor-badge--admin .actor-badge__avatar {
+  background-color: #fdf2f2;
+  color: #7f1d1d;
+  border-color: #b91c1c;
+}
+.actor-badge__role-tag--admin {
+  background-color: #7f1d1d;
+  color: #ffffff;
+  border-color: #551111;
+}
+
+/* 2. Supervisor: Rich Indigo / Dark Violet */
+.actor-badge--supervisor .actor-badge__avatar {
+  background-color: #eef2ff;
+  color: #312e81;
+  border-color: #4338ca;
+}
+.actor-badge__role-tag--supervisor {
+  background-color: #312e81;
+  color: #ffffff;
+  border-color: #1e1b4b;
+}
+
+/* 3. Cashier: Forest Slate / Dark Teal */
+.actor-badge--cashier .actor-badge__avatar {
+  background-color: #ecfdf5;
+  color: #064e3b;
+  border-color: #047857;
+}
+.actor-badge__role-tag--cashier {
+  background-color: #064e3b;
+  color: #ffffff;
+  border-color: #022c22;
+}
+
+/* 4. Barista: Espresso Warm Bronze / Amber */
+.actor-badge--barista .actor-badge__avatar {
+  background-color: #fffbeb;
+  color: #78350f;
+  border-color: #b45309;
+}
+.actor-badge__role-tag--barista {
+  background-color: #78350f;
+  color: #ffffff;
+  border-color: #451a03;
+}
+
+/* 5. Inventory: Steel Navy */
+.actor-badge--inventory .actor-badge__avatar {
+  background-color: #f0fdf4;
+  color: #14532d;
+  border-color: #15803d;
+}
+.actor-badge__role-tag--inventory {
+  background-color: #14532d;
+  color: #ffffff;
+  border-color: #052e16;
+}
+
+/* 6. System: Dark Industrial Charcoal */
+.actor-badge--system .actor-badge__avatar {
+  background-color: #f3f4f6;
+  color: #111827;
+  border-color: #374151;
+}
+.actor-badge__role-tag--system {
+  background-color: #111827;
+  color: #ffffff;
+  border-color: #030712;
+}
+
+/* 7. Customer: Warm Ochre */
+.actor-badge--customer .actor-badge__avatar {
+  background-color: #fff7ed;
+  color: #7c2d12;
+  border-color: #c2410c;
+}
+.actor-badge__role-tag--customer {
+  background-color: #7c2d12;
+  color: #ffffff;
+  border-color: #431407;
+}
+
+/* 8. Default / Anonymous */
+.actor-badge--default .actor-badge__avatar,
+.actor-badge--anonymous .actor-badge__avatar {
+  background-color: #f9fafb;
+  color: #374151;
+  border-color: #9ca3af;
+}
+.actor-badge__role-tag--default,
+.actor-badge__role-tag--anonymous {
+  background-color: #374151;
+  color: #ffffff;
+  border-color: #1f2937;
+}

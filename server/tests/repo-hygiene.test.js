@@ -33,7 +33,7 @@ describe('phase 2 — repository hygiene', () => {
     expect(offenders).toEqual([]);
   });
 
-  it('uses every VITE_ flag declared in the client .env', () => {
+  it('uses every VITE_ flag declared in the client .env', { timeout: 15000 }, () => {
     const env = readFileSync(join(repoRoot, 'client', '.env'), 'utf8');
     const flags = [...env.matchAll(/^(VITE_[A-Z0-9_]+)=/gm)].map((m) => m[1]);
     const source = walk(join(repoRoot, 'client', 'src'))

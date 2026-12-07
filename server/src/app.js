@@ -9,11 +9,25 @@ import { requestPerformance } from './platform/http/request-performance.js';
 import { responseTimeout } from './platform/http/response-timeout.js';
 import { createHealthRouter } from './routes/health.routes.js';
 import { createV1Router } from './routes/v1.routes.js';
+import { createBackupRouter } from './platform/backup/backup.routes.js';
 
-export function createApp({ config, healthProbe, buildInfo }) {
+export function createApp({ config, healthProbe, buildInfo, authDependencies }) {
   const app = express();
   app.disable('x-powered-by');
-  app.use(helmet());
+  // DEP-04: Strict production security headers via Helmet
+  app.use(
+    helmet({
+      contentSecurityPolicy: false,
+      crossOriginEmbedderPolicy: false,
+      hsts: {
+        maxAge: 31536000,
+        includeSubDomains: true,
+        preload: true
+      },
+      frameguard: { action: 'deny' },
+      noSniff: true
+    })
+  );
   app.use(cors({ origin: config.http.corsOrigins, credentials: false, maxAge: 600 }));
   app.use((req, res, next) => {
     const path = req.path;
@@ -35,6 +49,7 @@ export function createApp({ config, healthProbe, buildInfo }) {
   app.use(express.urlencoded({ extended: false, limit: '32kb' }));
   app.use(createHealthRouter({ healthProbe, buildInfo }));
   app.use(config.apiBasePath, createV1Router({ config }));
+  app.use(config.apiBasePath, createBackupRouter({ config, authDependencies }));
   const staticRoot = process.env.STATIC_ROOT;
   if (staticRoot) {
     app.use(express.static(path.resolve(staticRoot), { index: false }));

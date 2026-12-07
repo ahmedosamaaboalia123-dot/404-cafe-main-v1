@@ -18,6 +18,7 @@ export const useAuthStore = create((set) => ({
     realtime: data.realtime ?? emptySession.realtime, pendingDevice: null,
   }),
   setAccessToken: (token) => set({ token }),
+  setCurrentAttendance: (currentAttendance) => set({ currentAttendance }),
   setPendingDevice: (pendingDevice) => set({ pendingDevice }),
   setAuthChecking: (isAuthChecking) => set({ isAuthChecking }),
   clearAuth: () => set({ ...emptySession, isAuthChecking: false }),

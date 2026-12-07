@@ -42,7 +42,7 @@ export function createInventoryController(dependencies) {
           String(req.query.include ?? '')
             .split(',')
             .filter(Boolean),
-          contextFrom(req, dependencies)
+          { ...contextFrom(req, dependencies), query: req.validated.query }
         )
       ),
     updateMaterial: async (req, res) =>

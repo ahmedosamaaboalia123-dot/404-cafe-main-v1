@@ -1,5 +1,5 @@
 import { DateTime } from 'luxon';
-import { compare, subtract, toApiString } from '../../platform/database/decimal.js';
+import { compare, divide, subtract, toApiString } from '../../platform/database/decimal.js';
 
 export function calculateDaysUntilExpiry(expiryOn, businessToday) {
   const expiry = DateTime.fromISO(expiryOn, { zone: 'Africa/Cairo' }).startOf('day');
@@ -8,15 +8,27 @@ export function calculateDaysUntilExpiry(expiryOn, businessToday) {
   return Math.trunc(expiry.diff(today, 'days').days);
 }
 
-export function evaluateLowStock(material, stockSmall) {
-  if (compare(stockSmall, material.minStockSmall) > 0) return null;
+export function evaluateLowStock(material, stockSmall, dailyConsumptionRateSmall = null) {
+  const isBelowMin = compare(stockSmall, material.minStockSmall) <= 0;
+  let runwayDays = null;
+  if (dailyConsumptionRateSmall && compare(dailyConsumptionRateSmall, '0') > 0) {
+    runwayDays = Math.max(0, Math.round(Number(toApiString(divide(stockSmall, dailyConsumptionRateSmall, 4))) * 10) / 10);
+  }
+
+  // INV-F15: Alert if below minStock OR runway is under 2 days (48 hours)
+  const isRunwayLow = runwayDays !== null && runwayDays <= 2.0;
+
+  if (!isBelowMin && !isRunwayLow) return null;
+
   return {
     id: `LOW_STOCK:${material._id}`,
     type: 'LOW_STOCK',
-    severity: compare(stockSmall, '0') === 0 ? 'CRITICAL' : 'WARNING',
+    severity: compare(stockSmall, '0') === 0 || (runwayDays !== null && runwayDays < 0.5) ? 'CRITICAL' : 'WARNING',
     threshold: toApiString(material.minStockSmall),
     currentValue: toApiString(stockSmall),
-    shortageSmall: toApiString(subtract(material.minStockSmall, stockSmall))
+    shortageSmall: isBelowMin ? toApiString(subtract(material.minStockSmall, stockSmall)) : '0',
+    runwayDays,
+    dailyConsumptionRate: dailyConsumptionRateSmall ? toApiString(dailyConsumptionRateSmall) : null
   };
 }
 

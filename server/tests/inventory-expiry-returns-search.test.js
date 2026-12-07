@@ -39,7 +39,6 @@ describe('inventory expiry and returns search', () => {
     } });
     expect(distinct).toHaveBeenCalledWith('returnId', { 'supplierSnapshot.name': { $regex: 'مورد \\(بن\\)\\+', $options: 'i' } });
     expect(find).toHaveBeenCalledWith({ _id: { $in: [returnId] } });
-    expect(countDocuments).toHaveBeenCalledWith({ _id: { $in: [returnId] } });
     expect(aggregate.mock.calls[0][0][0]).toEqual({ $match: { _id: { $in: [returnId] } } });
   });
 

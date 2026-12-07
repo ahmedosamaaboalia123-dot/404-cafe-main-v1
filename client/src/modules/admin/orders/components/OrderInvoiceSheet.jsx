@@ -3,27 +3,34 @@ import { formatDecimal } from "@/shared/utils/decimal";
 const money = (value) => `${formatDecimal(value, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ج.م`;
 
 const FULFILLMENT_TEXT = {
-  TABLE: "طاولة",
-  DINE_IN: "داخل المطعم",
-  TAKEAWAY: "تك أواي",
-  DELIVERY: "توصيل",
-  PICKUP: "استلام",
+  TABLE: "طاولة (صالة)",
+  DINE_IN: "داخل المطعم (صالة)",
+  TAKEAWAY: "تك أواي (سفري)",
+  DELIVERY: "توصيل منزلي",
+  PICKUP: "استلام من الفرع",
 };
 
 const STATUS_TEXT = {
-  CONFIRMED: "جاري التحضير",
+  PENDING: "قيد الانتظار",
+  CONFIRMED: "مؤكد",
   PREPARING: "جاري التحضير",
-  READY: "جاهز",
+  READY: "جاهز للاستلام",
   OUT_FOR_DELIVERY: "خرج للتوصيل",
+  DELIVERED: "تم التوصيل",
   COMPLETED: "مكتمل",
   CANCELLED: "ملغي",
+  PAID: "مدفوع بالكامل",
+  PARTIALLY_PAID: "مدفوع جزئياً",
+  FINALIZED: "فاتورة معتمدة",
 };
 
 const CHANNEL_TEXT = {
-  ONLINE: "أونلاين",
-  TABLE: "طاولات",
-  DELEGATE: "مندوب",
-  POS: "نقطة بيع",
+  ADMIN: "نقطة بيع (كاشير)",
+  CUSTOMER_WEB: "طلب أونلاين",
+  ONLINE: "طلب أونلاين",
+  TABLE: "طاولة صالة",
+  DELEGATE: "تطبيق دليفري",
+  POS: "نقطة بيع (كاشير)",
 };
 
 const MetaItem = ({ label, value }) => (
@@ -87,15 +94,34 @@ export default function OrderInvoiceSheet({ payload, invoice }) {
             </tr>
           </thead>
           <tbody>
-            {items.map((item, index) => (
-              <tr key={item.productName + index}>
-                <td>{item.productName || "—"}</td>
-                <td>{item.sizeName || "—"}</td>
-                <td className="print-sheet__num">×{item.quantity ?? 1}</td>
-                <td className="print-sheet__num">{money(item.unitSellingPrice)}</td>
-                <td className="print-sheet__num">{money(item.lineSubtotal)}</td>
-              </tr>
-            ))}
+            {items.map((item, index) => {
+              const addonLabels = Array.isArray(item.addons) && item.addons.length > 0
+                ? item.addons.map((a) => a.name || a.addonName).filter(Boolean)
+                : Array.isArray(item.addonNames) && item.addonNames.length > 0
+                ? item.addonNames.filter(Boolean)
+                : [];
+              return (
+                <tr key={(item.productName || "item") + index}>
+                  <td>
+                    <div>{item.productName || "—"}</div>
+                    {addonLabels.length > 0 && (
+                      <small style={{ display: "block", color: "#4b5563", fontSize: "0.8em" }}>
+                        + {addonLabels.join("، ")}
+                      </small>
+                    )}
+                    {item.notes && (
+                      <small style={{ display: "block", color: "#6b7280", fontSize: "0.78em" }}>
+                        ملاحظة: {item.notes}
+                      </small>
+                    )}
+                  </td>
+                  <td>{[item.typeName, item.sizeName].filter(Boolean).join(" - ") || "—"}</td>
+                  <td className="print-sheet__num">×{item.quantity ?? 1}</td>
+                  <td className="print-sheet__num">{money(item.unitSellingPrice)}</td>
+                  <td className="print-sheet__num">{money(item.lineSubtotal)}</td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
         {!items.length && <p className="print-sheet__empty">لا توجد أصناف مسجلة على هذه الفاتورة.</p>}

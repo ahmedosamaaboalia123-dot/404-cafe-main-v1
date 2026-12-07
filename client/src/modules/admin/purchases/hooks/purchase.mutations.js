@@ -13,14 +13,25 @@ function usePurchaseMutation(name, mutation, { groupId, onSuccess } = {}) {
     mutationFn: (variables) => mutation(variables, beginOperation(scope.current)),
     onSuccess: async (data, variables) => {
       finishOperation(scope.current);
-      await Promise.all([
+      // PUR-C14: Targeted query invalidations based on mutation type
+      const invalidations = [
         queryClient.invalidateQueries({ queryKey: queryKeys.purchases.all }),
-        groupId ? queryClient.invalidateQueries({ queryKey: queryKeys.purchases.detail(groupId) }) : Promise.resolve(),
-        queryClient.invalidateQueries({ queryKey: queryKeys.materials.all }),
-        queryClient.invalidateQueries({ queryKey: ["withdrawals"] }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.warnings.screen({}) }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.suppliers.all }),
-      ]);
+      ];
+      if (groupId) {
+        invalidations.push(queryClient.invalidateQueries({ queryKey: queryKeys.purchases.detail(groupId) }));
+      }
+      if (name.includes("register")) {
+        invalidations.push(
+          queryClient.invalidateQueries({ queryKey: queryKeys.materials.all }),
+          queryClient.invalidateQueries({ queryKey: ["withdrawals"] }),
+          queryClient.invalidateQueries({ queryKey: queryKeys.warnings.all }),
+          queryClient.invalidateQueries({ queryKey: queryKeys.suppliers.all }),
+          queryClient.invalidateQueries({ queryKey: ["drawer"] }),
+          queryClient.invalidateQueries({ queryKey: ["reports"] }),
+          queryClient.invalidateQueries({ queryKey: ["dashboard"] })
+        );
+      }
+      await Promise.all(invalidations);
       onSuccess?.(data, variables);
     },
   });

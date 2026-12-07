@@ -3,7 +3,7 @@
   min-width: 130px;
   padding: 0 28px;
   border: none;
-  border-radius: 10px;
+  border-radius: 0px !important;
   display: flex;
   align-items: center;
   justify-content: center;

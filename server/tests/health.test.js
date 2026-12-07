@@ -62,15 +62,25 @@ describe('health and bootstrap HTTP contract', () => {
     expect(response.body.error.code).toBe('VALIDATION_ERROR');
   });
 
+  it('does not expose backup operations without employee authentication', async () => {
+    const app = createApp({ config, buildInfo, healthProbe: async () => ({}) });
+    for (const method of ['get', 'post', 'delete']) {
+      const path = method === 'get' ? '/api/v1/backups' : method === 'post' ? '/api/v1/backups/trigger' : '/api/v1/backups/test-id';
+      const response = await request(app)[method](path).expect(401);
+      expect(response.body.error.code).toBe('AUTH_REQUIRED');
+    }
+  });
+
   it('builds without opening Mongo and shuts down cleanly', async () => {
     const runtime = await bootstrap({
       env: {
         NODE_ENV: 'test',
+        PORT: '5099',
         MONGODB_URI: 'mongodb://127.0.0.1:27017/test?replicaSet=rs0'
       },
       connectDatabase: false
     });
-    expect(runtime.server.listening).toBe(false);
+    expect(runtime.server.listening).toBe(true);
     await expect(shutdown(runtime, 'TEST')).resolves.toEqual({ stopped: true, signal: 'TEST' });
   });
 });

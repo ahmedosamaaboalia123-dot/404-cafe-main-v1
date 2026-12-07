@@ -14,10 +14,11 @@ export default function TableInvoiceModal({ order, isOpen, onClose }) {
   };
 
   const handleShare = () => {
+    const tableNumber = order.tableNumber ?? "—";
     if (navigator.share) {
       navigator.share({
-        title: `فاتورة طاولة ${order.tableNumber || 4} - طلب #${order.orderNumber}`,
-        text: `تفاصيل فاتورة 404 كافيه لطاولة رقم ${order.tableNumber || 4}`,
+        title: `فاتورة طاولة ${tableNumber} - طلب #${order.orderNumber || "—"}`,
+        text: `تفاصيل فاتورة 404 كافيه لطاولة رقم ${tableNumber}`,
         url: window.location.href,
       });
     }

@@ -1,0 +1,293 @@
+/* AUD-F04: 80mm Thermal Receipt Slip Styles */
+/* Zero-Radius Sharp ERP Standards (ADR-08 & Lessons Learned) */
+
+.receipt-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  background-color: rgba(18, 14, 11, 0.82);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  overflow-y: auto;
+  backdrop-filter: blur(2px);
+}
+
+.receipt-modal-card {
+  width: 100%;
+  max-width: 440px;
+  background-color: #201a16;
+  border: 1px solid #4a382c;
+  border-radius: 0px !important;
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.4);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  word-break: break-word !important;
+  white-space: normal !important;
+}
+
+.receipt-modal-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  background-color: #17120e;
+  border-bottom: 2px solid #5a3825;
+  color: #f5eee8;
+  border-radius: 0px !important;
+}
+
+.receipt-modal-toolbar-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #e5b894;
+}
+
+.receipt-modal-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.receipt-print-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  background-color: #c78952;
+  color: #1a120b;
+  font-size: 12px;
+  font-weight: 700;
+  border: 1px solid #e5b894;
+  border-radius: 0px !important;
+  cursor: pointer;
+  transition: all 0.15s ease-in-out;
+}
+
+.receipt-print-btn:hover {
+  background-color: #e5b894;
+}
+
+.receipt-close-btn {
+  background: transparent;
+  border: none;
+  color: #a8988d;
+  cursor: pointer;
+  padding: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0px !important;
+  transition: color 0.15s;
+}
+
+.receipt-close-btn:hover {
+  color: #ffffff;
+}
+
+.receipt-body-container {
+  padding: 20px;
+  background-color: #2c241e;
+  display: flex;
+  justify-content: center;
+  max-height: 80vh;
+  overflow-y: auto;
+}
+
+/* 80mm Physical Thermal Receipt Appearance */
+.thermal-receipt {
+  width: 100%;
+  max-width: 320px;
+  background-color: #ffffff;
+  color: #000000;
+  padding: 16px 14px;
+  font-family: 'Courier New', Courier, monospace, system-ui;
+  font-size: 12px;
+  line-height: 1.35;
+  border: 1px solid #d4c8be;
+  border-radius: 0px !important;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+  word-break: break-word !important;
+  white-space: normal !important;
+}
+
+.thermal-header {
+  text-align: center;
+  margin-bottom: 8px;
+}
+
+.thermal-cafe-name {
+  font-size: 16px;
+  font-weight: 900;
+  letter-spacing: 0.5px;
+  margin: 0 0 4px 0;
+}
+
+.thermal-sub {
+  font-size: 10px;
+  margin: 2px 0;
+  color: #333333;
+}
+
+.thermal-receipt-type {
+  font-size: 12px;
+  font-weight: 700;
+  margin: 6px 0 0 0;
+}
+
+.thermal-divider-dashed {
+  border-top: 1px dashed #000000;
+  margin: 6px 0;
+}
+
+.thermal-divider-solid {
+  border-top: 1px solid #000000;
+  margin: 6px 0;
+}
+
+.thermal-meta-grid {
+  font-size: 11px;
+}
+
+.thermal-meta-row {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 3px;
+}
+
+.thermal-items-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+  margin: 4px 0;
+}
+
+.thermal-items-table th {
+  border-bottom: 1px solid #000000;
+  padding: 4px 2px;
+  font-weight: 700;
+  text-align: right;
+}
+
+.thermal-items-table td {
+  padding: 3px 2px;
+  vertical-align: top;
+}
+
+.thermal-th-name, .thermal-td-name {
+  text-align: right;
+  width: 48%;
+}
+
+.thermal-th-qty, .thermal-td-qty {
+  text-align: center;
+  width: 14%;
+}
+
+.thermal-th-price, .thermal-td-price {
+  text-align: left;
+  width: 18%;
+}
+
+.thermal-th-total, .thermal-td-total {
+  text-align: left;
+  width: 20%;
+}
+
+.thermal-item-sub {
+  display: block;
+  font-size: 9px;
+  color: #555555;
+}
+
+.thermal-totals-grid {
+  font-size: 11px;
+}
+
+.thermal-totals-row {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 3px;
+}
+
+.thermal-grand-total {
+  font-size: 13px;
+  font-weight: 900;
+  border-top: 1px dashed #000000;
+  border-bottom: 1px dashed #000000;
+  padding: 4px 0;
+  margin: 4px 0;
+}
+
+.thermal-footer {
+  text-align: center;
+  margin-top: 8px;
+  font-size: 10px;
+}
+
+.thermal-thank-you {
+  font-weight: 700;
+  margin: 4px 0;
+}
+
+.thermal-barcode-tag {
+  font-size: 9px;
+  letter-spacing: 1px;
+  color: #666666;
+  margin: 2px 0 0 0;
+}
+
+/* Print Isolation Standards (ESC/POS 80mm) */
+@media print {
+  body * {
+    visibility: hidden !important;
+  }
+
+  .receipt-modal-backdrop {
+    position: static !important;
+    inset: auto !important;
+    background: none !important;
+    padding: 0 !important;
+    display: block !important;
+  }
+
+  .receipt-modal-card {
+    border: none !important;
+    box-shadow: none !important;
+    max-width: 100% !important;
+    background: transparent !important;
+  }
+
+  .receipt-modal-toolbar {
+    display: none !important;
+  }
+
+  .receipt-body-container {
+    padding: 0 !important;
+    background: transparent !important;
+    overflow: visible !important;
+    max-height: none !important;
+  }
+
+  #receipt-print-area,
+  #receipt-print-area * {
+    visibility: visible !important;
+  }
+
+  #receipt-print-area {
+    position: absolute !important;
+    left: 0 !important;
+    top: 0 !important;
+    width: 76mm !important;
+    max-width: 76mm !important;
+    padding: 2mm !important;
+    margin: 0 !important;
+    border: none !important;
+    box-shadow: none !important;
+  }
+}

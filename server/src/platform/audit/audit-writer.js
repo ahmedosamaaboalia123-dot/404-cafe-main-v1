@@ -1,12 +1,21 @@
 import { redactSensitive } from '../observability/redact.js';
 import { nextSequence } from '../database/sequence.js';
 import { AuditEvent } from './audit-event.model.js';
+import { getRequestContext } from '../context/request-context.js';
+import { getCorrelationId } from '../observability/correlation-context.js';
+import { bufferAuditRecord } from './audit-resilience.js';
+import { buildActorSnapshot, sanitizeAuditPayload, validateAuditStructure } from './audit-domain.core.js';
+import { auditCircuitBreaker } from './audit-circuit-breaker.js';
 
 export function buildChanges(before = {}, after = {}, allowlist = []) {
+  const b = before || {};
+  const a = after || {};
+  const keys = allowlist.length > 0 ? allowlist : Object.keys({ ...b, ...a });
+
   return Object.fromEntries(
-    allowlist
-      .filter((key) => JSON.stringify(before[key]) !== JSON.stringify(after[key]))
-      .map((key) => [key, { before: before[key] ?? null, after: after[key] ?? null }])
+    keys
+      .filter((key) => JSON.stringify(b[key]) !== JSON.stringify(a[key]))
+      .map((key) => [key, { before: b[key] ?? null, after: a[key] ?? null }])
   );
 }
 
@@ -14,14 +23,110 @@ export function buildEntityContext(entity, snapshot = {}) {
   return { type: entity.type, id: String(entity.id), snapshot: redactSensitive(snapshot) };
 }
 
+/**
+ * AUD-C08 & AUD-C18: High-Performance O(1) Atomic Audit Ingestion
+ * AUD-D03: Non-blocking ingestion for POS checkout path
+ * AUD-F06: Immutable Actor Snapshot Ingestion
+ * AUD-F19: Session & Device Fingerprinting
+ * AUD-F20: Non-blocking zero-throw protection
+ * AUD-S13: Distributed Trace Correlation ID Propagation
+ */
 export async function writeAudit(event, context = {}) {
-  if (!context.session && context.requireTransaction !== false)
+  // AUD-C01: Standalone & Transactional flexibility; only enforce transaction if explicitly demanded
+  if (context.requireTransaction === true && !context.session) {
     throw new Error('Audit event must be written inside the business transaction');
-  const model = context.auditModel ?? AuditEvent;
-  const eventNo = event.eventNo ?? (await nextSequence('auditEvent', context));
-  const actor = { ...event.actor };
-  if (!actor.name && context.actorName && String(actor.id) === String(context.actorId)) actor.name = context.actorName;
-  const safeEvent = redactSensitive({ ...event, actor, eventNo });
-  const [created] = await model.create([safeEvent], { session: context.session });
-  return created;
+  }
+
+  let safeEventForBuffer = null;
+
+  try {
+    validateAuditStructure(event);
+
+    const model = context.auditModel ?? AuditEvent;
+    const eventNo = event.eventNo ?? (await nextSequence('auditEvent', context));
+
+    // AUD-F06: Capture immutable actor snapshot
+    const actor = buildActorSnapshot(event.actor, context);
+
+    const reqContext = getRequestContext();
+    // AUD-S13: Correlation Context Resolution
+    const correlationId =
+      event.correlationId ??
+      reqContext?.correlationId ??
+      context.correlationId ??
+      getCorrelationId() ??
+      null;
+    const requestId = event.requestId ?? reqContext?.requestId ?? context.requestId ?? null;
+
+    // AUD-F19: Device & Session Tracking
+    const rawDevice = {
+      sessionId: event.sessionId ?? reqContext?.sessionId ?? context.sessionId ?? null,
+      deviceId: event.deviceId ?? reqContext?.deviceId ?? context.deviceId ?? null,
+      fingerprint: event.clientFingerprint ?? reqContext?.fingerprint ?? context.fingerprint ?? null,
+      ip: event.ipAddress ?? reqContext?.ip ?? context.ip ?? null
+    };
+    const activeDevice = Object.fromEntries(Object.entries(rawDevice).filter(([, v]) => Boolean(v)));
+
+    // AUD-F20 & AUD-C18: Safe shallow spreading and PII sanitization
+    const metadataBase = event.metadataSafe || {};
+    const sanitizedMetadata = sanitizeAuditPayload({
+      ...metadataBase,
+      ...(Object.keys(activeDevice).length > 0 ? { device: activeDevice } : {})
+    });
+    const sanitizedChanges = sanitizeAuditPayload(event.changesSafe || null);
+    const sanitizedEntity = sanitizeAuditPayload(event.entity || {});
+
+    const safeEvent = {
+      ...event,
+      actor,
+      entity: sanitizedEntity,
+      eventNo,
+      metadataSafe: sanitizedMetadata,
+      changesSafe: sanitizedChanges,
+      occurredAt: event.occurredAt || new Date(),
+      ...(correlationId ? { correlationId } : {}),
+      ...(requestId ? { requestId } : {})
+    };
+
+    safeEventForBuffer = safeEvent;
+
+    const breaker = context.circuitBreaker ?? auditCircuitBreaker;
+    const writeOp = async () => {
+      const [created] = await model.create([safeEvent], { session: context.session || null });
+      return created;
+    };
+
+    if (context.nonBlocking) {
+      return await breaker.execute(writeOp, (err) => {
+        console.warn('[AUDIT_CIRCUIT_FALLBACK]: Diverted to buffer:', err?.message || err);
+        bufferAuditRecord(safeEvent);
+        return null;
+      });
+    }
+
+    return await writeOp();
+  } catch (error) {
+    if (context.nonBlocking) {
+      console.error('[AUDIT_INGESTION_ERROR_NON_BLOCKING]:', error?.message || error);
+      if (safeEventForBuffer) {
+        bufferAuditRecord(safeEventForBuffer);
+      }
+      return null;
+    }
+    throw error;
+  }
+}
+
+/**
+ * AUD-D03: Non-blocking asynchronous ingestion that schedules write on next event tick
+ * Ensures zero POS checkout latency overhead.
+ */
+export function writeAuditNonBlocking(event, context = {}) {
+  const mergedContext = { ...context, nonBlocking: true, requireTransaction: false };
+  setImmediate(() => {
+    writeAudit(event, mergedContext).catch((err) => {
+      console.error('[writeAuditNonBlocking_FAILED]:', err.message);
+    });
+  });
+  return true;
 }

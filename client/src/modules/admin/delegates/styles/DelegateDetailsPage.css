@@ -1,0 +1,17 @@
+
+/* SP-104: Semantic Order Status Badges (DEL-U20) */
+.dd-order-status--delivered,
+.dd-order-status--completed {
+  background: var(--success-bg, #e6f4ea);
+  color: var(--success, #1e7e34);
+}
+.dd-order-status--cancelled,
+.dd-order-status--failed {
+  background: var(--danger-bg, #fde8e8);
+  color: var(--danger, #c0392b);
+}
+.dd-order-status--out_for_delivery,
+.dd-order-status--assigned {
+  background: var(--warning-bg, #fff4e5);
+  color: var(--warning, #b76e00);
+}

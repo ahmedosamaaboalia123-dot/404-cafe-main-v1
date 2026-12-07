@@ -85,6 +85,12 @@ export async function collectCash(orderId, input, context = {}) {
         ...context,
         ...tx
       });
+      if (order.status === 'CANCELLED')
+        throw new ApiError({
+          code: 'ORDER_CANCELLED',
+          status: 409,
+          messageAr: 'لا يمكن تحصيل دفعة لطلب ملغي'
+        });
       if (compare(input.amount, order.balanceDue) > 0)
         throw new ApiError({
           code: 'PAYMENT_EXCEEDS_BALANCE',
@@ -132,7 +138,7 @@ export async function collectCash(orderId, input, context = {}) {
             accountingClass: 'ORDER_CASH_SALE',
             description: `تحصيل الطلب ${order.orderNumber}`,
             sourceType: 'ORDER_PAYMENT',
-            sourceId: payment._id,
+            sourceId: String(payment._id),
             snapshots: { orderId: String(orderId), paymentNo: payment.paymentNo }
           },
           { ...context, ...tx }
@@ -165,6 +171,78 @@ export async function collectCash(orderId, input, context = {}) {
     context.transactionOptions
   );
 }
+
+export async function collectCard(orderId, input, context = {}) {
+  if (!isPositive(input.amount))
+    throw new ApiError({
+      code: 'PAYMENT_INVALID_AMOUNT',
+      status: 422,
+      messageAr: 'مبلغ التحصيل يجب أن يكون موجباً'
+    });
+  return runInTransaction(
+    async (tx) => {
+      const models = context.paymentModels ?? defaults,
+        orders = requireOrderPort(context);
+      const order = await orders.getForPayment(orderId, input.expectedOrderVersion, {
+        ...context,
+        ...tx
+      });
+      if (order.status === 'CANCELLED')
+        throw new ApiError({
+          code: 'ORDER_CANCELLED',
+          status: 409,
+          messageAr: 'لا يمكن تحصيل دفعة لطلب ملغي'
+        });
+      if (compare(input.amount, order.balanceDue) > 0)
+        throw new ApiError({
+          code: 'PAYMENT_EXCEEDS_BALANCE',
+          status: 409,
+          messageAr: 'المبلغ أكبر من المتبقي على الطلب'
+        });
+      const sequence = await nextSequence('order-payment', { ...context, ...tx });
+      const [payment] = await models.OrderPayment.create(
+        [
+          {
+            orderId,
+            paymentNo: `PAY-${String(sequence).padStart(8, '0')}`,
+            method: 'CARD',
+            collectionMode: 'DIRECT',
+            status: 'SETTLED',
+            amount: toDecimal128(input.amount),
+            refundedAmount: toDecimal128('0'),
+            collectedByType: 'EMPLOYEE',
+            collectedById: context.actorId,
+            collectedAt: context.now ?? new Date(),
+            settledAt: context.now ?? new Date(),
+            settledBy: context.actorId,
+            operationRequestId: context.operationRequestId
+          }
+        ],
+        { session: tx.session }
+      );
+      const updatedOrder = await orders.applyPaymentSummary(
+        orderId,
+        { paidDelta: input.amount, expectedVersion: input.expectedOrderVersion },
+        { ...context, ...tx }
+      );
+      await record(
+        'payment.collected',
+        payment._id,
+        {
+          paymentId: String(payment._id),
+          orderId: String(orderId),
+          collectionMode: 'DIRECT',
+          method: 'CARD',
+          sequence: (payment.version ?? 0) + 1
+        },
+        { ...context, ...tx }
+      );
+      return { payment, order: updatedOrder, drawerTransaction: null };
+    },
+    context,
+    context.transactionOptions
+  );
+}
 export async function settleCodPayment(paymentId, input, context = {}) {
   return runInTransaction(
     async (tx) => {
@@ -190,11 +268,11 @@ export async function settleCodPayment(paymentId, input, context = {}) {
       const movement = await context.drawerPort.createSourceCashTransaction(
         {
           direction: 'IN',
-          amount: payment.amount,
+          amount: toApiString(payment.amount),
           accountingClass: 'COD_SETTLEMENT',
           description: `تسوية ${payment.paymentNo}`,
           sourceType: 'COD_PAYMENT_SETTLEMENT',
-          sourceId: payment._id,
+          sourceId: String(payment._id),
           snapshots: { orderId: String(payment.orderId) }
         },
         { ...context, ...tx }
@@ -215,6 +293,111 @@ export async function settleCodPayment(paymentId, input, context = {}) {
         { ...context, ...tx }
       );
       return { payment, drawerTransaction: movement.transaction };
+    },
+    context,
+    context.transactionOptions
+  );
+}
+
+export async function refundOrderPayments(orderId, input = {}, context = {}) {
+  const requestedAmount = toApiString(input.amount ?? '0');
+  if (!isPositive(requestedAmount)) {
+    return { refundedAmount: '0', refundTransactions: [], updatedPayments: [] };
+  }
+  return runInTransaction(
+    async (tx) => {
+      const models = context.paymentModels ?? defaults;
+      const reason = input.reason || 'استرجاع نقدية بسبب إلغاء الطلب';
+      const orderNumber = input.orderNumber || String(orderId);
+      const q = models.OrderPayment.find({
+        orderId,
+        status: { $in: ['SETTLED', 'PARTIALLY_REFUNDED', 'COLLECTED'] }
+      });
+      const payments =
+        typeof q.sort === 'function'
+          ? await q.sort({ collectedAt: -1, _id: -1 }).session(tx.session)
+          : await q;
+
+      let remaining = requestedAmount;
+      let totalRefunded = '0';
+      const refundTransactions = [];
+      const updatedPayments = [];
+
+      for (const payment of payments) {
+        if (compare(remaining, '0') <= 0) break;
+        const alreadyRefunded = toApiString(payment.refundedAmount ?? '0');
+        const refundable = subtract(toApiString(payment.amount), alreadyRefunded);
+        if (compare(refundable, '0') <= 0) continue;
+
+        const refundSlice = compare(remaining, refundable) <= 0 ? remaining : refundable;
+        let drawerTx = null;
+
+        if (payment.method === 'CASH' && payment.collectionMode === 'DIRECT') {
+          if (!context.drawerPort?.recordOrderRefund) {
+            throw new ApiError({
+              code: 'DRAWER_PORT_UNAVAILABLE',
+              status: 503,
+              messageAr: 'خدمة الدرج غير متاحة لتسجيل الاسترجاع النقدي'
+            });
+          }
+          const refundRes = await context.drawerPort.recordOrderRefund(
+            {
+              orderId: String(orderId),
+              orderNumber,
+              amount: toApiString(refundSlice),
+              paymentMethod: 'CASH',
+              reason,
+              description: `استرجاع نقدية للطلب ${orderNumber} (${payment.paymentNo})`,
+              sourceId: `REFUND-${String(payment._id)}-${Date.now()}`
+            },
+            { ...context, ...tx }
+          );
+          drawerTx = refundRes?.transaction ?? refundRes ?? null;
+          if (drawerTx?._id) {
+            payment.refundTransactionIds = [...(payment.refundTransactionIds || []), drawerTx._id];
+            refundTransactions.push(drawerTx);
+          }
+        }
+
+        const nextRefunded = add(alreadyRefunded, refundSlice);
+        payment.refundedAmount = toDecimal128(nextRefunded);
+        payment.status =
+          compare(nextRefunded, toApiString(payment.amount)) >= 0
+            ? 'REFUNDED'
+            : 'PARTIALLY_REFUNDED';
+        await payment.save({ session: tx.session });
+        updatedPayments.push(payment);
+
+        totalRefunded = add(totalRefunded, refundSlice);
+        remaining = subtract(remaining, refundSlice);
+
+        await record(
+          'payment.refunded',
+          payment._id,
+          {
+            paymentId: String(payment._id),
+            orderId: String(orderId),
+            amount: toApiString(refundSlice),
+            reason,
+            sequence: (payment.version ?? 0) + 1
+          },
+          { ...context, ...tx }
+        );
+      }
+
+      if (compare(totalRefunded, '0') > 0 && context.ordersPort?.applyPaymentSummary && input.syncOrder !== false) {
+        await context.ordersPort.applyPaymentSummary(
+          orderId,
+          { refundedDelta: toApiString(totalRefunded) },
+          { ...context, ...tx }
+        );
+      }
+
+      return {
+        refundedAmount: toApiString(totalRefunded),
+        refundTransactions,
+        updatedPayments
+      };
     },
     context,
     context.transactionOptions

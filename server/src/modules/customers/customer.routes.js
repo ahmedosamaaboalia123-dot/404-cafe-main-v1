@@ -3,11 +3,13 @@ import { employeeAuth } from '../../platform/auth/employee-auth.middleware.js';
 import { requirePermission } from '../../platform/auth/permission.middleware.js';
 import { asyncHandler } from '../../platform/http/async-handler.js';
 import { validate } from '../../platform/http/validate.middleware.js';
+import { idempotencyContext } from '../../platform/http/idempotency.middleware.js';
 import { AUTH_PERMISSIONS } from '../../shared/constants/auth.constants.js';
 import { createCustomerController } from './customer.controller.js';
 import {
   createBody,
   detailQuery,
+  templateUpdateBody,
   idParams,
   screenQuery,
   updateBody
@@ -32,6 +34,7 @@ export function createCustomerRouter(d) {
   );
   r.get('/customer-marketing/templates', requirePermission(AUTH_PERMISSIONS.CUSTOMERS_READ), asyncHandler(c.marketingTemplates));
   r.post('/customer-marketing/templates', requirePermission(AUTH_PERMISSIONS.CUSTOMERS_MANAGE), validate({ body: templateBody }), asyncHandler(c.createMarketingTemplate));
+  r.patch('/customer-marketing/templates/:id', requirePermission(AUTH_PERMISSIONS.CUSTOMERS_MANAGE), validate({ params: idParams, body: templateUpdateBody }), asyncHandler(c.updateMarketingTemplate));
   r.get(
     '/customers/:id',
     requirePermission(AUTH_PERMISSIONS.CUSTOMERS_READ),
@@ -41,6 +44,7 @@ export function createCustomerRouter(d) {
   r.patch(
     '/customers/:id',
     requirePermission(AUTH_PERMISSIONS.CUSTOMERS_MANAGE),
+    idempotencyContext('customers.update'),
     validate({ params: idParams, body: updateBody }),
     asyncHandler(c.update)
   );

@@ -27,7 +27,7 @@ export default function WaiterSuccessPopup({
     <div className="tbl-modal-backdrop" onClick={isError ? undefined : onClose}>
       <div
         className="tbl-modal-card"
-        style={{ maxWidth: "380px", textAlign: "center", padding: "28px 22px", position: "relative" }}
+        style={{ maxWidth: "380px", textAlign: "center", padding: "28px 22px", position: "relative", borderRadius: 0 }}
         onClick={(e) => e.stopPropagation()}
         role="alert"
       >
@@ -49,7 +49,7 @@ export default function WaiterSuccessPopup({
             width: "100%",
             minHeight: "48px",
             marginTop: "18px",
-            borderRadius: "12px",
+            borderRadius: 0,
             background: "#2C1E16",
             color: "#FFFFFF",
             border: "none",
@@ -60,6 +60,31 @@ export default function WaiterSuccessPopup({
         >
           تمام
         </button>
+        {autoDismiss && (
+          <div
+            aria-hidden="true"
+            style={{
+              position: "absolute",
+              bottom: 0,
+              left: 0,
+              right: 0,
+              height: "4px",
+              background: "#E8DDCE",
+              overflow: "hidden",
+            }}
+          >
+            <div
+              style={{
+                height: "100%",
+                width: "100%",
+                background: "#2E7D32",
+                transformOrigin: "right center",
+                animation: "waiterPopupCountdown 4s linear forwards",
+              }}
+            />
+            <style>{`@keyframes waiterPopupCountdown { from { transform: scaleX(1); } to { transform: scaleX(0); } }`}</style>
+          </div>
+        )}
       </div>
     </div>
   );

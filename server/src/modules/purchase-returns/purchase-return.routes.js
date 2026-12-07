@@ -6,7 +6,12 @@ import { idempotentAsyncHandler } from '../../platform/http/idempotent-handler.j
 import { validate } from '../../platform/http/validate.middleware.js';
 import { AUTH_PERMISSIONS } from '../../shared/constants/auth.constants.js';
 import { createPurchaseReturnController } from './purchase-return.controller.js';
-import { createReturnBody, idParams, returnsQuery } from './purchase-return.validation.js';
+import {
+  createReturnBody,
+  idParams,
+  returnsQuery,
+  voidReturnBody
+} from './purchase-return.validation.js';
 export function createPurchaseReturnRouter(d) {
   const r = Router(),
     c = createPurchaseReturnController(d);
@@ -22,6 +27,12 @@ export function createPurchaseReturnRouter(d) {
     requirePermission(AUTH_PERMISSIONS.PURCHASE_RETURNS_CREATE),
     validate({ body: createReturnBody }),
     idempotentAsyncHandler('purchase-returns.create', c.create)
+  );
+  r.post(
+    '/purchase-returns/:id/void',
+    requirePermission(AUTH_PERMISSIONS.PURCHASE_RETURNS_CREATE),
+    validate({ params: idParams, body: voidReturnBody }),
+    idempotentAsyncHandler('purchase-returns.void', c.voidReturn)
   );
   r.get(
     '/purchase-returns/:id',

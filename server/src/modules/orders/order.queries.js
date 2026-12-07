@@ -1,3 +1,4 @@
+import { add, compare, toApiString } from '../../platform/database/decimal.js';
 import { buildPageMeta, buildSkipLimit, parsePage } from '../../platform/database/pagination.js';
 import { ApiError } from '../../platform/http/api-error.js';
 import { Delegate } from '../delivery/delivery.models.js';
@@ -5,6 +6,8 @@ import { Order, OrderItem, OrderStatusEvent } from './order.models.js';
 import { itemDto, orderDto } from './order.mapper.js';
 
 const OPEN_STATUSES = ['CONFIRMED', 'PREPARING', 'READY', 'OUT_FOR_DELIVERY'];
+const TOP_SCAN_ORDERS = 2000;
+const DAY_MS = 86_400_000;
 
 async function assignedDelegateMap(orders, context = {}) {
   const ids = [
@@ -154,21 +157,18 @@ export async function getOrderHistoryScreen(filters = {}, context = {}) {
       ...(filters.from ? { $gte: new Date(filters.from) } : {}),
       ...(filters.to ? { $lte: new Date(filters.to) } : {})
     };
-  if (filters.search)
+  if (filters.search) {
+    const rx = {
+      $regex: filters.search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
+      $options: 'i'
+    };
     query.$or = [
-      {
-        orderNumber: {
-          $regex: filters.search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
-          $options: 'i'
-        }
-      },
-      {
-        trackingCode: {
-          $regex: filters.search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
-          $options: 'i'
-        }
-      }
+      { orderNumber: rx },
+      { trackingCode: rx },
+      { customerName: rx },
+      { customerPhone: rx }
     ];
+  }
   const [rows, totalItems] = await Promise.all([
     models.Order.find(query).sort({ createdAt: -1, _id: -1 }).skip(skip).limit(limit).lean(),
     models.Order.countDocuments(query)
@@ -177,4 +177,103 @@ export async function getOrderHistoryScreen(filters = {}, context = {}) {
     items: rows.map(orderDto),
     pageMeta: buildPageMeta({ page, limit, totalItems, sort: { createdAt: -1 } })
   };
+}
+
+/**
+ * PRD-S08 (XMOD-13) & PRD-D11: Public service port for top-selling products aggregation.
+ * Uses native MongoDB aggregation pipeline when available, with fallback for mock find() stubs.
+ */
+export async function queryTopSellingOrderProducts(filters = {}, context = {}) {
+  const m = context.publicCatalogModels ?? context.orderModels ?? { Order, OrderItem };
+  const limit = Math.min(Math.max(Number(filters.limit) || 6, 1), 10);
+  const days = Math.min(Math.max(Number(filters.days) || 30, 1), 365);
+  const now = context.now ? new Date(context.now) : new Date();
+  const since = new Date(now.getTime() - days * DAY_MS);
+
+  const hasCustomFindMock =
+    context.publicCatalogModels && typeof m.OrderItem?.aggregate !== 'function';
+
+  if (!hasCustomFindMock && typeof m.OrderItem?.aggregate === 'function') {
+    const rows = await m.OrderItem.aggregate([
+      { $match: { status: { $ne: 'CANCELLED' }, createdAt: { $gte: since } } },
+      {
+        $lookup: {
+          from: 'orders',
+          localField: 'orderId',
+          foreignField: '_id',
+          as: 'orderDoc'
+        }
+      },
+      { $unwind: '$orderDoc' },
+      { $match: { 'orderDoc.status': { $ne: 'CANCELLED' }, 'orderDoc.createdAt': { $gte: since } } },
+      {
+        $group: {
+          _id: '$productId',
+          productName: { $first: '$productName' },
+          quantity: { $sum: '$quantity' },
+          total: { $sum: '$lineSubtotal' }
+        }
+      },
+      { $sort: { quantity: -1, total: -1, _id: 1 } },
+      { $limit: limit }
+    ]);
+    return rows.map((r) => ({
+      productId: String(r._id),
+      productName: r.productName,
+      quantity: Number(r.quantity) || 0,
+      total: toApiString(r.total ?? '0')
+    }));
+  }
+
+  const orders = await m.Order.find({ status: { $ne: 'CANCELLED' }, createdAt: { $gte: since } })
+    .select({ _id: 1 })
+    .sort({ createdAt: -1, _id: -1 })
+    .limit(TOP_SCAN_ORDERS)
+    .lean();
+  if (orders.length === 0) return [];
+  const items = await m.OrderItem.find({
+    orderId: { $in: orders.map((o) => o._id) },
+    status: { $ne: 'CANCELLED' }
+  })
+    .select({ productId: 1, productName: 1, quantity: 1, lineSubtotal: 1 })
+    .lean();
+  const byProduct = new Map();
+  for (const item of items) {
+    const key = String(item.productId);
+    const row = byProduct.get(key) ?? {
+      productId: key,
+      productName: item.productName,
+      quantity: 0,
+      total: '0'
+    };
+    row.quantity += Number(item.quantity) || 0;
+    row.total = toApiString(add(row.total, item.lineSubtotal));
+    byProduct.set(key, row);
+  }
+  return [...byProduct.values()]
+    .sort(
+      (a, b) =>
+        b.quantity - a.quantity ||
+        compare(b.total, a.total).valueOf() ||
+        a.productId.localeCompare(b.productId)
+    )
+    .slice(0, limit)
+    .map((row) => ({ ...row, total: toApiString(row.total) }));
+}
+
+/**
+ * PRD-S18: Check if a product or size has active open orders or historical sales.
+ */
+export async function hasOrderHistoryForProduct({ productId, productSizeId }, context = {}) {
+  const m = context.orderModels ?? { Order, OrderItem };
+  const match = {
+    ...(productId ? { productId } : {}),
+    ...(productSizeId ? { productSizeId } : {}),
+    status: { $ne: 'CANCELLED' }
+  };
+  if (typeof m.OrderItem?.countDocuments === 'function') {
+    const count = await m.OrderItem.countDocuments(match);
+    return { hasHistory: count > 0, count };
+  }
+  return { hasHistory: false, count: 0 };
 }

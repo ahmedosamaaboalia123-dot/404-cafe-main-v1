@@ -11,6 +11,7 @@ export async function enqueueDomainEvent(event, context = {}) {
     [
       {
         ...eventMetadata,
+        priority: event.priority ?? (event.eventType?.startsWith('table-service.') ? 10 : 0),
         payloadSafe: redactSensitive(payload),
         status: 'PENDING',
         attempts: 0,

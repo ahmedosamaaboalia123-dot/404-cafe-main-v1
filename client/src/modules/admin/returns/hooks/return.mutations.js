@@ -17,8 +17,12 @@ function useReturnMutation(name, mutation, { onSuccess } = {}) {
         queryClient.invalidateQueries({ queryKey: queryKeys.returns.all }),
         queryClient.invalidateQueries({ queryKey: queryKeys.materials.all }),
         queryClient.invalidateQueries({ queryKey: ["withdrawals"] }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.warnings.screen({}) }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.warnings.all }),
         queryClient.invalidateQueries({ queryKey: queryKeys.purchases.all }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.suppliers.all }),
+        queryClient.invalidateQueries({ queryKey: ["drawer"] }),
+        queryClient.invalidateQueries({ queryKey: ["reports"] }),
+        queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
       ]);
       onSuccess?.(data, variables);
     },
@@ -28,3 +32,6 @@ function useReturnMutation(name, mutation, { onSuccess } = {}) {
 
 export const useCreatePurchaseReturn = (options) =>
   useReturnMutation("return:create", (body, key) => returnsApi.create(body, key), options);
+
+export const useVoidPurchaseReturn = (options) =>
+  useReturnMutation("return:void", ({ id, ...body }, key) => returnsApi.voidReturn(id, body, key), options);

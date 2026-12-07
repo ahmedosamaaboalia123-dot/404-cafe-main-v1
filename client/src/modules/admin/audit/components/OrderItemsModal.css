@@ -1,0 +1,230 @@
+/* AUD-F03: Order Items Modal Styles */
+/* Strict 0px Sharp Industrial ERP UI (ADR-08 & Lessons Learned) */
+
+.order-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background-color: rgba(20, 16, 13, 0.75);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  overflow-y: auto;
+  backdrop-filter: blur(2px);
+}
+
+.order-modal-card {
+  width: 100%;
+  max-width: 680px;
+  background-color: #ffffff;
+  border: 1px solid #332a24;
+  border-radius: 0px !important;
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.25);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  word-break: break-word;
+  white-space: normal;
+}
+
+.order-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  background-color: #2b221c;
+  color: #ffffff;
+  border-bottom: 2px solid #5a3825;
+  border-radius: 0px !important;
+}
+
+.order-modal-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.order-modal-icon {
+  color: #e5b894;
+  flex-shrink: 0;
+}
+
+.order-modal-title {
+  font-size: 15px;
+  font-weight: 700;
+  margin: 0;
+  color: #ffffff;
+}
+
+.order-modal-subtitle {
+  font-size: 12px;
+  margin: 2px 0 0 0;
+  color: #d1c7bd;
+}
+
+.order-modal-close-btn {
+  background: transparent;
+  border: none;
+  color: #d1c7bd;
+  cursor: pointer;
+  padding: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0px !important;
+  transition: color 0.15s ease-in-out;
+}
+
+.order-modal-close-btn:hover {
+  color: #ffffff;
+}
+
+.order-modal-body {
+  padding: 16px;
+  max-height: 70vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.order-modal-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 32px 16px;
+  color: #6c757d;
+  gap: 8px;
+}
+
+.order-modal-table-wrap {
+  overflow-x: auto;
+  border: 1px solid #e5e0db;
+  border-radius: 0px !important;
+}
+
+.order-modal-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  text-align: right;
+}
+
+.order-modal-table th {
+  background-color: #f5f2ed;
+  color: #332a24;
+  font-weight: 700;
+  padding: 8px 12px;
+  border-bottom: 1px solid #dcd6ce;
+  white-space: nowrap;
+}
+
+.order-modal-table td {
+  padding: 8px 12px;
+  border-bottom: 1px solid #e5e0db;
+  vertical-align: middle;
+}
+
+.order-modal-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.order-modal-table .cell-num {
+  text-align: left;
+  direction: ltr;
+}
+
+.order-item-name {
+  color: #1a1410;
+}
+
+.order-item-addons {
+  display: block;
+  font-size: 11px;
+  color: #8c5b36;
+}
+
+.order-item-note-text {
+  display: block;
+  font-size: 11px;
+  color: #666;
+  font-style: italic;
+}
+
+.order-modal-footer-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  padding-top: 12px;
+  border-top: 1px solid #e5e0db;
+}
+
+@media (max-width: 600px) {
+  .order-modal-footer-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.order-modal-meta-box p {
+  margin: 4px 0;
+  font-size: 12px;
+  color: #555;
+}
+
+.order-modal-meta-box span {
+  color: #888;
+}
+
+.order-modal-financials {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.fin-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 13px;
+  color: #332a24;
+}
+
+.fin-row--discount {
+  color: #b91c1c;
+}
+
+.fin-row--total {
+  font-size: 15px;
+  font-weight: 700;
+  padding-top: 6px;
+  border-top: 2px solid #332a24;
+  color: #1a1410;
+}
+
+.order-modal-footer {
+  padding: 12px 16px;
+  background-color: #faf8f5;
+  border-top: 1px solid #e5e0db;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.order-modal-action-btn {
+  padding: 8px 16px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: #ffffff;
+  background-color: #5a3825;
+  border: 1px solid #332a24;
+  border-radius: 0px !important;
+  cursor: pointer;
+  transition: background-color 0.15s ease-in-out;
+}
+
+.order-modal-action-btn:hover {
+  background-color: #43281a;
+}
