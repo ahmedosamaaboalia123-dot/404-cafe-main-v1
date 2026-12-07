@@ -445,7 +445,7 @@ describe('public customer web', () => {
     expect(result.tracking.orderActionToken).toBeDefined();
   });
   it('runs order confirmation and credential issuance in a single transaction', async () => {
-    const session = { id: 'sentinel-session' };
+    const session = { id: 'sentinel-session', inTransaction: () => true };
     const order = { ...publicOrder(), customerId: id(), createdAt: new Date() };
     let confirmSession;
     const confirm = vi.fn(async (_input, ctx) => {

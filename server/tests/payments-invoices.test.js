@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { collectBody } from '../src/modules/payments/payment.validation.js';
 import { paymentDto } from '../src/modules/payments/payment.mapper.js';
 import {
+  collectCard,
   collectCash,
   settleCodPayment
 } from '../src/modules/payments/payment.service.js';
@@ -33,7 +34,8 @@ const paidOrder = (overrides = {}) => ({
 });
 
 describe('cash payments and final invoice contracts', () => {
-  it('accepts CASH only at validation boundary', () => {
+  it('validates authorized CASH and DIRECT CARD methods while rejecting COD CARD, unsupported methods, and invalid amounts', () => {
+    // PC01: CASH DIRECT and CASH COD are valid
     expect(
       collectBody.safeParse({
         method: 'CASH',
@@ -44,12 +46,83 @@ describe('cash payments and final invoice contracts', () => {
     ).toBe(true);
     expect(
       collectBody.safeParse({
+        method: 'CASH',
+        collectionMode: 'COD',
+        amount: '50',
+        expectedOrderVersion: 0
+      }).success
+    ).toBe(true);
+
+    // PC02: CARD is valid for DIRECT only, rejected for COD
+    expect(
+      collectBody.safeParse({
         method: 'CARD',
         collectionMode: 'DIRECT',
         amount: '50',
         expectedOrderVersion: 0
       }).success
+    ).toBe(true);
+    expect(
+      collectBody.safeParse({
+        method: 'CARD',
+        collectionMode: 'COD',
+        amount: '50',
+        expectedOrderVersion: 0
+      }).success
     ).toBe(false);
+
+    // PC03: Unsupported payment methods are rejected
+    expect(
+      collectBody.safeParse({
+        method: 'WALLET',
+        collectionMode: 'DIRECT',
+        amount: '50',
+        expectedOrderVersion: 0
+      }).success
+    ).toBe(false);
+
+    // PC04: Invalid / zero / negative amounts are rejected
+    expect(
+      collectBody.safeParse({
+        method: 'CASH',
+        collectionMode: 'DIRECT',
+        amount: '0',
+        expectedOrderVersion: 0
+      }).success
+    ).toBe(false);
+    expect(
+      collectBody.safeParse({
+        method: 'CASH',
+        collectionMode: 'DIRECT',
+        amount: '-10',
+        expectedOrderVersion: 0
+      }).success
+    ).toBe(false);
+  });
+
+  it('collects direct card payment without posting a cash drawer movement', async () => {
+    const orderId = id();
+    const paymentId = id();
+    const drawer = vi.fn();
+    const result = await collectCard(
+      orderId,
+      { method: 'CARD', collectionMode: 'DIRECT', amount: '100', expectedOrderVersion: 0 },
+      {
+        ...infrastructure(),
+        paymentModels: {
+          OrderPayment: { create: async ([v]) => [{ _id: paymentId, version: 0, ...v }] }
+        },
+        ordersPort: {
+          getForPayment: async () => paidOrder(),
+          applyPaymentSummary: async () => ({ id: String(orderId), balanceDue: '0' })
+        },
+        drawerPort: { createSourceCashTransaction: drawer }
+      }
+    );
+    expect(result.payment.method).toBe('CARD');
+    expect(result.payment.status).toBe('SETTLED');
+    expect(result.drawerTransaction).toBeNull();
+    expect(drawer).not.toHaveBeenCalled();
   });
   it('collects direct cash and posts exactly one drawer movement', async () => {
     const orderId = id(),

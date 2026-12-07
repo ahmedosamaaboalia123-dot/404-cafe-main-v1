@@ -120,6 +120,7 @@ import {
 } from '../modules/employees/employees.public-service.js';
 import { listAuditByActor } from '../platform/audit/audit.queries.js';
 import { employeeAuth } from '../platform/auth/employee-auth.middleware.js';
+import { createOperationRecoveryRouter } from '../platform/idempotency/operation-recovery.routes.js';
 import { asyncHandler } from '../platform/http/async-handler.js';
 import { sendSuccess } from '../platform/http/response.js';
 
@@ -314,5 +315,6 @@ export function createV1Router(dependencies = {}) {
   router.use(createOrderRouter(runtimeDependencies));
   router.use(createPaymentRouter(runtimeDependencies));
   router.use(createInvoiceRouter(runtimeDependencies));
+  router.use(createOperationRecoveryRouter(runtimeDependencies));
   return router;
 }

@@ -46,13 +46,25 @@ const request = (body = { amount: '10' }) => ({
   get: (name) => (name.toLowerCase() === 'idempotency-key' ? 'same-key-123' : undefined)
 });
 
+function mockStartSession() {
+  return async () => ({
+    hasEnded: false,
+    inTransaction: () => true,
+    withTransaction: async (fn) => fn(),
+    endSession: async () => {}
+  });
+}
+
 describe('idempotent mutation handler', () => {
   it('executes once and replays the stored financial response', async () => {
     const operationModel = memoryModel();
     const business = vi.fn(async (_req, res) =>
       res.status(201).json({ ok: true, data: { id: 'x' } })
     );
-    const handler = idempotentAsyncHandler('payments.collect', business, { operationModel });
+    const handler = idempotentAsyncHandler('payments.collect', business, {
+      operationModel,
+      startSession: mockStartSession()
+    });
     const next = vi.fn();
     const first = response();
     await handler(request(), first, next);
@@ -68,7 +80,10 @@ describe('idempotent mutation handler', () => {
   it('rejects reuse of the same key for different money input', async () => {
     const operationModel = memoryModel();
     const business = async (_req, res) => res.json({ ok: true });
-    const handler = idempotentAsyncHandler('payments.collect', business, { operationModel });
+    const handler = idempotentAsyncHandler('payments.collect', business, {
+      operationModel,
+      startSession: mockStartSession()
+    });
     await handler(request({ amount: '10' }), response(), vi.fn());
     const next = vi.fn();
     await handler(request({ amount: '11' }), response(), next);
@@ -85,7 +100,10 @@ describe('idempotent mutation handler', () => {
       await gate;
       return res.status(201).json({ ok: true, data: { id: 'only-once' } });
     });
-    const handler = idempotentAsyncHandler('orders.create', business, { operationModel });
+    const handler = idempotentAsyncHandler('orders.create', business, {
+      operationModel,
+      startSession: mockStartSession()
+    });
     const ownerResponse = response();
     const owner = handler(request(), ownerResponse, vi.fn());
     await Promise.resolve();

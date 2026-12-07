@@ -321,8 +321,8 @@ describe('Phase 01 — WP-B: Idempotency Persistence, Fencing & Atomic Completio
     await expect(
       completeOperation(
         'op-1',
-        { statusCode: 200, payload: { ok: true }, leaseOwner: 'stale-owner', fencingToken: 1 },
-        { operationModel: model }
+        { status: 200, payload: { ok: true } },
+        { operationModel: model, leaseOwner: 'stale-owner', fencingToken: 1 }
       )
     ).rejects.toMatchObject({
       code: 'OPERATION_OWNERSHIP_LOST',
@@ -337,8 +337,8 @@ describe('Phase 01 — WP-B: Idempotency Persistence, Fencing & Atomic Completio
     await expect(
       renewOperationLease(
         'op-1',
-        { leaseOwner: 'stale', fencingToken: 1 },
-        { operationModel: model }
+        30_000,
+        { operationModel: model, leaseOwner: 'stale', fencingToken: 1 }
       )
     ).rejects.toMatchObject({
       code: 'OPERATION_OWNERSHIP_LOST',
@@ -388,9 +388,11 @@ describe('Phase 01 — WP-B: Idempotency Persistence, Fencing & Atomic Completio
       .send({ x: 1 })
       .expect(201);
     expect(res.body.data).toEqual({ created: true });
-    expect(seenSessions).toHaveLength(2);
+    // 1) transactional write fence, 2) business handler, 3) completeOperation — all on same session
+    expect(seenSessions).toHaveLength(3);
     expect(seenSessions[0]).toBe(session);
     expect(seenSessions[1]).toBe(session);
+    expect(seenSessions[2]).toBe(session);
   });
 
   it('inspectStaleOperations returns read-only diagnostics without mutating records', async () => {

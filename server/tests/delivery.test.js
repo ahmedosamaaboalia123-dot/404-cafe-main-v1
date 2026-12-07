@@ -419,7 +419,7 @@ describe('delegates and delivery', () => {
     expect(finalize).toHaveBeenCalledTimes(1);
   });
   it('runs handover and receipt confirmation in a single transaction', async () => {
-    const session = { id: 'sentinel-session' };
+    const session = { id: 'sentinel-session', inTransaction: () => true };
     const seen = [];
     const track = (value) => ({
       session: async (arg) => {

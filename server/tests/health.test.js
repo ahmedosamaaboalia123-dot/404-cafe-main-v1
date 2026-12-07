@@ -81,6 +81,11 @@ describe('health and bootstrap HTTP contract', () => {
       connectDatabase: false
     });
     expect(runtime.server.listening).toBe(true);
-    await expect(shutdown(runtime, 'TEST')).resolves.toEqual({ stopped: true, signal: 'TEST' });
+    await expect(shutdown(runtime, 'TEST')).resolves.toMatchObject({
+      stopped: true,
+      signal: 'TEST',
+      clean: true,
+      forced: false
+    });
   });
 });

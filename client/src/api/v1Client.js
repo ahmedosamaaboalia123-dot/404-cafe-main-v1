@@ -5,7 +5,8 @@ import { normalizeApiError } from "./apiError";
 import { assertEnvelope } from "./envelope";
 import { cancelAllPendingRequests } from "./requestCancellation";
 import {
-  clearAllOperations,
+  detachPrincipalOperations,
+  getOperationPrincipalEpoch,
   markOperationUnknownOutcome,
   releaseFailedOperationKey,
   setOperationPrincipal,
@@ -88,8 +89,9 @@ export function createV1Client({
     storage?.removeItem(appConfig.tokenKey);
     storage?.removeItem(appConfig.refreshTokenKey);
     storage?.removeItem("auth_session");
-    clearAllOperations();
-    setOperationPrincipal("anonymous");
+    // Detach in-memory private state while preserving persisted unresolved recovery
+    // evidence scoped to the original principal for future recovery on re-login.
+    detachPrincipalOperations();
     authStore?.getState?.().clearAuth?.();
     cancelAllPendingRequests();
     onSessionCleared?.();
@@ -165,6 +167,7 @@ export function createV1Client({
     if (currentUser?.id || currentUser?._id) {
       setOperationPrincipal(String(currentUser.id || currentUser._id));
     }
+    config._principalEpoch = getOperationPrincipalEpoch();
     const token = storage?.getItem(appConfig.tokenKey);
     config.headers = config.headers || {};
     if (token && !config.skipAdminAuth) config.headers.Authorization = `Bearer ${token}`;
@@ -261,14 +264,15 @@ export function createV1Client({
       }
       const normalized = normalizeApiError(error);
       const idempotencyKey = getHeaderValue(request?.headers, "Idempotency-Key");
+      const expectedEpoch = request?._principalEpoch;
       // Preserve keys for ambiguous network failures (ECONNABORTED/timeout, 5xx, OPERATION_IN_PROGRESS,
       // UNKNOWN_OPERATION_OUTCOME, DUPLICATE_VALUE); ONLY release on confirmed server rollback
-      // (OPERATION_PREVIOUSLY_FAILED).
+      // (OPERATION_PREVIOUSLY_FAILED), and NEVER let an old account's late response mutate a new account.
       if (
         error?.response?.status === 409 &&
         normalized.code === "OPERATION_PREVIOUSLY_FAILED"
       ) {
-        releaseFailedOperationKey(idempotencyKey);
+        releaseFailedOperationKey(idempotencyKey, { expectedEpoch });
       } else if (
         idempotencyKey &&
         (normalized.code === "UNKNOWN_OPERATION_OUTCOME" ||
@@ -276,7 +280,7 @@ export function createV1Client({
           normalized.code === "REQUEST_TIMEOUT" ||
           normalized.code === "NETWORK_ERROR")
       ) {
-        markOperationUnknownOutcome(idempotencyKey);
+        markOperationUnknownOutcome(idempotencyKey, { expectedEpoch });
       }
       return Promise.reject(normalized);
     },

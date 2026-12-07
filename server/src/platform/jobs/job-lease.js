@@ -8,24 +8,37 @@ export function getJobLeaseOwnerId() {
   return PROCESS_OWNER_ID;
 }
 
+export function createAcquisitionId() {
+  return crypto.randomUUID();
+}
+
 export async function acquireJobLease(
   name,
   {
     ownerId = PROCESS_OWNER_ID,
+    acquisitionId = createAcquisitionId(),
     leaseMs = 60_000,
     now = new Date(),
     JobLeaseModel = JobLease
   } = {}
 ) {
-  const leaseUntil = new Date(now.getTime() + Math.max(1_000, Number(leaseMs) || 60_000));
+  const safeLeaseMs = Math.max(100, Number(leaseMs) || 60_000);
+  const leaseUntil = new Date(now.getTime() + safeLeaseMs);
   try {
+    // Only claim if unowned or expired — NEVER allow same ownerId to bypass an active lease
     const doc = await JobLeaseModel.findOneAndUpdate(
       {
         name,
-        $or: [{ leaseUntil: { $lte: now } }, { ownerId }]
+        $or: [{ leaseUntil: null }, { leaseUntil: { $lte: now } }]
       },
       {
-        $set: { ownerId, leaseUntil, acquiredAt: now },
+        $set: {
+          ownerId,
+          acquisitionId,
+          leaseUntil,
+          acquiredAt: now,
+          releasedAt: null
+        },
         $inc: { fencingToken: 1 }
       },
       { upsert: true, new: true }
@@ -39,30 +52,153 @@ export async function acquireJobLease(
   }
 }
 
+export async function renewJobLease(
+  name,
+  {
+    ownerId = PROCESS_OWNER_ID,
+    acquisitionId,
+    fencingToken,
+    leaseMs = 60_000,
+    now = new Date(),
+    JobLeaseModel = JobLease
+  } = {}
+) {
+  if (!acquisitionId || !Number.isInteger(fencingToken) || fencingToken < 1) {
+    return null;
+  }
+  const safeLeaseMs = Math.max(100, Number(leaseMs) || 60_000);
+  return JobLeaseModel.findOneAndUpdate(
+    {
+      name,
+      ownerId,
+      acquisitionId,
+      fencingToken,
+      leaseUntil: { $gt: now }
+    },
+    {
+      $set: {
+        leaseUntil: new Date(now.getTime() + safeLeaseMs)
+      }
+    },
+    { new: true }
+  );
+}
+
 export async function releaseJobLease(
   name,
-  { ownerId = PROCESS_OWNER_ID, fencingToken, JobLeaseModel = JobLease } = {}
+  {
+    ownerId = PROCESS_OWNER_ID,
+    acquisitionId,
+    fencingToken,
+    now = new Date(),
+    JobLeaseModel = JobLease
+  } = {}
 ) {
-  const filter = { name, ownerId };
-  if (fencingToken !== undefined && fencingToken !== null) {
-    filter.fencingToken = fencingToken;
+  if (!acquisitionId || !Number.isInteger(fencingToken) || fencingToken < 1) {
+    return { matchedCount: 0, modifiedCount: 0 };
   }
-  return JobLeaseModel.deleteOne(filter);
+  // Preserve the lease document so fencingToken remains strictly monotonic across releases.
+  return JobLeaseModel.updateOne(
+    { name, ownerId, acquisitionId, fencingToken },
+    {
+      $set: {
+        ownerId: null,
+        acquisitionId: null,
+        leaseUntil: null,
+        releasedAt: now
+      }
+    }
+  );
 }
 
 export async function withJobLease(name, callback, options = {}) {
+  const leaseMs = Math.max(100, Number(options.leaseMs) || 60_000);
+  const renewIntervalMs =
+    options.renewIntervalMs !== undefined
+      ? Math.max(20, Number(options.renewIntervalMs))
+      : Math.max(50, Math.floor(leaseMs / 3));
+
   const lease = await acquireJobLease(name, options);
   if (!lease) {
     return { skipped: true, reason: 'LEASE_HELD' };
   }
+
+  const controller = new AbortController();
+  let lost = false;
+  let renewTimer = null;
+  let renewCount = 0;
+
+  const stopRenewal = () => {
+    if (renewTimer) {
+      clearInterval(renewTimer);
+      renewTimer = null;
+    }
+  };
+
+  const markLost = (reason = 'JOB_LEASE_LOST') => {
+    if (lost) return;
+    lost = true;
+    stopRenewal();
+    if (!controller.signal.aborted) {
+      controller.abort(new Error(reason));
+    }
+  };
+
+  if (options.enableRenewal !== false) {
+    renewTimer = setInterval(async () => {
+      if (lost) {
+        stopRenewal();
+        return;
+      }
+      try {
+        const renewed = await renewJobLease(name, {
+          ownerId: lease.ownerId,
+          acquisitionId: lease.acquisitionId,
+          fencingToken: lease.fencingToken,
+          leaseMs,
+          JobLeaseModel: options.JobLeaseModel
+        });
+        if (!renewed) {
+          markLost('JOB_LEASE_RENEWAL_REJECTED');
+        } else {
+          renewCount += 1;
+        }
+      } catch {
+        markLost('JOB_LEASE_RENEWAL_ERROR');
+      }
+    }, renewIntervalMs);
+    renewTimer.unref?.();
+  }
+
+  const leaseHandle = {
+    name,
+    ownerId: lease.ownerId,
+    acquisitionId: lease.acquisitionId,
+    fencingToken: lease.fencingToken,
+    signal: controller.signal,
+    isValid: () => !lost && !controller.signal.aborted,
+    getRenewCount: () => renewCount,
+    assertOwned: () => {
+      if (lost || controller.signal.aborted) {
+        const err = new Error(`Job lease lost for ${name}`);
+        err.code = 'JOB_LEASE_LOST';
+        throw err;
+      }
+    }
+  };
+
   try {
-    const result = await callback(lease);
-    return { skipped: false, result };
+    const result = await callback(leaseHandle);
+    return { skipped: false, result, renewCount, lost };
   } finally {
-    await releaseJobLease(name, {
-      ownerId: lease.ownerId,
-      fencingToken: lease.fencingToken,
-      JobLeaseModel: options.JobLeaseModel
-    }).catch(() => null);
+    stopRenewal();
+    if (!lost) {
+      await releaseJobLease(name, {
+        ownerId: lease.ownerId,
+        acquisitionId: lease.acquisitionId,
+        fencingToken: lease.fencingToken,
+        JobLeaseModel: options.JobLeaseModel
+      }).catch(() => null);
+    }
   }
 }

@@ -25,7 +25,26 @@ export function createRuntimeLifecycle(initialState = LIFECYCLE_STATES.STARTING)
     isDraining() {
       return state === LIFECYCLE_STATES.DRAINING || state === LIFECYCLE_STATES.STOPPED;
     },
+    transitionToReady() {
+      if (state === LIFECYCLE_STATES.DRAINING || state === LIFECYCLE_STATES.STOPPED) {
+        return false;
+      }
+      state = LIFECYCLE_STATES.READY;
+      reason = null;
+      lastChangedAt = new Date().toISOString();
+      return true;
+    },
     setState(nextState, { reason: nextReason = null } = {}) {
+      // Prevent startup completion or failure from overriding an active shutdown
+      if (
+        (state === LIFECYCLE_STATES.DRAINING || state === LIFECYCLE_STATES.STOPPED) &&
+        (nextState === LIFECYCLE_STATES.READY || nextState === LIFECYCLE_STATES.STARTING)
+      ) {
+        return state;
+      }
+      if (state === LIFECYCLE_STATES.STOPPED && nextState !== LIFECYCLE_STATES.STOPPED) {
+        return state;
+      }
       state = nextState;
       reason = nextReason;
       lastChangedAt = new Date().toISOString();

@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
-import mongoose from 'mongoose';
 import { ApiError } from './api-error.js';
 import { readIdempotencyKey } from './idempotency.middleware.js';
 import { getRequestContext, runWithRequestContext } from '../context/request-context.js';
 import { isUnknownCommitResult, runInTransaction } from '../database/transaction.js';
 import {
+  assertOperationOwnershipInTransaction,
   beginOperation,
   completeOperation,
   createLeaseOwner,
@@ -12,6 +12,12 @@ import {
   hashCanonicalRequest,
   markOperationUnknownOutcome
 } from '../idempotency/idempotency.service.js';
+
+export const EXECUTION_CLASS = Object.freeze({
+  TRANSACTIONAL_MUTATION: 'TRANSACTIONAL_MUTATION',
+  EXTERNAL_EFFECT_STAGED: 'EXTERNAL_EFFECT_STAGED',
+  EXPLICIT_NON_TRANSACTIONAL: 'EXPLICIT_NON_TRANSACTIONAL'
+});
 
 const actorFor = (req) => {
   if (req.auth?.actorId) return String(req.auth.actorId);
@@ -109,6 +115,21 @@ export function idempotentAsyncHandler(scope, handler, options = {}) {
 
       if (started.state === 'COMPLETED') {
         if (res.headersSent || res.writableEnded) return undefined;
+        if (operation.responsePayloadCompacted || operation.responsePayload === undefined || operation.responsePayload === null) {
+          throw new ApiError({
+            code: 'OPERATION_ALREADY_COMPLETED',
+            status: 409,
+            messageAr: 'تم تنفيذ هذه العملية وتثبيتها مسبقاً ولا يمكن إعادة تنفيذها',
+            retryable: false,
+            details: {
+              scope,
+              key,
+              completedAt: operation.completedAt ?? null,
+              resourceRefs: operation.resourceRefs ?? null,
+              replayCompacted: true
+            }
+          });
+        }
         return res.status(operation.responseStatus).json(operation.responsePayload);
       }
       if (started.state === 'UNKNOWN_OUTCOME') {
@@ -147,18 +168,31 @@ export function idempotentAsyncHandler(scope, handler, options = {}) {
       const ownershipContext = {
         operationModel: options.operationModel,
         leaseOwner,
-        fencingToken
+        fencingToken,
+        permanentDeduplication: options.permanentDeduplication !== false
       };
 
+      // P01-F02: Explicit execution classification — NEVER infer non-transactional mode
+      // from mongoose.connection.readyState or injected operationModel.
+      const executionClass =
+        options.executionClass ??
+        (options.transactional === false
+          ? EXECUTION_CLASS.EXPLICIT_NON_TRANSACTIONAL
+          : EXECUTION_CLASS.TRANSACTIONAL_MUTATION);
+
       const shouldWrapInTransaction =
-        options.transactional !== false &&
-        (Boolean(options.startSession) ||
-          (!options.operationModel && mongoose.connection.readyState === 1));
+        executionClass === EXECUTION_CLASS.TRANSACTIONAL_MUTATION;
 
       let captured;
       if (shouldWrapInTransaction) {
         captured = await runInTransaction(
           async (tx) => {
+            // Acquire a transactional write fence on OperationRequest inside the active transaction
+            await assertOperationOwnershipInTransaction(operation._id, {
+              ...ownershipContext,
+              session: tx.session
+            });
+
             const innerCaptured = captureResponse(res);
             await runWithRequestContext(
               {
@@ -175,15 +209,31 @@ export function idempotentAsyncHandler(scope, handler, options = {}) {
             if (innerCaptured.payload === undefined) {
               throw new Error(`IDEMPOTENT_HANDLER_WITHOUT_RESPONSE:${scope}`);
             }
+            const resourceRefs =
+              typeof options.extractResourceRefs === 'function'
+                ? options.extractResourceRefs(innerCaptured.payload, req)
+                : null;
             await completeOperation(
               operation._id,
-              { status: innerCaptured.statusCode, payload: innerCaptured.payload },
+              {
+                status: innerCaptured.statusCode,
+                payload: innerCaptured.payload,
+                resourceRefs
+              },
               { ...ownershipContext, session: tx.session }
             );
             return innerCaptured;
           },
-          { startSession: options.startSession },
-          options.transactionOptions ?? {}
+          {
+            startSession: options.startSession,
+            operationRequestId: operation._id,
+            operationOwnership: req.operationOwnership,
+            protectedMutation: true
+          },
+          {
+            ...(options.transactionOptions ?? {}),
+            protectedMutation: true
+          }
         );
       } else {
         captured = captureResponse(res);
@@ -192,7 +242,8 @@ export function idempotentAsyncHandler(scope, handler, options = {}) {
             ...getRequestContext(),
             operationRequestId: operation._id,
             operationOwnership: req.operationOwnership,
-            isProtectedMutation: true
+            isProtectedMutation: true,
+            executionClass
           },
           async () => {
             await handler(req, captured);
@@ -201,9 +252,13 @@ export function idempotentAsyncHandler(scope, handler, options = {}) {
         if (captured.payload === undefined) {
           throw new Error(`IDEMPOTENT_HANDLER_WITHOUT_RESPONSE:${scope}`);
         }
+        const resourceRefs =
+          typeof options.extractResourceRefs === 'function'
+            ? options.extractResourceRefs(captured.payload, req)
+            : null;
         await completeOperation(
           operation._id,
-          { status: captured.statusCode, payload: captured.payload },
+          { status: captured.statusCode, payload: captured.payload, resourceRefs },
           ownershipContext
         );
       }

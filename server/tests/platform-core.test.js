@@ -122,7 +122,7 @@ describe('validation, redaction, and idempotency', () => {
 describe('transaction wrapper', () => {
   it('reuses a parent session instead of opening a nested transaction', async () => {
     const startSession = vi.fn();
-    const parent = { id: 'parent' };
+    const parent = { id: 'parent', inTransaction: () => true };
     const result = await runInTransaction(
       async (context) => context.session.id,
       { session: parent },

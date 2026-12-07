@@ -30,13 +30,39 @@ export function createLeaseOwner(prefix = 'op') {
   return `${prefix}-${process.pid}-${randomUUID()}`;
 }
 
-function ownershipFilter(operationId, context = {}) {
-  const filter = { _id: operationId, status: 'PROCESSING' };
-  if (context.leaseOwner) filter.leaseOwner = context.leaseOwner;
-  if (context.fencingToken !== undefined && context.fencingToken !== null) {
-    filter.fencingToken = context.fencingToken;
+function requireOwnershipFilter(operationId, context = {}) {
+  if (!operationId) {
+    throw new ApiError({
+      code: 'OPERATION_OWNERSHIP_REQUIRED',
+      status: 409,
+      messageAr: 'معرف العملية مطلوب للتحقق من ملكية التنفيذ',
+      retryable: false
+    });
   }
-  return filter;
+  const leaseOwner = context.leaseOwner;
+  const fencingToken = context.fencingToken;
+  if (typeof leaseOwner !== 'string' || !leaseOwner.trim()) {
+    throw new ApiError({
+      code: 'OPERATION_OWNERSHIP_REQUIRED',
+      status: 409,
+      messageAr: 'هوية مالك القفل مطلوبة لتحديث حالة العملية',
+      retryable: false
+    });
+  }
+  if (!Number.isInteger(fencingToken) || fencingToken < 1) {
+    throw new ApiError({
+      code: 'OPERATION_OWNERSHIP_REQUIRED',
+      status: 409,
+      messageAr: 'رمز العزل (fencingToken) غير صالح أو مفقود',
+      retryable: false
+    });
+  }
+  return {
+    _id: operationId,
+    status: 'PROCESSING',
+    leaseOwner: leaseOwner.trim(),
+    fencingToken
+  };
 }
 
 export async function beginOperation(input, context = {}) {
@@ -207,11 +233,32 @@ export async function beginOperation(input, context = {}) {
   });
 }
 
+export async function assertOperationOwnershipInTransaction(operationId, context = {}) {
+  const model = context.operationModel ?? OperationRequest;
+  const now = context.now ?? new Date();
+  const filter = requireOwnershipFilter(operationId, context);
+  const fenced = await model.findOneAndUpdate(
+    filter,
+    { $set: { lastProgressAt: now } },
+    { new: true, session: context.session }
+  );
+  if (!fenced) {
+    throw new ApiError({
+      code: 'OPERATION_OWNERSHIP_LOST',
+      status: 409,
+      messageAr: 'فقدت هذه المحاولة ملكية العملية قبل بدء التنفيذ الذري',
+      retryable: false
+    });
+  }
+  return fenced;
+}
+
 export async function renewOperationLease(operationId, leaseMs = 30_000, context = {}) {
   const model = context.operationModel ?? OperationRequest;
   const now = context.now ?? new Date();
+  const filter = requireOwnershipFilter(operationId, context);
   const updated = await model.findOneAndUpdate(
-    ownershipFilter(operationId, context),
+    filter,
     {
       $set: {
         leaseUntil: new Date(now.getTime() + leaseMs),
@@ -234,18 +281,25 @@ export async function renewOperationLease(operationId, leaseMs = 30_000, context
 export async function completeOperation(operationId, responseSnapshot, context = {}) {
   const model = context.operationModel ?? OperationRequest;
   const now = context.now ?? new Date();
-  const retentionMs = context.completedRetentionMs ?? DEFAULT_COMPLETED_RETENTION_MS;
+  const filter = requireOwnershipFilter(operationId, context);
+  const replayRetentionMs = context.completedRetentionMs ?? DEFAULT_COMPLETED_RETENTION_MS;
+  const permanentDeduplication = context.permanentDeduplication !== false;
   const sanitizedPayload = redactSensitive(responseSnapshot.payload);
   const updated = await model.findOneAndUpdate(
-    ownershipFilter(operationId, context),
+    filter,
     {
       $set: {
         status: 'COMPLETED',
         responseStatus: responseSnapshot.status,
         responsePayload: sanitizedPayload,
+        responsePayloadCompacted: false,
+        replayExpiresAt: new Date(now.getTime() + replayRetentionMs),
+        permanentDeduplication,
+        ...(responseSnapshot.resourceRefs ? { resourceRefs: responseSnapshot.resourceRefs } : {}),
         completedAt: now,
         lastProgressAt: now,
-        expiresAt: new Date(now.getTime() + retentionMs)
+        // Permanent financial operations NEVER expire via TTL; only explicitly non-permanent ones do.
+        expiresAt: permanentDeduplication ? null : new Date(now.getTime() + replayRetentionMs)
       }
     },
     { new: true, session: context.session }
@@ -264,12 +318,14 @@ export async function completeOperation(operationId, responseSnapshot, context =
 export async function failOperation(operationId, errorSnapshot, context = {}) {
   const model = context.operationModel ?? OperationRequest;
   const now = context.now ?? new Date();
+  const filter = requireOwnershipFilter(operationId, context);
   const retentionMs = context.failedRetentionMs ?? DEFAULT_FAILED_RETENTION_MS;
   const updated = await model.findOneAndUpdate(
-    ownershipFilter(operationId, context),
+    filter,
     {
       $set: {
         status: 'FAILED',
+        permanentDeduplication: false,
         errorSnapshot: redactSensitive(errorSnapshot),
         failedAt: now,
         lastProgressAt: now,
@@ -278,17 +334,27 @@ export async function failOperation(operationId, errorSnapshot, context = {}) {
     },
     { new: true, session: context.session }
   );
+  if (!updated) {
+    throw new ApiError({
+      code: 'OPERATION_OWNERSHIP_LOST',
+      status: 409,
+      messageAr: 'تعذّر تسجيل فشل العملية لأن ملكيتها تغيرت أو تم تثبيتها بالفعل',
+      retryable: false
+    });
+  }
   return updated;
 }
 
 export async function markOperationUnknownOutcome(operationId, errorSnapshot, context = {}) {
   const model = context.operationModel ?? OperationRequest;
   const now = context.now ?? new Date();
-  return model.findOneAndUpdate(
-    ownershipFilter(operationId, context),
+  const filter = requireOwnershipFilter(operationId, context);
+  const updated = await model.findOneAndUpdate(
+    filter,
     {
       $set: {
         status: 'UNKNOWN_OUTCOME',
+        permanentDeduplication: true,
         errorSnapshot: redactSensitive(errorSnapshot),
         unknownOutcomeAt: now,
         lastProgressAt: now,
@@ -297,6 +363,98 @@ export async function markOperationUnknownOutcome(operationId, errorSnapshot, co
     },
     { new: true, session: context.session }
   );
+  if (!updated) {
+    throw new ApiError({
+      code: 'OPERATION_OWNERSHIP_LOST',
+      status: 409,
+      messageAr: 'تعذّر تحديث حالة العملية إلى نتيجة غير مؤكدة لفقدان الملكية',
+      retryable: false
+    });
+  }
+  return updated;
+}
+
+export async function compactExpiredReplayPayloads({
+  now = new Date(),
+  limit = 100,
+  operationModel = OperationRequest
+} = {}) {
+  const safeLimit = Math.min(Math.max(1, Number(limit) || 100), 500);
+  const candidates = await operationModel
+    .find({
+      status: 'COMPLETED',
+      permanentDeduplication: true,
+      responsePayloadCompacted: { $ne: true },
+      replayExpiresAt: { $lte: now }
+    })
+    .select({ _id: 1 })
+    .limit(safeLimit)
+    .lean();
+
+  if (candidates.length === 0) return { compacted: 0 };
+  const ids = candidates.map((c) => c._id);
+  const res = await operationModel.updateMany(
+    { _id: { $in: ids }, status: 'COMPLETED', permanentDeduplication: true },
+    { $set: { responsePayload: null, responsePayloadCompacted: true } }
+  );
+  return { compacted: res?.modifiedCount ?? ids.length };
+}
+
+export async function applyAdministrativeReconciliation(
+  operationId,
+  { expectedStatus, expectedFencingToken, nextStatus, responseStatus, responsePayload, resourceRefs, note },
+  context = {}
+) {
+  if (context.recoveryAuthority !== 'ADMIN_RECONCILIATION') {
+    throw new ApiError({
+      code: 'RECONCILIATION_AUTHORITY_REQUIRED',
+      status: 403,
+      messageAr: 'صلاحية التسوية الإدارية الصريحة مطلوبة لتعديل سجل العملية',
+      retryable: false
+    });
+  }
+  if (!operationId || !expectedStatus || !Number.isInteger(expectedFencingToken)) {
+    throw new ApiError({
+      code: 'INVALID_RECONCILIATION_TRANSITION',
+      status: 400,
+      messageAr: 'بيانات الانتقال الإداري للعملية غير مكتملة',
+      retryable: false
+    });
+  }
+  const model = context.operationModel ?? OperationRequest;
+  const now = context.now ?? new Date();
+  const setFields = {
+    status: nextStatus,
+    lastProgressAt: now,
+    ...(resourceRefs ? { resourceRefs } : {}),
+    ...(note ? { errorSnapshot: redactSensitive({ reconciliationNote: note }) } : {})
+  };
+  if (nextStatus === 'COMPLETED') {
+    setFields.completedAt = now;
+    setFields.permanentDeduplication = true;
+    setFields.expiresAt = null;
+    if (responseStatus !== undefined) setFields.responseStatus = responseStatus;
+    if (responsePayload !== undefined) setFields.responsePayload = redactSensitive(responsePayload);
+  } else if (nextStatus === 'FAILED') {
+    setFields.failedAt = now;
+    setFields.permanentDeduplication = false;
+    setFields.expiresAt = new Date(now.getTime() + DEFAULT_FAILED_RETENTION_MS);
+  }
+
+  const updated = await model.findOneAndUpdate(
+    { _id: operationId, status: expectedStatus, fencingToken: expectedFencingToken },
+    { $set: setFields, $inc: { fencingToken: 1 } },
+    { new: true, session: context.session }
+  );
+  if (!updated) {
+    throw new ApiError({
+      code: 'OPERATION_OWNERSHIP_LOST',
+      status: 409,
+      messageAr: 'تغيرت حالة العملية قبل تطبيق التسوية الإدارية',
+      retryable: false
+    });
+  }
+  return updated;
 }
 
 export async function getOperationResult(filter, context = {}) {
@@ -304,17 +462,17 @@ export async function getOperationResult(filter, context = {}) {
   return model.findOne(filter, null, { session: context.session });
 }
 
-export async function releaseOperationKey(filterOrId, context = {}) {
+export async function releaseOperationKey(operationId, context = {}) {
   const model = context.operationModel ?? OperationRequest;
-  const baseFilter =
-    typeof filterOrId === 'string' || filterOrId?._bsontype === 'ObjectID'
-      ? { _id: filterOrId }
-      : { ...filterOrId };
-  const filter = {
-    ...baseFilter,
-    status: 'PROCESSING',
-    ...(context.leaseOwner ? { leaseOwner: context.leaseOwner } : {}),
-    ...(context.fencingToken != null ? { fencingToken: context.fencingToken } : {})
-  };
-  return model.deleteOne(filter, { session: context.session });
+  const filter = requireOwnershipFilter(operationId, context);
+  const result = await model.deleteOne(filter, { session: context.session });
+  if (!result || result.deletedCount !== 1) {
+    throw new ApiError({
+      code: 'OPERATION_OWNERSHIP_LOST',
+      status: 409,
+      messageAr: 'تعذّر تحرير مفتاح العملية لفقدان ملكية التنفيذ',
+      retryable: false
+    });
+  }
+  return result;
 }
