@@ -4,8 +4,8 @@ import { createRuntimeLifecycle, LIFECYCLE_STATES } from './platform/runtime/lif
 
 // Bind the port IMMEDIATELY so Hostinger's ~3s startup deadline is met.
 // Heavy modules are loaded dynamically afterwards, while incoming requests are
-// queued briefly (~1-2s) and replayed once Express + Socket.IO are mounted so
-// cold starts never surface 503 errors to users.
+// queued within a bounded startup window and replayed only after readiness.
+// Unsafe requests are rejected with a retryable API-contract 503.
 const port = Number(process.env.PORT) || 5000;
 const lifecycle = createRuntimeLifecycle();
 const startupQueue = createStartupQueue();
@@ -93,20 +93,22 @@ async function startApplication() {
 
   if (runtime.config.workersEnabled && !stopping) {
     runtime.workers = startWorkers([
-      { name: 'media-cleanup', intervalMs: 60000, run: () => processMediaCleanup({}) },
-      { name: 'outbox', intervalMs: 5000, run: () => tickOutbox({ retryPolicy: runtime.config.outboxRetry }) },
+      { name: 'media-cleanup', intervalMs: 60000, firstRun: 'immediate', distributedLeaseMs: 55000, run: (ctx) => processMediaCleanup(ctx) },
+      { name: 'outbox', intervalMs: 5000, firstRun: 'immediate', run: (ctx) => tickOutbox({ ...ctx, retryPolicy: runtime.config.outboxRetry }) },
       {
         name: 'shift-warnings',
         intervalMs: 60000,
+        firstRun: 'immediate',
         distributedLeaseMs: 55000,
-        run: () => tickShiftWarnings({})
+        run: (ctx) => tickShiftWarnings(ctx)
       },
-      { name: 'report-exports', intervalMs: 30000, run: () => tickReportExports({}) },
+      { name: 'report-exports', intervalMs: 30000, firstRun: 'immediate', distributedLeaseMs: 30000, run: (ctx) => tickReportExports(ctx) },
       {
         name: 'hourly-backup',
         intervalMs: 3600000,
+        firstRun: 'after-interval',
         distributedLeaseMs: 3500000,
-        run: () => tickHourlyBackup({})
+        run: (ctx) => tickHourlyBackup(ctx)
       }
     ]);
   }

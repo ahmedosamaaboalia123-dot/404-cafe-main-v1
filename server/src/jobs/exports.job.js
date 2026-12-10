@@ -14,6 +14,8 @@ export async function tickReportExports(context = {}) {
   let failed = 0;
   let skipped = 0;
   for (const job of queued) {
+    if (context.signal?.aborted) break;
+    context.jobLease?.assertOwned();
     if (typeof models.ReportExport.findOneAndUpdate === 'function') {
       const claimed = await models.ReportExport.findOneAndUpdate(
         { _id: job._id, status: 'QUEUED' },

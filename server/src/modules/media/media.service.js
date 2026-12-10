@@ -183,6 +183,8 @@ export async function processMediaCleanup(context = {}) {
   const now = context.now ?? new Date();
   let processed = 0, failed = 0;
   for (let index = 0; index < (context.assetId ? 1 : 10); index += 1) {
+    if (context.signal?.aborted) break;
+    context.jobLease?.assertOwned();
     const asset = await model.findOneAndUpdate({
       ...(context.assetId ? { _id: context.assetId } : {}),
       status: { $in: ['DELETED', 'UPLOADING'] }, cleanupStatus: 'PENDING', cleanupNextAttemptAt: { $lte: now },

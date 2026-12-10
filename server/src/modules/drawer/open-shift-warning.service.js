@@ -31,6 +31,8 @@ export async function emitDueShiftWarnings(now = new Date(), context = {}) {
     async (tx) => {
       const emitted = [];
       for (const candidate of shifts) {
+        context.signal?.throwIfAborted();
+        context.jobLease?.assertOwned();
         const shift = await m.CashDrawerShift.findOne({
           _id: candidate._id,
           status: 'OPEN',

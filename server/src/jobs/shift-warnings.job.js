@@ -8,6 +8,8 @@ export async function tickShiftWarnings(context = {}) {
   const alerts = await emit(now, { ...context, recipientIds: [] });
   let notified = 0;
   for (const alert of alerts) {
+    if (context.signal?.aborted) break;
+    context.jobLease?.assertOwned();
     const recipients = [alert.openedBy].filter(Boolean).map(String);
     if (recipients.length === 0) continue;
     const result = await notify(

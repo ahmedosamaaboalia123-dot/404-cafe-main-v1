@@ -141,58 +141,45 @@ export async function shutdown(runtime, signal = 'UNKNOWN') {
   const runShutdown = async () => {
     const shutdownGraceMs = Math.max(100, Number(runtime?.config?.http?.shutdownGraceMs) || 10_000);
     const shutdownDeadlineAt = Date.now() + shutdownGraceMs;
-    const remainingBudgetMs = () => Math.max(25, shutdownDeadlineAt - Date.now());
+    const remainingBudgetMs = () => Math.max(1, shutdownDeadlineAt - Date.now());
 
     runtime?.lifecycle?.setState?.(LIFECYCLE_STATES.DRAINING, { reason: signal });
 
-    // 1. Stop background workers and drain active jobs within shared shutdown budget
-    let workersResult = { drained: true, remaining: 0 };
-    try {
-      const res = await runtime?.workers?.stop?.({ timeoutMs: remainingBudgetMs() });
-      if (res && typeof res === 'object') workersResult = res;
-    } catch {
-      workersResult = { drained: false, remaining: 1 };
-    }
-
-    // 2. Detach Socket.IO transport
-    try {
-      await runtime?.detachSocket?.();
-    } catch {
-      // Socket detach is best-effort during shutdown.
-    }
-
-    // 3. Stop accepting new HTTP connections and drain in-flight requests within remaining budget
-    let httpClosed = true;
+    // Close admission synchronously, then drain sockets, jobs and HTTP in parallel.
+    const bound = async (promise, fallback) => {
+      let timer;
+      try {
+        return await Promise.race([
+          Promise.resolve(promise),
+          new Promise(resolve => { timer = setTimeout(() => resolve(fallback), remainingBudgetMs()); })
+        ]);
+      } catch { return fallback; }
+      finally { clearTimeout(timer); }
+    };
     const closeServer = runtime?.server?.listening
-      ? new Promise((resolve, reject) =>
-          runtime.server.close((error) => (error ? reject(error) : resolve()))
-        )
-      : Promise.resolve();
-    let timeoutId;
-    try {
-      await Promise.race([
-        closeServer,
-        new Promise((_, reject) => {
-          timeoutId = setTimeout(
-            () => reject(new Error(`HTTP shutdown timeout after ${shutdownGraceMs}ms`)),
-            remainingBudgetMs()
-          );
-          timeoutId.unref?.();
+      ? new Promise(resolve => {
+          runtime.server.close(error => resolve(!error || error.code === 'ERR_SERVER_NOT_RUNNING'));
+          runtime.server.closeIdleConnections?.();
         })
-      ]);
-    } catch {
-      httpClosed = false;
-    } finally {
-      clearTimeout(timeoutId);
-    }
+      : Promise.resolve(true);
+    const workersDrain = bound(
+      Promise.resolve().then(() => runtime?.workers?.stop?.({ timeoutMs: remainingBudgetMs() })),
+      { drained: false, remaining: 1 }
+    );
+    const socketDrain = bound(
+      Promise.resolve().then(() => runtime?.detachSocket?.()).then(() => true),
+      false
+    );
+    const [httpClosed, workerOutcome, socketClosed] = await Promise.all([
+      bound(closeServer, false), workersDrain, socketDrain
+    ]);
+    const workersResult = workerOutcome ?? { drained: true, remaining: 0 };
+    if (!httpClosed) runtime?.server?.closeAllConnections?.();
 
-    // 4. Wait for active database transactions within remaining shared budget
-    const txResult = await waitForActiveTransactions(remainingBudgetMs()).catch(() => ({
-      drained: false,
-      remaining: -1
-    }));
+    // Transactions drain only after ingress and workers have stopped producing them.
+    const txResult = await bound(waitForActiveTransactions(remainingBudgetMs()), { drained: false, remaining: -1 });
 
-    const clean = Boolean(httpClosed && workersResult.drained !== false && txResult.drained);
+    const clean = Boolean(httpClosed && socketClosed && workersResult.drained !== false && txResult.drained);
     const forced = !clean;
 
     if (forced) {
@@ -220,6 +207,7 @@ export async function shutdown(runtime, signal = 'UNKNOWN') {
       clean,
       forced,
       httpClosed,
+      socketClosed,
       remainingTransactions: txResult.remaining,
       remainingWorkers: workersResult.remaining ?? 0
     };

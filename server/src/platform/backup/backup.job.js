@@ -63,6 +63,8 @@ export function computeBufferChecksum(buffer) {
  * Perform full database export, compress with GZIP, and encrypt with AES-256-GCM
  */
 export async function performBackup(options = {}) {
+  options.signal?.throwIfAborted();
+  options.jobLease?.assertOwned();
   const storageDir = options.storageDir || DEFAULT_BACKUP_DIR;
   const encryptionSecret = options.encryptionSecret || process.env.BACKUP_ENCRYPTION_KEY || process.env.AUTH_ACCESS_SECRET;
   const key = deriveEncryptionKey(encryptionSecret);
@@ -89,6 +91,8 @@ export async function performBackup(options = {}) {
     try {
       const collections = await mongoose.connection.db.collections();
       for (const col of collections) {
+        options.signal?.throwIfAborted();
+        options.jobLease?.assertOwned();
         const colName = col.collectionName;
         // Exclude ephemeral / lock collections
         if (colName.startsWith('system.') || colName.includes('tmp_')) continue;
@@ -96,6 +100,7 @@ export async function performBackup(options = {}) {
         backupData.collections[colName] = docs;
       }
     } catch (_dbErr) {
+      if (options.signal?.aborted || options.jobLease?.isValid() === false) throw _dbErr;
       // Fallback to sample operational collections snapshot if DB dump fails
       backupData.collections = options.sampleData || { system_status: [{ status: 'online', ts: now.toISOString() }] };
     }
@@ -121,6 +126,8 @@ export async function performBackup(options = {}) {
   // 5. Write to File
   const filename = `${backupId}.bck.enc`;
   const filepath = path.join(storageDir, filename);
+  options.signal?.throwIfAborted();
+  options.jobLease?.assertOwned();
   fs.writeFileSync(filepath, finalEncryptedBuffer);
 
   // 6. Write manifest sidecar for rapid indexing

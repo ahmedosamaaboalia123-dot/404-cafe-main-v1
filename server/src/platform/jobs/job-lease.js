@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import os from 'node:os';
 import { JobLease } from './job-lease.model.js';
 
-const PROCESS_OWNER_ID = `worker:${os.hostname()}:${process.pid}:${crypto.randomUUID().slice(0, 8)}`;
+const PROCESS_OWNER_ID = `worker:${os.hostname()}:${process.pid}:${crypto.randomUUID()}`;
 
 export function getJobLeaseOwnerId() {
   return PROCESS_OWNER_ID;
@@ -127,6 +127,7 @@ export async function withJobLease(name, callback, options = {}) {
   let lost = false;
   let renewTimer = null;
   let renewCount = 0;
+  let pendingRenewal = null;
 
   const stopRenewal = () => {
     if (renewTimer) {
@@ -145,11 +146,9 @@ export async function withJobLease(name, callback, options = {}) {
   };
 
   if (options.enableRenewal !== false) {
-    renewTimer = setInterval(async () => {
-      if (lost) {
-        stopRenewal();
-        return;
-      }
+    renewTimer = setInterval(() => {
+      if (lost || pendingRenewal) return;
+      pendingRenewal = (async () => {
       try {
         const renewed = await renewJobLease(name, {
           ownerId: lease.ownerId,
@@ -166,6 +165,7 @@ export async function withJobLease(name, callback, options = {}) {
       } catch {
         markLost('JOB_LEASE_RENEWAL_ERROR');
       }
+      })().finally(() => { pendingRenewal = null; });
     }, renewIntervalMs);
     renewTimer.unref?.();
   }
@@ -189,9 +189,12 @@ export async function withJobLease(name, callback, options = {}) {
 
   try {
     const result = await callback(leaseHandle);
+    stopRenewal();
+    if (pendingRenewal) await pendingRenewal;
     return { skipped: false, result, renewCount, lost };
   } finally {
     stopRenewal();
+    if (pendingRenewal) await pendingRenewal;
     if (!lost) {
       await releaseJobLease(name, {
         ownerId: lease.ownerId,

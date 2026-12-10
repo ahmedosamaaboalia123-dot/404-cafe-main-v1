@@ -634,7 +634,7 @@ describe('Phase 01 — WP-G, H, I: Lifecycle Readiness, Auto-Close Removal & Shu
     expect(drainMut.body.error.code).toBe('SERVICE_DRAINING');
   });
 
-  it('executes shutdown in safe order: DRAINING -> workers.stop -> detachSocket -> server.close -> STOPPED', async () => {
+  it('closes admission before waiting for workers and sockets during shutdown', async () => {
     const order = [];
     const lifecycle = createRuntimeLifecycle(LIFECYCLE_STATES.READY);
     const origSetState = lifecycle.setState.bind(lifecycle);
@@ -666,9 +666,9 @@ describe('Phase 01 — WP-G, H, I: Lifecycle Readiness, Auto-Close Removal & Shu
     await shutdown(runtime, 'SIGTERM');
     expect(order).toEqual([
       'state:DRAINING',
+      'server.close',
       'workers.stop',
       'detachSocket',
-      'server.close',
       'state:STOPPED'
     ]);
   });

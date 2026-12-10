@@ -1,17 +1,27 @@
 import { withJobLease } from '../platform/jobs/job-lease.js';
 
-export function startWorkers(jobs = [], { logger = console } = {}) {
+export function startWorkers(jobs = [], { logger = console, leaseRunner = withJobLease } = {}) {
+  const names = new Set();
+  for (const job of jobs) {
+    if (!job.name || names.has(job.name) || typeof job.run !== 'function' || !Number.isSafeInteger(job.intervalMs) || job.intervalMs < 1 ||
+        (job.firstRun !== undefined && !['immediate', 'after-interval'].includes(job.firstRun))) {
+      throw new Error('Invalid or duplicate worker definition');
+    }
+    names.add(job.name);
+  }
   let stopped = false;
+  const stopController = new globalThis.AbortController();
   const states = jobs.map((job) => ({
     name: job.name,
-    intervalMs: Math.max(1, Number(job.intervalMs) || 1_000),
-    runOnStart: Boolean(job.runOnStart),
+    intervalMs: job.intervalMs,
+    firstRun: job.firstRun ?? (job.runOnStart ? 'immediate' : 'after-interval'),
     distributedLeaseMs: job.distributedLeaseMs ?? null,
     timer: null,
     running: false,
     inFlightPromise: null,
     runCount: 0,
     errorCount: 0,
+    skippedCount: 0,
     lastStartedAt: null,
     lastCompletedAt: null,
     lastError: null,
@@ -33,14 +43,21 @@ export function startWorkers(jobs = [], { logger = console } = {}) {
     state.running = true;
     state.lastStartedAt = new Date().toISOString();
 
-    const runPromise = (async () => {
+    // Defer even synchronous jobs until inFlightPromise has been registered.
+    const runPromise = Promise.resolve().then(async () => {
       try {
         if (state.distributedLeaseMs) {
-          await withJobLease(state.name, () => state.run(), {
-            leaseMs: state.distributedLeaseMs
-          });
+          const outcome = await leaseRunner(state.name, (handle) => state.run({
+            jobLease: handle,
+            signal: globalThis.AbortSignal.any([stopController.signal, handle.signal])
+          }), { leaseMs: state.distributedLeaseMs });
+          if (outcome.skipped) {
+            state.skippedCount += 1;
+            return;
+          }
+          if (outcome.lost) throw Object.assign(new Error('Job lease lost'), { code: 'JOB_LEASE_LOST' });
         } else {
-          await state.run();
+          await state.run({ signal: stopController.signal });
         }
         state.runCount += 1;
         state.lastError = null;
@@ -60,14 +77,14 @@ export function startWorkers(jobs = [], { logger = console } = {}) {
           scheduleNext(state, state.intervalMs);
         }
       }
-    })();
+    });
 
     state.inFlightPromise = runPromise;
     return runPromise;
   };
 
   for (const state of states) {
-    if (state.runOnStart) {
+    if (state.firstRun === 'immediate') {
       scheduleNext(state, 0);
     } else {
       scheduleNext(state, state.intervalMs);
@@ -79,6 +96,8 @@ export function startWorkers(jobs = [], { logger = console } = {}) {
       return states.map((s) => ({
         name: s.name,
         intervalMs: s.intervalMs,
+        firstRun: s.firstRun,
+        skippedCount: s.skippedCount,
         running: s.running,
         runCount: s.runCount,
         errorCount: s.errorCount,
@@ -89,6 +108,7 @@ export function startWorkers(jobs = [], { logger = console } = {}) {
     },
     stop({ timeoutMs = 5_000 } = {}) {
       stopped = true;
+      stopController.abort(new Error('WORKERS_STOPPING'));
       for (const state of states) {
         if (state.timer) {
           clearTimeout(state.timer);
