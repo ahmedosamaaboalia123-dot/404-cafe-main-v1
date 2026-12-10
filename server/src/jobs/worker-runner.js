@@ -4,7 +4,8 @@ export function startWorkers(jobs = [], { logger = console, leaseRunner = withJo
   const names = new Set();
   for (const job of jobs) {
     if (!job.name || names.has(job.name) || typeof job.run !== 'function' || !Number.isSafeInteger(job.intervalMs) || job.intervalMs < 1 ||
-        (job.firstRun !== undefined && !['immediate', 'after-interval'].includes(job.firstRun))) {
+        (job.firstRun !== undefined && !['immediate', 'after-interval'].includes(job.firstRun)) ||
+        (job.distributedLeaseMs != null && (!Number.isSafeInteger(job.distributedLeaseMs) || job.distributedLeaseMs < 100))) {
       throw new Error('Invalid or duplicate worker definition');
     }
     names.add(job.name);
@@ -46,11 +47,14 @@ export function startWorkers(jobs = [], { logger = console, leaseRunner = withJo
     // Defer even synchronous jobs until inFlightPromise has been registered.
     const runPromise = Promise.resolve().then(async () => {
       try {
+        if (stopped) return;
         if (state.distributedLeaseMs) {
-          const outcome = await leaseRunner(state.name, (handle) => state.run({
-            jobLease: handle,
-            signal: globalThis.AbortSignal.any([stopController.signal, handle.signal])
-          }), { leaseMs: state.distributedLeaseMs });
+          const outcome = await leaseRunner(state.name, (handle) => {
+            const signal = globalThis.AbortSignal.any([stopController.signal, handle.signal]);
+            if (signal.aborted) return;
+            handle.assertOwned();
+            return state.run({ jobLease: handle, signal });
+          }, { leaseMs: state.distributedLeaseMs });
           if (outcome.skipped) {
             state.skippedCount += 1;
             return;

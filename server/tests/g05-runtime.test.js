@@ -178,3 +178,28 @@ describe('G05 bounded shutdown', () => {
     expect(lifecycle.getState()).toBe(LIFECYCLE_STATES.STOPPED);
   });
 });
+
+describe('G05 startup failures', () => {
+  it('does not mount sockets or become ready if shutdown wins the startup race', async () => {
+    const database = deferred();
+    const lifecycle = createRuntimeLifecycle();
+    const ensureSystemRoles = vi.fn();
+    const attachSocketTransport = vi.fn();
+    const server = http.createServer();
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const pending = bootstrap({ env, server, lifecycle, startupDependencies: { connectMongo: () => database.promise, ensureSystemRoles, attachSocketTransport } });
+    try {
+      lifecycle.setState(LIFECYCLE_STATES.DRAINING);
+      database.resolve();
+      const runtime = await pending;
+      expect(await runtime.readyPromise).toBe(false);
+      expect(ensureSystemRoles).not.toHaveBeenCalled();
+      expect(attachSocketTransport).not.toHaveBeenCalled();
+      expect(lifecycle.getState()).toBe(LIFECYCLE_STATES.DRAINING);
+      await shutdown(runtime, 'TEST');
+    } finally { database.resolve(); if (server.listening) await new Promise(resolve => server.close(resolve)); }
+  });
+  it('rejects an invalid distributed lease rather than silently running unlocked', () => {
+    expect(() => startWorkers([{ name: 'unsafe', intervalMs: 100, distributedLeaseMs: 0, run: vi.fn() }])).toThrow('worker definition');
+  });
+});

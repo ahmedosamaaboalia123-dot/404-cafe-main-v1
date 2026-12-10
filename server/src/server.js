@@ -29,11 +29,12 @@ async function stop(signal) {
     }
     if (runtime && shutdownRuntime) {
       const result = await shutdownRuntime(runtime, signal);
-      process.exitCode = result.clean ? 0 : 1;
+      if (!result.clean) process.exit(1);
+      process.exitCode = 0;
     }
   } catch (error) {
     console.error(error);
-    process.exitCode = 1;
+    process.exit(1);
   } finally {
     clearTimeout(forceTimer);
   }
@@ -67,7 +68,8 @@ async function startApplication() {
   if (stopping) return;
   if (!isReady) {
     startupQueue.flush('FAILED');
-    await shutdown(runtime, 'BOOTSTRAP_NOT_READY');
+    const result = await shutdown(runtime, 'BOOTSTRAP_NOT_READY');
+    if (!result.clean) process.exit(1);
     process.exitCode = 1;
     return;
   }
@@ -125,6 +127,7 @@ startupTask = startApplication().catch(async (error) => {
   startupQueue.flush(stopping ? 'DRAINING' : 'FAILED');
   process.exitCode = 1;
   if (runtime && shutdownRuntime) {
-    await shutdownRuntime(runtime, 'BOOTSTRAP_FAILED').catch(() => {});
+    const result = await shutdownRuntime(runtime, 'BOOTSTRAP_FAILED').catch(() => null);
+    if (!result?.clean) process.exit(1);
   } else if (server.listening) server.close(() => {});
 });
