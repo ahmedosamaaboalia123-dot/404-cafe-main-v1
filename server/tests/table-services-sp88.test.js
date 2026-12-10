@@ -55,17 +55,21 @@ describe('SP-88 Table Services & Outbox Hardening', () => {
     expect(outboxModel.create.mock.calls[0][0][0].priority).toBe(10);
     expect(outboxModel.create.mock.calls[1][0][0].priority).toBe(0);
 
-    const sortSpy = vi.fn(() => ({ limit: async () => [] }));
+    const aggregateSpy = vi.fn(() => ({ allowDiskUse: async () => [] }));
     await claimOutboxBatch(
       { workerId: 'w1', limit: 10 },
       {
         outboxModel: {
-          find: () => ({ sort: sortSpy }),
+          aggregate: aggregateSpy,
           findOneAndUpdate: vi.fn()
         }
       }
     );
-    expect(sortSpy).toHaveBeenCalledWith({ priority: -1, createdAt: 1, _id: 1 });
+    const pipeline = aggregateSpy.mock.calls[0][0];
+    expect(pipeline).toContainEqual({ $sort: { priority: -1, createdAt: 1, _id: 1 } });
+    expect(pipeline[1].$setWindowFields.sortBy).toEqual({ sequence: 1 });
+    expect(pipeline[2]).toEqual({ $match: { aggregateQueuePosition: 1 } });
+    expect(pipeline[3].$match.nextAttemptAt).toBeDefined();
   });
 
   it('TSV-D03: getServicesScreen bounds historical aggregation with requestedAt window and $limit', async () => {

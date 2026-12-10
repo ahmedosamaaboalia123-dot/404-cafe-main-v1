@@ -11,7 +11,7 @@ import {
 } from '../platform/events/outbox-publisher.js';
 import { publishRealtimeEvent } from '../modules/realtime/realtime.publisher.js';
 
- const PROCESS_WORKER_ID = createWorkerId('outbox-worker');
+const PROCESS_WORKER_ID = createWorkerId('outbox-worker');
 const DEFAULT_LEASE_MS = 30_000;
 
 function startLeaseHeartbeat(event, context) {

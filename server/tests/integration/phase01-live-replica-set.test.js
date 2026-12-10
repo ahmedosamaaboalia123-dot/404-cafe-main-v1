@@ -180,15 +180,15 @@ describe.skipIf(!isSafeTestUri)('Phase 01.1 — Live MongoDB Replica Set Integra
       expect(head).toBeDefined();
       expect(other).toBeDefined();
       expect((await claimOutboxBatch({ workerId: 'worker-c' }, { now })).filter(row => row.aggregateType === aggregateType)).toHaveLength(0);
-      await markPublished(other._id, owned(other));
-      await scheduleRetry(head._id, new Error('temporary'), { ...owned(head), delayMs: 60000 });
+      expect(await markPublished(other._id, owned(other))).not.toBeNull();
+      expect(await scheduleRetry(head._id, new Error('temporary'), { ...owned(head), delayMs: 60000 })).not.toBeNull();
       expect((await claimOutboxBatch({ workerId: 'worker-c' }, { now })).filter(row => row.aggregateType === aggregateType)).toHaveLength(0);
       const later = new Date(Date.now() + 120000);
       const retried = (await claimOutboxBatch({ workerId: 'worker-c' }, { now: later })).find(row => row.aggregateId === a);
       expect(retried.sequence).toBe(1);
       expect(retried.fencingToken).toBeGreaterThan(head.fencingToken);
       expect(await markPublished(head._id, owned(head, later))).toBeNull();
-      await markPublished(retried._id, owned(retried, later));
+      expect(await markPublished(retried._id, owned(retried, later))).not.toBeNull();
       const next = (await claimOutboxBatch({ workerId: 'worker-d' }, { now: later })).find(row => row.aggregateId === a);
       expect(next.sequence).toBe(2);
     } finally {

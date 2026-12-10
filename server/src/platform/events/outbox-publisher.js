@@ -64,12 +64,12 @@ export async function claimOutboxBatch({ workerId, limit = 10, leaseMs = 30_000 
   // DEAD is terminal and permits later sequences; clients must reconcile gaps.
   const candidates = await model.aggregate([
     { $match: { status: { $in: ['PENDING', 'PROCESSING'] } } },
-    { $sort: { aggregateType: 1, aggregateId: 1, sequence: 1 } },
-    { $group: {
-      _id: { aggregateType: '$aggregateType', aggregateId: '$aggregateId' },
-      head: { $first: '$ROOT' }
+    { $setWindowFields: {
+      partitionBy: { aggregateType: '$aggregateType', aggregateId: '$aggregateId' },
+      sortBy: { sequence: 1 },
+      output: { aggregateQueuePosition: { $documentNumber: {} } }
     } },
-    { $replaceRoot: { newRoot: '$head' } },
+    { $match: { aggregateQueuePosition: 1 } },
     { $match: eligibilityFilter },
     { $sort: { priority: -1, createdAt: 1, _id: 1 } },
     { $limit: safeLimit }
