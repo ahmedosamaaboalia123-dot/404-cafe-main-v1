@@ -101,6 +101,18 @@ export async function publishClaimedEvent(event, context = {}) {
   await bus.publish(event.toObject ? event.toObject() : event);
 }
 
+// Checkpoint each completed delivery phase under the same live lease.
+export async function checkpointOutboxDelivery(eventId, phase, context = {}) {
+  const field = { bus: 'busDeliveredAt', realtime: 'realtimeDeliveredAt' }[phase];
+  if (phase !== 'bus' && phase !== 'realtime') throw new Error('Invalid outbox delivery phase');
+  const model = context.outboxModel ?? OutboxEvent;
+  return model.findOneAndUpdate(
+    buildOwnershipFilter(eventId, context),
+    { $set: { [field]: new Date() } },
+    { new: true }
+  );
+}
+
 export async function markPublished(eventId, context = {}) {
   const model = context.outboxModel ?? OutboxEvent;
   return model.findOneAndUpdate(

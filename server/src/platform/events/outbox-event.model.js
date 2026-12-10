@@ -19,6 +19,8 @@ const schema = new mongoose.Schema(
     leaseOwner: String,
     leaseUntil: Date,
     fencingToken: { type: Number, default: 0 },
+    busDeliveredAt: Date,
+    realtimeDeliveredAt: Date,
     publishedAt: Date,
     lastErrorSafe: mongoose.Schema.Types.Mixed
   },

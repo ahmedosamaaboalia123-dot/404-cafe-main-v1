@@ -1,4 +1,5 @@
 import {
+  checkpointOutboxDelivery,
   claimOutboxBatch,
   createWorkerId,
   markPublished,
@@ -25,17 +26,31 @@ export async function tickOutbox(context = {}) {
       attempts: event.attempts ?? 1
     };
     try {
-      const publish = context.outboxJobsPort?.publish ?? publishClaimedEvent;
-      await publish(event, fencedContext);
-      const fanout = context.outboxJobsPort?.fanout ?? publishRealtimeEvent;
-      if (!context.outboxJobsPort?.fanout) {
-        const renewed = await renewOutboxLease(event._id, fencedContext, fencedContext);
-        if (!renewed) {
+      const port = context.outboxJobsPort;
+      const checkpoint = port?.checkpoint ?? (!port?.publish && !port?.fanout ? checkpointOutboxDelivery : null);
+      if (!event.busDeliveredAt) {
+        const publish = port?.publish ?? publishClaimedEvent;
+        await publish(event, fencedContext);
+        if (checkpoint && !await checkpoint(event._id, 'bus', fencedContext)) {
           result.ownershipLost += 1;
           continue;
         }
       }
-      await fanout(event.toObject ? event.toObject() : event, fencedContext);
+      if (!event.realtimeDeliveredAt) {
+        const fanout = port?.fanout ?? publishRealtimeEvent;
+        if (!port?.fanout) {
+          const renewed = await renewOutboxLease(event._id, fencedContext, fencedContext);
+          if (!renewed) {
+            result.ownershipLost += 1;
+            continue;
+          }
+        }
+        await fanout(event.toObject ? event.toObject() : event, fencedContext);
+        if (checkpoint && !await checkpoint(event._id, 'realtime', fencedContext)) {
+          result.ownershipLost += 1;
+          continue;
+        }
+      }
       const mark = context.outboxJobsPort?.mark ?? markPublished;
       const marked = await mark(event._id, fencedContext);
       if (marked === null) {

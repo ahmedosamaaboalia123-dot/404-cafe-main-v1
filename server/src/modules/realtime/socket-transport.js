@@ -100,7 +100,8 @@ export function attachSocketTransport(server, d = {}, ioFactory) {
     });
   });
   const unsubscribe = subscribeRealtime(async ({ rooms, envelope }) => {
-    for (const room of rooms) io.to(room).emit('event', envelope);
+    // Socket.IO broadcasts to the union of rooms, not once per membership.
+    if (rooms.length) io.to(rooms).emit('event', envelope);
   });
   const detach = async () => {
     unsubscribe();
