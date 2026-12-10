@@ -88,6 +88,7 @@ export function idempotentAsyncHandler(scope, handler, options = {}) {
     let fencingToken = null;
     let completed = false;
     try {
+      if (res.writableEnded || res.destroyed || req.signal?.aborted) return undefined;
       const key = readIdempotencyKey(req);
       const actorId = options.publicActor
         ? `public:${publicActorHash(actorFor(req))}`
@@ -114,7 +115,7 @@ export function idempotentAsyncHandler(scope, handler, options = {}) {
       fencingToken = operation?.fencingToken ?? 1;
 
       if (started.state === 'COMPLETED') {
-        if (res.headersSent || res.writableEnded) return undefined;
+        if (res.headersSent || res.writableEnded || res.destroyed) return undefined;
         if (operation.responsePayloadCompacted || operation.responsePayload === undefined || operation.responsePayload === null) {
           throw new ApiError({
             code: 'OPERATION_ALREADY_COMPLETED',
@@ -154,6 +155,16 @@ export function idempotentAsyncHandler(scope, handler, options = {}) {
               ? 'العملية قيد التنفيذ بالفعل'
               : 'تعذّر تنفيذ المحاولة السابقة. أعد المحاولة.',
           retryable: started.state === 'PROCESSING'
+        });
+      }
+
+      if (res.writableEnded || res.destroyed || req.signal?.aborted) {
+        // Reservation may have finished after the HTTP deadline; no business work has run.
+        throw new ApiError({
+          code: 'REQUEST_ABORTED',
+          status: 503,
+          messageAr: 'تم إلغاء الطلب قبل بدء تنفيذ العملية',
+          retryable: true
         });
       }
 
@@ -264,7 +275,7 @@ export function idempotentAsyncHandler(scope, handler, options = {}) {
       }
 
       completed = true;
-      if (res.headersSent || res.writableEnded) {
+      if (res.headersSent || res.writableEnded || res.destroyed) {
         // Durable outcome is already committed and replayable; never attempt a second HTTP response.
         return undefined;
       }
@@ -303,7 +314,7 @@ export function idempotentAsyncHandler(scope, handler, options = {}) {
           });
         }
       }
-      if (res.headersSent || res.writableEnded) return undefined;
+      if (res.headersSent || res.writableEnded || res.destroyed) return undefined;
       return next(error);
     }
   };

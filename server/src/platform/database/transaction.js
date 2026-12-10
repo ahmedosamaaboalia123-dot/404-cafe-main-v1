@@ -2,6 +2,9 @@ import mongoose from 'mongoose';
 import { ApiError } from '../http/api-error.js';
 import { getRequestContext, runWithRequestContext } from '../context/request-context.js';
 import { getMongoTopologyState } from './mongoose.js';
+import { canUseStandaloneFallback, isProductionRuntime, isStandaloneTopologyTransactionError, resolveTransactionScope } from './transaction-policy.js';
+
+export { isStandaloneTopologyTransactionError } from './transaction-policy.js';
 
 const TRANSIENT_LABEL = 'TransientTransactionError';
 const UNKNOWN_COMMIT_LABEL = 'UnknownTransactionCommitResult';
@@ -51,19 +54,6 @@ export const isTransientTransactionError = (error) =>
 export const isUnknownCommitResult = (error) =>
   Boolean(error?.hasErrorLabel?.(UNKNOWN_COMMIT_LABEL));
 
-/**
- * Detects when MongoDB is running as a standalone node without a Replica Set.
- */
-export const isStandaloneTopologyTransactionError = (error) => {
-  const msg = String(error?.message ?? '');
-  return (
-    error?.code === 20 ||
-    error?.codeName === 'IllegalOperation' ||
-    msg.includes('Transaction numbers are only allowed on a replica set member or mongos') ||
-    msg.includes('transactions are not supported')
-  );
-};
-
 // EMP-D10 & PRD-D10: Centralized OCC conflict detection across version errors and MongoDB write conflicts
 export const isOCCConflictError = (error) =>
   Boolean(
@@ -96,37 +86,16 @@ export function classifyTransactionError(error) {
   return 'FATAL';
 }
 
-function isProductionRuntime(context, options) {
-  const env = options.environment ?? context.environment ?? process.env.NODE_ENV;
-  return env === 'production';
-}
-
 function isTestRuntime(context, options) {
-  const env = options.environment ?? context.environment ?? process.env.NODE_ENV;
-  return env === 'test';
-}
-
-function canUseStandaloneFallback(context, options) {
-  if (isProductionRuntime(context, options)) return false;
-  if (options.protectedMutation === true || context.protectedMutation === true) return false;
-  if (options.allowStandaloneFallback === true) return true;
-  if (options.allowStandaloneFallback === false) return false;
-  return process.env.ALLOW_STANDALONE_TRANSACTION_FALLBACK === 'true';
+  return process.env.NODE_ENV === 'test' && !isProductionRuntime(context, options);
 }
 
 function resolveDeadlineAndSignal(context, options) {
-  const reqCtx = getRequestContext();
-  const candidates = [reqCtx?.deadlineAt, context.deadlineAt, options.deadlineAt].filter(
-    (v) => typeof v === 'number' && Number.isFinite(v)
-  );
-  // Always honor the earliest (original) deadline across nested calls
-  const deadlineAt = candidates.length > 0 ? Math.min(...candidates) : null;
-  const signal = options.signal ?? context.signal ?? reqCtx?.signal ?? null;
-  return { deadlineAt, signal };
+  return resolveTransactionScope(getRequestContext(), context, options);
 }
 
 function assertDeadlineNotExceeded(deadlineAt, signal, stage = 'pre-execution') {
-  if (deadlineAt && Date.now() >= deadlineAt) {
+  if (deadlineAt !== null && deadlineAt !== undefined && Date.now() >= deadlineAt) {
     throw new ApiError({
       code: 'REQUEST_TIMEOUT',
       status: 503,
@@ -221,17 +190,16 @@ export async function executeWithOCCRetry(fn, options = {}) {
 
 export async function runInTransaction(work, context = {}, options = {}) {
   const reqCtx = getRequestContext();
-  const { deadlineAt, signal } = resolveDeadlineAndSignal(context, options);
+  const scope = resolveTransactionScope(reqCtx, context, options);
+  const { deadlineAt, signal, session: inheritedSession, protectedMutation } = scope;
 
-  // Prevent explicit null or inactive session from overriding a valid inherited ALS transaction
-  const alsSession = reqCtx?.session;
-  const explicitSession = context.session;
-  let inheritedSession = explicitSession !== undefined ? explicitSession : alsSession;
-  if (
-    explicitSession === undefined &&
-    alsSession !== undefined
-  ) {
-    inheritedSession = alsSession;
+  if (scope.sessionConflict) {
+    throw new ApiError({
+      code: 'TRANSACTION_SESSION_CONFLICT',
+      status: 503,
+      messageAr: 'لا يمكن استبدال جلسة المعاملة الموروثة بجلسة أخرى',
+      retryable: false
+    });
   }
 
   const sessionState = classifyInheritedSession(inheritedSession, context, options);
@@ -243,8 +211,7 @@ export async function runInTransaction(work, context = {}, options = {}) {
     if (sessionState === 'EXPLICIT_NULL') {
       if (
         !isProductionRuntime(context, options) &&
-        options.protectedMutation !== true &&
-        context.protectedMutation !== true &&
+        !protectedMutation &&
         (context.allowNonTransactional === true || options.allowNonTransactional === true)
       ) {
         return work({ ...context, session: null, deadlineAt, signal });
@@ -278,23 +245,28 @@ export async function runInTransaction(work, context = {}, options = {}) {
     }
 
     // ACTIVE_TRANSACTION or TEST_STUB_SESSION: reuse without starting, committing, or ending
-    return work({
+    const inheritedContext = {
       ...context,
       session: inheritedSession,
+      protectedMutation,
       ownsTransaction: false,
-      ...(deadlineAt ? { deadlineAt } : {}),
+      ...(deadlineAt !== null ? { deadlineAt } : {}),
       ...(signal ? { signal } : {})
-    });
+    };
+    return runWithRequestContext(
+      { ...reqCtx, ...inheritedContext, isProtectedMutation: protectedMutation },
+      async () => {
+        const result = await work(inheritedContext);
+        assertDeadlineNotExceeded(deadlineAt, signal, 'after-inherited-work');
+        return result;
+      }
+    );
   }
 
   // Case 2: Production topology guard before starting a new transaction
-  if (
-    isProductionRuntime(context, options) &&
-    !options.startSession &&
-    !context.startSession
-  ) {
+  if (isProductionRuntime(context, options)) {
     const topo = getMongoTopologyState();
-    if (topo.transactionsSupported === false) {
+    if (topo.transactionsSupported !== true || !topo.connected) {
       throw new ApiError({
         code: 'TRANSACTIONS_UNAVAILABLE',
         status: 503,
@@ -348,7 +320,8 @@ export async function runInTransaction(work, context = {}, options = {}) {
             session,
             transactionAttempt: totalCallbackInvocations,
             ownsTransaction: true,
-            ...(deadlineAt ? { deadlineAt } : {}),
+            protectedMutation,
+            ...(deadlineAt !== null ? { deadlineAt } : {}),
             ...(signal ? { signal } : {})
           };
 
@@ -356,7 +329,8 @@ export async function runInTransaction(work, context = {}, options = {}) {
             {
               ...reqCtx,
               session,
-              ...(deadlineAt ? { deadlineAt } : {}),
+              isProtectedMutation: protectedMutation,
+              ...(deadlineAt !== null ? { deadlineAt } : {}),
               ...(signal ? { signal } : {}),
               ...(context.operationRequestId
                 ? { operationRequestId: context.operationRequestId }
@@ -377,13 +351,16 @@ export async function runInTransaction(work, context = {}, options = {}) {
         const kind = classifyTransactionError(error);
 
         if (kind === 'STANDALONE_UNSUPPORTED') {
-          if (canUseStandaloneFallback(context, options)) {
+          if (canUseStandaloneFallback(context, options, scope, totalCallbackInvocations)) {
+            assertDeadlineNotExceeded(deadlineAt, signal, 'before-standalone-fallback');
             return await work({
               ...context,
               session: null,
               transactionAttempt: totalCallbackInvocations,
               standaloneFallback: true,
-              allowNonTransactional: true
+              allowNonTransactional: true,
+              deadlineAt,
+              signal
             });
           }
           throw new ApiError({

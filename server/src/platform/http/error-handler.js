@@ -2,7 +2,7 @@ import { logger } from '../observability/logger.js';
 import { ApiError } from './api-error.js';
 
 export function notFoundHandler(req, res) {
-  if (res.headersSent || res.writableEnded) return;
+  if (res.headersSent || res.writableEnded || res.destroyed) return;
   res.status(404).json({
     ok: false,
     error: { code: 'NOT_FOUND', messageAr: 'المسار غير موجود', retryable: false },
@@ -11,7 +11,8 @@ export function notFoundHandler(req, res) {
 }
 
 export function errorHandler(error, req, res, _next) {
-  if (res.headersSent || res.writableEnded) return;
+  if (res.writableEnded || res.destroyed) return;
+  if (res.headersSent) return _next(error);
   const mapped = mapMongoError(error);
   const status = Number.isInteger(mapped.status) ? mapped.status : 500;
   const code = mapped.code || 'INTERNAL_ERROR';

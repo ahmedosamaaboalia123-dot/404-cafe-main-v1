@@ -10,8 +10,9 @@ import {
   toDecimal128
 } from '../../platform/database/decimal.js';
 import { nextSequence } from '../../platform/database/sequence.js';
-import { runInTransaction, executeWithOCCRetry, isOCCConflictError } from '../../platform/database/transaction.js';
+import { runInTransaction, executeWithOCCRetry, isOCCConflictError, isTransientTransactionError, isUnknownCommitResult } from '../../platform/database/transaction.js';
 import { ApiError } from '../../platform/http/api-error.js';
+import { getRequestContext } from '../../platform/context/request-context.js';
 import { enqueueDomainEvent } from '../../platform/events/outbox-writer.js';
 import { OutboxEvent } from '../../platform/events/outbox-event.model.js';
 import { CashDrawerShift, CashDrawerTransaction } from './drawer.models.js';
@@ -239,15 +240,18 @@ export async function createCashTransaction(input, context = {}) {
       messageAr: 'مبلغ الحركة يجب أن يكون موجباً'
     });
 
-  // DRW-C11: OCC Auto-Retry Engine with Exponential Backoff
-  if (!context.session) {
+  // A caller's explicit version is a business precondition, not a retry hint.
+  // Existing explicit auto-resolve behavior remains available for internal callers.
+  const fixedVersion = input.expectedVersion !== undefined && input.autoResolveVersionOnRetry !== true;
+  const inheritedSession = context.session !== undefined ? context.session : getRequestContext().session;
+  if (inheritedSession === undefined && !fixedVersion) {
     const maxRetries = context.maxRetries ?? 3;
     return executeWithOCCRetry(
       async (attempt) => {
         return runInTransaction(
           (tx) => _executeCreateCashTransaction(input, { ...context, ...tx, attempt }, startTime),
           context,
-          { ...context.transactionOptions, retryOnOCC: true }
+          { ...context.transactionOptions, retryOnOCC: true, protectedMutation: true }
         );
       },
       {
@@ -257,20 +261,22 @@ export async function createCashTransaction(input, context = {}) {
     );
   }
 
-  return _executeCreateCashTransaction(input, context, startTime);
+  return runInTransaction(
+    (tx) => _executeCreateCashTransaction(input, { ...context, ...tx }, startTime),
+    context,
+    { ...context.transactionOptions, protectedMutation: true }
+  );
 }
 
 async function _executeCreateCashTransaction(input, context = {}, startTime = null) {
   try {
     const m = context.drawerModels ?? defaults;
-    const attempt = context.attempt ?? 0;
-
-    // DRW-C11: In retry attempts, auto-resolve to the latest shift state
+    // Never discard a caller's fixed version when the database retries.
     const query = {
       _id: input.shiftId,
       status: 'OPEN'
     };
-    if (input.expectedVersion !== undefined && attempt === 0 && input.autoResolveVersionOnRetry !== true) {
+    if (input.expectedVersion !== undefined && input.autoResolveVersionOnRetry !== true) {
       query.version = input.expectedVersion;
     }
 
@@ -414,6 +420,8 @@ async function _executeCreateCashTransaction(input, context = {}, startTime = nu
 
     return { transaction, shift, ...(latencyMs !== null ? { latencyMs } : {}) };
   } catch (error) {
+    // Preserve driver labels so the transaction owner can safely retry or recover.
+    if (isTransientTransactionError(error) || isUnknownCommitResult(error)) throw error;
     // DRW-D08 & DRW-C11: Translate VersionError and OCC conflicts to 409 ApiError
     if (
       isOCCConflictError(error) ||

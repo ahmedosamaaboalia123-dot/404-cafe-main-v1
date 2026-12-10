@@ -84,7 +84,7 @@ export async function probeMongoTransactionSupport(connection = mongoose.connect
   }
 }
 
-export async function connectMongo({ uri, connectTimeoutMs = 15000, queryMaxTimeMs = 3000 }) {
+export async function connectMongo({ uri, connectTimeoutMs = 15000, queryMaxTimeMs = 3000, requireTransactions = process.env.NODE_ENV === 'production' }) {
   mongoose.set('strictQuery', true);
   mongoose.set('autoIndex', false);
   mongoose.set('maxTimeMS', queryMaxTimeMs);
@@ -112,6 +112,22 @@ export async function connectMongo({ uri, connectTimeoutMs = 15000, queryMaxTime
     lastError: probe.supported ? null : 'MongoDB topology does not support multi-document transactions',
     lastCheckedAt: new Date().toISOString()
   };
+  if ((requireTransactions || process.env.NODE_ENV === 'production') && !probe.supported) {
+    const error = Object.assign(new Error('MongoDB transaction-capable topology is required'), {
+      code: 'TRANSACTIONS_UNAVAILABLE'
+    });
+    try {
+      await mongoose.disconnect();
+    } finally {
+      connectionState = {
+        ...connectionState,
+        connected: false,
+        transactionsSupported: false,
+        lastError: error.message
+      };
+    }
+    throw error;
+  }
   return mongoose.connection;
 }
 

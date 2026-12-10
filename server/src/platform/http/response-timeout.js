@@ -60,7 +60,7 @@ export function responseTimeout(timeoutMs) {
         controller.abort(timeoutError);
       }
 
-      if (!res.headersSent && !res.writableEnded) {
+      if (!res.headersSent && !res.writableEnded && !res.destroyed) {
         next(timeoutError);
       }
     }, effectiveTimeoutMs);
