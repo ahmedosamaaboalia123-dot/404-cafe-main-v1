@@ -79,7 +79,7 @@ describe("customer order action buttons", () => {
 it("verifies a pending receipt without reissuing the mutation", async () => {
   localStorage.setItem(pendingSlot, JSON.stringify({ key: "recovery-key", createdAt: Date.now() }));
   try {
-    customerOrdersApi.actionStatus.mockResolvedValue({ status: "COMPLETED", classification: "CONFIRMED_COMPLETED" });
+    customerOrdersApi.actionStatus.mockImplementation(async (_number,_token,scope,key,acknowledge) => ({ status:"COMPLETED",classification:"CONFIRMED_COMPLETED",...(acknowledge ? {scope,key} : {}) }));
     renderActions({ status: "OUT_FOR_DELIVERY", customerReceiptStatus: "AVAILABLE" });
     fireEvent.click(screen.getByRole("button", { name: "تحقق من إجراء معلق: تأكيد الاستلام" }));
     await waitFor(() => expect(customerOrdersApi.actionStatus).toHaveBeenCalledWith("ORD-1", "action-token", "public-orders.receive", "recovery-key"));
