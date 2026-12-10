@@ -10,6 +10,7 @@ vi.mock("@/modules/customer/api/customerOrders.api", () => ({
     receive: vi.fn(async () => ({})),
     review: vi.fn(async () => ({})),
     cancel: vi.fn(async () => ({})),
+    actionStatus: vi.fn(async () => ({ status: "UNKNOWN_OUTCOME" })),
   },
 }));
 
@@ -29,7 +30,11 @@ function renderActions(order, onChanged = vi.fn()) {
   return onChanged;
 }
 
-beforeEach(() => vi.clearAllMocks());
+const pendingSlot = "caffee_404_public_op:" + encodeURIComponent(JSON.stringify(["public-orders.receive", "ORD-1"]));
+beforeEach(() => {
+  vi.clearAllMocks();
+  localStorage.removeItem(pendingSlot);
+});
 
 describe("customer order action buttons", () => {
   it("shows receipt only after delegate handover and sends the real order version", async () => {
@@ -40,8 +45,7 @@ describe("customer order action buttons", () => {
       expect(customerOrdersApi.receive).toHaveBeenCalledWith(
         "ORD-1",
         { expectedVersion: 7 },
-        "action-token",
-        expect.any(String)
+        "action-token"
       )
     );
   });
@@ -59,8 +63,7 @@ describe("customer order action buttons", () => {
     expect(customerOrdersApi.review).toHaveBeenCalledWith(
       "ORD-1",
       { rating: 5, comment: "خدمة ممتازة", expectedOrderVersion: 7 },
-      "action-token",
-      expect.any(String)
+      "action-token"
     );
     expect(await screen.findByText("تم إرسال تقييمك لهذا الطلب")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "إرسال التقييم" })).not.toBeInTheDocument();
@@ -71,4 +74,19 @@ describe("customer order action buttons", () => {
     expect(screen.queryByRole("button", { name: "إرسال التقييم" })).not.toBeInTheDocument();
     expect(screen.getByText("تم إرسال تقييمك لهذا الطلب")).toBeInTheDocument();
   });
+});
+
+it("verifies a pending receipt without reissuing the mutation", async () => {
+  localStorage.setItem(pendingSlot, JSON.stringify({ key: "recovery-key", createdAt: Date.now() }));
+  try {
+    customerOrdersApi.actionStatus.mockResolvedValue({ status: "COMPLETED", classification: "CONFIRMED_COMPLETED" });
+    renderActions({ status: "OUT_FOR_DELIVERY", customerReceiptStatus: "AVAILABLE" });
+    fireEvent.click(screen.getByRole("button", { name: "تحقق من إجراء معلق: تأكيد الاستلام" }));
+    await waitFor(() => expect(customerOrdersApi.actionStatus).toHaveBeenCalledWith("ORD-1", "action-token", "public-orders.receive", "recovery-key"));
+    expect(customerOrdersApi.receive).not.toHaveBeenCalled();
+    expect(localStorage.getItem(pendingSlot)).not.toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: "أقر بأن الإجراء السابق تم تنفيذه" }));
+    await waitFor(() => expect(localStorage.getItem(pendingSlot)).toBeNull());
+    expect(customerOrdersApi.receive).not.toHaveBeenCalled();
+  } finally { localStorage.removeItem(pendingSlot); }
 });
