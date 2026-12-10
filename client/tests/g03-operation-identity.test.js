@@ -1,4 +1,4 @@
-import { installMockWebLocks } from "@/test/mockWebLocks";
+import { installMockWebLocks } from "./helpers/webLocks.js";
 import { beforeEach as beforeLockTest, afterEach as afterLockTest } from "vitest";
 let restoreWebLocks;
 beforeLockTest(()=>{restoreWebLocks=installMockWebLocks();});
