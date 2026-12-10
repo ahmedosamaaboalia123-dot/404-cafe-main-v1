@@ -1,7 +1,13 @@
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import mongoose from 'mongoose';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import express from 'express';
+import request from 'supertest';
+import { createMediaUploadMiddleware } from '../../src/modules/media/media.routes.js';
+import { MediaAsset } from '../../src/modules/media/media.models.js';
+import { processMediaCleanup, MAX_MEDIA_CLEANUP_ATTEMPTS } from '../../src/modules/media/media.service.js';
+import { errorHandler } from '../../src/platform/http/error-handler.js';
 import { runInTransaction } from '../../src/platform/database/transaction.js';
 import { runPendingMigrations } from '../../src/platform/database/migration-runner.js';
 import { verifyDatabaseReadiness } from '../../src/platform/runtime/readiness-verifier.js';
@@ -286,6 +292,133 @@ describe.skipIf(!isSafeTestUri)('Phase 01.1 — Live MongoDB Replica Set Integra
       await work.catch(() => {});
       await JobLease.deleteOne({ name });
     }
+  });
+
+
+  function mediaHarness({ failAudit = false, delayed = false } = {}) {
+    const actorId = new mongoose.Types.ObjectId();
+    const remote = new Set();
+    let release, entered;
+    const started = new Promise(resolve => { entered = resolve; });
+    const gate = new Promise(resolve => { release = resolve; });
+    const uploader = {
+      upload_stream: vi.fn((opts, callback) => ({
+        on() {},
+        end() {
+          const publicId = opts.folder + '/' + opts.public_id;
+          const finish = () => {
+            remote.add(publicId);
+            callback(null, { public_id: publicId, secure_url: 'https://res.cloudinary.com/demo/' + publicId + '.jpg' });
+          };
+          entered();
+          if (delayed) void gate.then(finish);
+          else finish();
+        }
+      })),
+      destroy: vi.fn((publicId, _opts, callback) => {
+        const existed = remote.delete(publicId);
+        callback(null, { result: existed ? 'ok' : 'not found' });
+      })
+    };
+    const context = {
+      cloudinaryPort: { uploader },
+      cloudinaryConfig: { folder: 'g06-' + actorId },
+      ...(failAudit ? { auditModel: { create: async () => { throw new Error('G06_AUDIT_FAILURE'); } } } : {})
+    };
+    const app = express();
+    app.use((req, res, next) => { req.auth = { actorId, actorType: 'EMPLOYEE' }; res.locals.requestId = 'g06-test'; next(); });
+    app.post('/media/uploads', ...createMediaUploadMiddleware({ serviceContext: context }));
+    app.use(errorHandler);
+    const bytes = Buffer.from([255, 216, 255, 1]);
+    const send = (key, file = bytes) => {
+      const call = request(app).post('/media/uploads');
+      if (key) call.set('Idempotency-Key', key);
+      return call.set('X-Operation-Intent-Mode', 'shared-v1').attach('image', file, { filename: 'photo.jpg', contentType: 'image/jpeg' });
+    };
+    async function dispose() {
+      release();
+      const rows = await MediaAsset.find({ uploadedBy: actorId }).select('_id').lean();
+      await AuditEvent.collection.deleteMany({ 'entity.id': { $in: rows.map(r => String(r._id)) } });
+      await MediaAsset.deleteMany({ uploadedBy: actorId });
+      await OperationRequest.deleteMany({ actorId: String(actorId) });
+    }
+    return { actorId, uploader, remote, context, send, dispose, started, release };
+  }
+
+  it('G06: reserves one binary upload across concurrent requests and replays the committed response', async () => {
+    const h = mediaHarness({ delayed: true });
+    let first;
+    try {
+      await h.send(null).expect(422);
+      first = h.send('g06-concurrent-key').then(r => r);
+      await h.started;
+      const competing = await h.send('g06-concurrent-key').expect(409);
+      expect(competing.body.error.code).toBe('OPERATION_IN_PROGRESS');
+      const conflict = await h.send('g06-concurrent-key', Buffer.from([255,216,255,2])).expect(409);
+      expect(conflict.body.error.code).toBe('IDEMPOTENCY_KEY_REUSED');
+      await h.send('g06-other-key').expect(409);
+      h.release();
+      const response = await first;
+      expect(response.status).toBe(201);
+      const replay = await h.send('g06-concurrent-key').expect(201);
+      expect(replay.body).toEqual(response.body);
+      const row = await MediaAsset.findOne({ uploadedBy: h.actorId }).lean();
+      expect(row.status).toBe('READY');
+      expect(await MediaAsset.countDocuments({ uploadedBy: h.actorId })).toBe(1);
+      const op = await OperationRequest.findById(row.operationRequestId).lean();
+      expect(op.status).toBe('COMPLETED');
+      expect(op.resourceRefs.mediaAssetId).toBe(String(row._id));
+      expect(await AuditEvent.countDocuments({ 'entity.id': String(row._id) })).toBe(1);
+      expect(h.uploader.upload_stream).toHaveBeenCalledTimes(1);
+      expect(h.remote.size).toBe(1);
+    } finally { h.release(); await first?.catch(() => {}); await h.dispose(); }
+  });
+
+  it('G06: rolls back READY and operation completion when the audit write fails and compensates provider bytes', async () => {
+    const h = mediaHarness({ failAudit: true });
+    try {
+      const response = await h.send('g06-rollback-key').expect(503);
+      expect(response.body.error.code).toBe('UNKNOWN_OPERATION_OUTCOME');
+      const row = await MediaAsset.findOne({ uploadedBy: h.actorId }).lean();
+      expect(row.status).toBe('DELETED');
+      expect(row.cleanupStatus).toBe('DONE');
+      expect(h.remote.size).toBe(0);
+      expect((await OperationRequest.findById(row.operationRequestId)).status).not.toBe('COMPLETED');
+      await h.send('g06-rollback-key').expect(503);
+      expect(h.uploader.upload_stream).toHaveBeenCalledTimes(1);
+    } finally { await h.dispose(); }
+  });
+
+  it('G06: cleans a late upload after an expired staging row was already swept', async () => {
+    const h = mediaHarness({ delayed: true });
+    let first;
+    try {
+      first = h.send('g06-late-upload-key').then(r => r);
+      await h.started;
+      const row = await MediaAsset.findOne({ uploadedBy: h.actorId }).lean();
+      await MediaAsset.updateOne({ _id: row._id }, { $set: { cleanupNextAttemptAt: new Date(0) } });
+      expect(await processMediaCleanup({ ...h.context, assetId: row._id })).toMatchObject({ processed: 1 });
+      h.release();
+      expect((await first).status).toBe(503);
+      const after = await MediaAsset.findById(row._id).lean();
+      expect(after.status).toBe('DELETED');
+      expect(after.cleanupStatus).toBe('DONE');
+      expect(h.remote.size).toBe(0);
+      expect(h.uploader.destroy).toHaveBeenCalledTimes(2);
+    } finally { h.release(); await first?.catch(() => {}); await h.dispose(); }
+  });
+
+  it('G06: terminalizes exhausted cleanup and permits no additional provider deletion', async () => {
+    const h = mediaHarness();
+    try {
+      const response = await h.send('g06-exhaustion-key').expect(201);
+      const assetId = response.body.data.asset.id;
+      await MediaAsset.updateOne({ _id: assetId }, { $set: { status: 'DELETED', cleanupStatus: 'PENDING', cleanupAttempts: MAX_MEDIA_CLEANUP_ATTEMPTS, cleanupNextAttemptAt: new Date(0) } });
+      expect(await processMediaCleanup({ ...h.context, assetId })).toMatchObject({ processed: 0, failed: 1, exhausted: 1 });
+      expect((await MediaAsset.findById(assetId)).cleanupStatus).toBe('FAILED');
+      expect(await processMediaCleanup({ ...h.context, assetId })).toMatchObject({ processed: 0, failed: 0 });
+      expect(h.uploader.destroy).not.toHaveBeenCalled();
+    } finally { await h.dispose(); }
   });
 
 });

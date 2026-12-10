@@ -87,3 +87,22 @@ it("does not dispatch anonymous checkout without an atomic browser lock",async()
     expect(send).not.toHaveBeenCalled();
   } finally {Object.defineProperty(navigator,"locks",previous);}
 });
+
+it("G06: protects multipart media uploads and retains the intent when acknowledgement is lost", async () => {
+  expect(resolveProtectedCommand("post", "/media/uploads")?.scope).toBe("media.upload");
+  const binary = { size: 4, arrayBuffer: async () => new Uint8Array([255,216,255,1]).buffer };
+  const form = { get: name => name === "image" ? binary : null };
+  const adapter = vi.fn(async cfg => {
+    expect(cfg.data).toBe(form);
+    expect(cfg.headers["Idempotency-Key"]).toBe(getPendingOperations()[0].key);
+    return { data: { ok: true, data: { asset: { id: "asset1" } } } };
+  });
+  const client = { defaults: { adapter }, post: vi.fn(async () => { throw new Error("lost acknowledgement"); }) };
+  const config = wireProtectedTransport({ method: "post", url: "/media/uploads", headers: {}, data: form }, { client, axiosModule: { getAdapter: () => adapter } });
+  await expect(config.adapter(config)).rejects.toMatchObject({ unknownOutcome: true });
+  const pending = getPendingOperations()[0];
+  expect(pending.scope).toBe("media.upload");
+  await expect(config.adapter(config)).rejects.toMatchObject({ unknownOutcome: true });
+  expect(adapter).toHaveBeenCalledTimes(1);
+  expect(getPendingOperations()[0].key).toBe(pending.key);
+});

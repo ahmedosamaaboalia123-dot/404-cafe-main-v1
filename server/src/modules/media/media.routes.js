@@ -39,13 +39,9 @@ export function createPublicMediaRouter(d) {
   return r;
 }
 
-export function createMediaRouter(d) {
-  const r = Router(),
-    c = createMediaController(d);
-  r.use(employeeAuth(d.config, d.authDependencies));
-  r.post(
-    '/media/uploads',
-    requirePermission(AUTH_PERMISSIONS.MEDIA_UPLOAD),
+export function createMediaUploadMiddleware(d) {
+  const c = createMediaController(d);
+  return [
     handleMulterUpload,
     (req, _res, next) => {
       try {
@@ -63,6 +59,17 @@ export function createMediaRouter(d) {
       extractResourceRefs: payload => ({ mediaAssetId: payload?.data?.asset?.id }),
       operationModel: d.serviceContext?.operationModel
     })
+  ];
+}
+
+export function createMediaRouter(d) {
+  const r = Router(),
+    c = createMediaController(d);
+  r.use(employeeAuth(d.config, d.authDependencies));
+  r.post(
+    '/media/uploads',
+    requirePermission(AUTH_PERMISSIONS.MEDIA_UPLOAD),
+    ...createMediaUploadMiddleware(d)
   );
   r.get(
     '/media',
