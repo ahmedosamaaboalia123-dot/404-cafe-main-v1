@@ -338,7 +338,7 @@ describe.skipIf(!isSafeTestUri)('Phase 01.1 — Live MongoDB Replica Set Integra
     async function dispose() {
       release();
       const rows = await MediaAsset.find({ uploadedBy: actorId }).select('_id').lean();
-      await AuditEvent.collection.deleteMany({ 'entity.id': { $in: rows.map(r => String(r._id)) } });
+      await AuditEvent.collection.deleteMany({ 'entity.id': { $in: rows.flatMap(r => [String(r._id), r._id]) } });
       await MediaAsset.deleteMany({ uploadedBy: actorId });
       await OperationRequest.deleteMany({ actorId: String(actorId) });
     }

@@ -139,7 +139,7 @@ export async function uploadAsset(file, input = {}, context = {}) {
 }
 
 async function recordMedia(eventType, asset, context) {
-  await writeAudit({ eventType, category: 'BUSINESS', module: 'media', action: eventType, actor: { type: context.actorType ?? 'EMPLOYEE', id: context.actorId }, entity: { type: 'MediaAsset', id: asset._id }, result: 'SUCCESS', severity: 'INFO', metadataSafe: { assetNo: asset.assetNo }, requestId: context.requestId }, context);
+  await writeAudit({ eventType, category: 'BUSINESS', module: 'media', action: eventType, actor: { type: context.actorType ?? 'EMPLOYEE', id: context.actorId }, entity: { type: 'MediaAsset', id: String(asset._id) }, result: 'SUCCESS', severity: 'INFO', metadataSafe: { assetNo: asset.assetNo }, requestId: context.requestId }, context);
 }
 
 export async function assertReadyAsset(assetId, context = {}) {
