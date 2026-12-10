@@ -299,7 +299,6 @@ export async function runInTransaction(work, context = {}, options = {}) {
       }
 
       let session = null;
-      let primaryError = null;
       try {
         session = await startSession();
         let result;
@@ -347,7 +346,6 @@ export async function runInTransaction(work, context = {}, options = {}) {
         }, options.transactionOptions);
         return result;
       } catch (error) {
-        primaryError = error;
         const kind = classifyTransactionError(error);
 
         if (kind === 'STANDALONE_UNSUPPORTED') {

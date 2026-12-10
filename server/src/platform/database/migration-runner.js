@@ -80,6 +80,26 @@ export async function listPendingMigrations(migrationsDir, context = {}) {
   };
 }
 
+// The original three checksum-pinned migrations list indexes on legacy collections.
+// MongoDB returns NamespaceNotFound on a pristine database. Provision only the
+// absent prerequisite collections, without modifying the historical migrations.
+const LEGACY_PREREQUISITES = Object.freeze({
+  '001-remove-supplier-status-and-type': ['suppliers'],
+  '002-remove-raw-material-status': ['rawmaterials'],
+  '003-allow-multiple-open-proposals': ['tableorderproposals']
+});
+
+async function ensureMigrationPrerequisites(name, db) {
+  for (const collection of LEGACY_PREREQUISITES[name] ?? []) {
+    if (!db) throw new Error('MongoDB connection is not available');
+    try {
+      await db.createCollection(collection);
+    } catch (error) {
+      if (error?.code !== 48 && error?.codeName !== 'NamespaceExists') throw error;
+    }
+  }
+}
+
 export async function runPendingMigrations(migrationsDir, context = {}) {
   const models = context.migrationModels ?? { Migration };
   const owner = context.runner ?? `migrate-${Date.now()}`;
@@ -95,6 +115,7 @@ export async function runPendingMigrations(migrationsDir, context = {}) {
         { upsert: true }
       );
       try {
+        await ensureMigrationPrerequisites(migration.name, context.connection?.db ?? models.Migration?.db?.db);
         const module = await import(pathToFileURL(migration.file).href);
         await module.up(context);
         await models.Migration.findOneAndUpdate(

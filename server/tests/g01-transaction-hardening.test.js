@@ -3,7 +3,7 @@ import express from 'express';
 import request from 'supertest';
 import { runWithRequestContext, getRequestContext } from '../src/platform/context/request-context.js';
 import { runInTransaction } from '../src/platform/database/transaction.js';
-import { canUseStandaloneFallback, resolveTransactionScope } from '../src/platform/database/transaction-policy.js';
+import { canUseStandaloneFallback, resolveTransactionScope, isStandaloneTopologyTransactionError } from '../src/platform/database/transaction-policy.js';
 import { asyncHandler } from '../src/platform/http/async-handler.js';
 import { errorHandler } from '../src/platform/http/error-handler.js';
 import { responseTimeout } from '../src/platform/http/response-timeout.js';
@@ -45,6 +45,11 @@ describe('G01 transaction and HTTP regression', () => {
     expect(canUseStandaloneFallback({}, { allowStandaloneFallback: true }, scope, 0, 'test')).toBe(false);
     parent.abort();
     expect(scope.signal.aborted).toBe(true);
+  });
+
+  it('recognizes the short server topology error without treating unrelated IllegalOperation as topology failure', () => {
+    expect(isStandaloneTopologyTransactionError({ code: 20, message: 'Transaction numbers are only allowed on a replica set' })).toBe(true);
+    expect(isStandaloneTopologyTransactionError({ code: 20, message: 'An unrelated operation is not allowed' })).toBe(false);
   });
 
   it('delegates errors after partial headers but not after a completed response', () => {

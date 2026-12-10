@@ -15,7 +15,7 @@ export function resolveTransactionScope(request = {}, context = {}, options = {}
     session,
     sessionConflict,
     deadlineAt: deadlines.length ? Math.min(...deadlines) : null,
-    signal: signals.length > 1 ? AbortSignal.any(signals) : (signals[0] ?? null),
+    signal: signals.length > 1 ? globalThis.AbortSignal.any(signals) : (signals[0] ?? null),
     protectedMutation: request.isProtectedMutation === true || request.protectedMutation === true ||
       context.protectedMutation === true || options.protectedMutation === true
   };
@@ -30,5 +30,7 @@ export function canUseStandaloneFallback(context, options, scope, callbackInvoca
 export function isStandaloneTopologyTransactionError(error) {
   const message = String(error?.message ?? '').toLowerCase();
   return message.includes('transaction numbers are only allowed on a replica set member or mongos') ||
+    ((error?.code === 20 || error?.codeName === 'IllegalOperation') &&
+      message.includes('transaction numbers are only allowed on a replica set')) ||
     message.includes('transactions are not supported');
 }

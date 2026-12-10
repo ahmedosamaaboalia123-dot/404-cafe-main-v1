@@ -24,9 +24,14 @@ jobs:
         run: npm ci
       - name: Targeted G01 and Phase 01 regressions
         run: npx --no-install vitest run tests/g01-transaction-hardening.test.js tests/phase01-platform-remediation.test.js tests/phase01-1-finalization.test.js tests/drawer.test.js tests/drawer-v2.test.js tests/platform-core.test.js
+      - name: Prepare non-secret local client environment for repository hygiene tests
+        run: cp ../client/.env.example ../client/.env
       - name: Full backend regression
         if: ${{ !cancelled() }}
         run: npm test
+      - name: Lint G01 implementation and integration files
+        if: ${{ !cancelled() }}
+        run: npx --no-install eslint src/platform/database/transaction.js src/platform/database/transaction-policy.js src/platform/database/mongoose.js src/platform/database/migration-runner.js src/platform/http/async-handler.js src/platform/http/error-handler.js src/platform/http/response.js src/platform/http/response-timeout.js src/platform/http/idempotent-handler.js src/modules/drawer/drawer.service.js tests/g01-transaction-hardening.test.js tests/integration/g01-financial-transaction.test.js
       - name: Backend lint
         if: ${{ !cancelled() }}
         run: npm run lint
@@ -79,3 +84,35 @@ jobs:
         run: npm run test:contract
       - if: ${{ !cancelled() }}
         run: npm run build
+  baseline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: d65aee6796bf12b18950d39c5b9b78b474717c03
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install original backend
+        working-directory: server
+        run: npm ci
+      - name: Prepare test-only frontend env
+        run: cp client/.env.example client/.env
+      - name: Original backend full test baseline
+        if: ${{ !cancelled() }}
+        working-directory: server
+        run: npm test
+      - name: Original backend lint baseline
+        if: ${{ !cancelled() }}
+        working-directory: server
+        run: npm run lint
+      - name: Install original frontend
+        if: ${{ !cancelled() }}
+        working-directory: client
+        run: npm ci
+      - name: Original frontend test baseline
+        if: ${{ !cancelled() }}
+        working-directory: client
+        run: npm run test:run

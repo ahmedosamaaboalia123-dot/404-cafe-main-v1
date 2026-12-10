@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { runInTransaction } from '../../src/platform/database/transaction.js';
 import { runPendingMigrations } from '../../src/platform/database/migration-runner.js';
 import { verifyDatabaseReadiness } from '../../src/platform/runtime/readiness-verifier.js';
+import { checkIndexes } from '../../scripts/check-indexes.js';
 import { OperationRequest } from '../../src/platform/idempotency/operation-request.model.js';
 import {
   beginOperation,
@@ -23,7 +24,7 @@ const MIGRATIONS_DIR = join(here, '..', '..', 'src', 'migrations');
 
 describe.skipIf(!isSafeTestUri)('Phase 01.1 — Live MongoDB Replica Set Integration Verification', () => {
   beforeAll(async () => {
-    await mongoose.connect(TEST_URI, { serverSelectionTimeoutMS: 10_000 });
+    await mongoose.connect(TEST_URI, { serverSelectionTimeoutMS: 10_000, autoIndex: false, autoCreate: false });
     const hello = await mongoose.connection.db.admin().command({ hello: 1 });
     if (!hello.setName && hello.msg !== 'isdbgrid') {
       throw new Error('MONGODB_TEST_URI must point to a MongoDB Replica Set or mongos');
@@ -41,6 +42,9 @@ describe.skipIf(!isSafeTestUri)('Phase 01.1 — Live MongoDB Replica Set Integra
     const secondRun = await runPendingMigrations(MIGRATIONS_DIR, { connection: mongoose.connection });
     expect(secondRun.applied).toEqual([]);
 
+    // The documented deployment runs additive index application after migrations.
+    // Do not allow automatic Mongoose index creation to race historical migrations.
+    await checkIndexes({ apply: true, connection: mongoose.connection.db });
     const readiness = await verifyDatabaseReadiness({
       migrationsDir: MIGRATIONS_DIR,
       db: mongoose.connection.db
