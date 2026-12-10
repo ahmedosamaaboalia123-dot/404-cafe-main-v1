@@ -14,6 +14,7 @@ import {
 import { waitForActiveTransactions } from './platform/database/transaction.js';
 import { createRuntimeLifecycle, LIFECYCLE_STATES } from './platform/runtime/lifecycle.js';
 import { verifyDatabaseReadiness } from './platform/runtime/readiness-verifier.js';
+import { createStartupQueue } from './platform/runtime/startup-queue.js';
 
 export async function bootstrap({
   env = process.env,
@@ -96,7 +97,8 @@ export async function bootstrap({
     startedAt: new Date().toISOString()
   };
   const app = createApp({ config, healthProbe, buildInfo, lifecycle });
-  const resolvedServer = server || http.createServer();
+  const localQueue = server ? null : createStartupQueue();
+  const resolvedServer = server || http.createServer(localQueue.handler);
   resolvedServer.requestTimeout = config.http.requestTimeoutMs;
   if (!server) {
     // Standalone mode (local dev / tests): bind here.
@@ -110,14 +112,14 @@ export async function bootstrap({
   }
   // Do not expose the business API or socket transport until readiness completes.
   const ready = await readyPromise;
-  if (!ready && !server) {
-    resolvedServer.on('request', app);
-  }
+  if (localQueue) resolvedServer.removeListener('request', localQueue.handler);
+  if (!ready && !server) resolvedServer.on('request', app);
   if (ready && startupHandler) resolvedServer.removeListener('request', startupHandler);
   if (ready) resolvedServer.on('request', app);
   const { io, detach } = ready
     ? (startupDependencies.attachSocketTransport ?? attachSocketTransport)(resolvedServer, { config, lifecycle })
     : { io: null, detach: async () => {} };
+  localQueue?.flush(ready ? 'READY' : lifecycle.getState(), (req, res) => resolvedServer.emit('request', req, res));
   return {
     app,
     server: resolvedServer,

@@ -48,6 +48,7 @@ export const AGGREGATE_PERMISSIONS = Object.freeze({
   OrderReview: 'reviews.read',
   OrderCancellationRequest: 'order-cases.read',
   CashDrawerShift: 'drawer.read',
+  DrawerShiftAlert: 'drawer.read',
   CashDrawerTransaction: 'drawer.read',
   Supplier: 'suppliers.read',
   SupplierAccount: 'suppliers.read',
@@ -152,6 +153,7 @@ export function resolveEventRooms(event) {
       rooms.add('admin:table-services');
       break;
     case 'CashDrawerShift':
+    case 'DrawerShiftAlert':
     case 'CashDrawerTransaction':
       rooms.add('admin:drawer');
       break;

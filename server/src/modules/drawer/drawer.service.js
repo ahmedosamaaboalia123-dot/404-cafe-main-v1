@@ -18,6 +18,7 @@ import { enqueueDomainEvent } from '../../platform/events/outbox-writer.js';
 import { OutboxEvent } from '../../platform/events/outbox-event.model.js';
 import { CashDrawerShift, CashDrawerTransaction } from './drawer.models.js';
 import { invalidateDrawerCache } from './drawer.queries.js';
+import { actualClosingBalanceSchema } from './drawer.validation.js';
 
 const defaults = { CashDrawerShift, CashDrawerTransaction };
 
@@ -466,6 +467,14 @@ export async function createManualMovement(shiftId, input, context = {}) {
 }
 
 export async function closeShift(id, input, context = {}) {
+  // Scheduled jobs may warn but must never manufacture a physical cash count.
+  if (context.jobLease || context.actorType === 'SYSTEM' || context.actorType === 'ANONYMOUS') {
+    throw new ApiError({ code: 'AUTOMATIC_SHIFT_CLOSE_FORBIDDEN', status: 403, messageAr: 'يجب إغلاق الوردية بواسطة موظف بعد جرد النقد الفعلي' });
+  }
+  const cashCount = actualClosingBalanceSchema.safeParse(input?.actualClosingBalance);
+  if (!cashCount.success) {
+    throw new ApiError({ code: 'ACTUAL_CASH_COUNT_REQUIRED', status: 422, messageAr: 'أدخل قيمة النقد الفعلية بعد الجرد، بما في ذلك صفر إن كان الدرج فارغاً' });
+  }
   // DRW-14: Explicit confirmation guard to prevent accidental closure
   if (input.confirmClose === false) {
     throw new ApiError({
@@ -625,7 +634,7 @@ export async function closeShift(id, input, context = {}) {
           }
         }
 
-        const actualBalanceStr = String(input.actualClosingBalance || '0.00').trim();
+        const actualBalanceStr = cashCount.data;
         const actual = toDecimal128(actualBalanceStr),
           difference = subtract(actual, shift.expectedClosingBalance ?? '0');
         shift.status = 'CLOSED';

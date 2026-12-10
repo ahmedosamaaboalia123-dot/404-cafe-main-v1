@@ -119,9 +119,11 @@ async function startApplication() {
   }
 }
 
-startupTask = startApplication().catch((error) => {
+startupTask = startApplication().catch(async (error) => {
   console.error({ code: 'BOOTSTRAP_FAILED', message: error?.message ?? String(error) });
   startupQueue.flush(stopping ? 'DRAINING' : 'FAILED');
   process.exitCode = 1;
-  if (server.listening) server.close(() => {});
+  if (runtime && shutdownRuntime) {
+    await shutdownRuntime(runtime, 'BOOTSTRAP_FAILED').catch(() => {});
+  } else if (server.listening) server.close(() => {});
 });

@@ -50,11 +50,13 @@ export async function tickOutbox(context = {}) {
   const result = { claimed: 0, published: 0, retried: 0, dead: 0, ownershipLost: 0 };
   // Claim lazily in production; do not burn leases on events waiting behind slow handlers.
   async function* claimedEvents() {
+    if (context.signal?.aborted) return;
     if (context.outboxJobsPort?.claim) {
       yield* await claim({ workerId, limit: 10, leaseMs }, context);
       return;
     }
     for (let i = 0; i < 10; i += 1) {
+      if (context.signal?.aborted) return;
       const [event] = await claim({ workerId, limit: 1, leaseMs }, context);
       if (!event) return;
       yield event;

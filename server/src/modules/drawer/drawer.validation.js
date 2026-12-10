@@ -12,18 +12,10 @@ const isPositiveMoney = (v) => {
   }
 };
 
-const moneyOrZero = z
-  .union([z.string(), z.number()])
-  .nullish()
-  .transform((val) => {
-    if (val === null || val === undefined || val === '') return '0.00';
-    let s = String(val).trim().replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));
-    s = s.replace(/[^\d.]/g, '');
-    if (s === '' || isNaN(Number(s))) return '0.00';
-    const num = Number(s);
-    if (num < 0) return '0.00';
-    return Number(s).toFixed(2);
-  });
+// Accept explicit amounts, including zero and Arabic numerals, without inventing a cash count.
+export const actualClosingBalanceSchema = z.union([z.string(), z.number()])
+  .transform(value => String(value).trim().replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))))
+  .pipe(money);
 
 export const idParams = z.object({ id }).strict();
 export const txParams = z.object({ id, txId: id }).strict();
@@ -77,7 +69,7 @@ export const movementBody = z
 
 export const closeBody = z
   .object({
-    actualClosingBalance: moneyOrZero.default('0.00'),
+    actualClosingBalance: actualClosingBalanceSchema,
     closingNotes: z.string().trim().max(500).nullish().transform((v) => v || undefined),
     differenceReason: z.string().trim().max(500).nullish().transform((v) => v || undefined),
     expectedVersion: z.coerce.number().int().min(0).nullish().transform((v) => v ?? undefined),

@@ -10,11 +10,7 @@ async function emitWarningEvent(event, context = {}) {
   if (mongoose.connection?.readyState !== 1 && !context.outboxModel && !context.enqueueDomainEvent) {
     return { _id: 'mock-outbox-event' };
   }
-  try {
-    return await outbox(event, context);
-  } catch {
-    return null;
-  }
+  return outbox(event, context);
 }
 
 // DRW-C10: Single batch transaction for open shift warnings (Eliminates N+1 atomic transactions)
@@ -81,11 +77,13 @@ export async function emitDueShiftWarnings(now = new Date(), context = {}) {
 
         const event = await emitWarningEvent(
           {
-            aggregateType: 'CashDrawerShift',
-            aggregateId: String(shift._id),
+            // An immutable warning is a separate aggregate; never reuse a shift's
+            // financial event sequence for a time threshold.
+            aggregateType: 'DrawerShiftAlert',
+            aggregateId: String(created._id),
             eventType: 'drawer.shift-open-too-long',
             payload: { shiftId: String(shift._id), thresholdHours: hours },
-            sequence: hours / 12
+            sequence: 1
           },
           { ...context, ...tx }
         );
@@ -94,10 +92,9 @@ export async function emitDueShiftWarnings(now = new Date(), context = {}) {
         shift.lastOpenShiftWarningAt = now;
         shift.openShiftWarningCount = (shift.openShiftWarningCount ?? 0) + 1;
 
-        await Promise.all([
-          created.save({ session: tx.session }),
-          shift.save({ session: tx.session })
-        ]);
+        context.jobLease?.assertOwned();
+        await created.save({ session: tx.session });
+        await shift.save({ session: tx.session });
 
         emitted.push(created);
       }
