@@ -1,4 +1,5 @@
 import { useState } from "react";
+import SharedPublicOperations from "@/shared/components/SharedPublicOperations";
 import { hasPendingPublicOperation, verifyPublicTrackedOperation } from "@/api/idempotency";
 import { ConfirmAction } from "@/shared/components";
 import { Link } from "react-router-dom";
@@ -54,7 +55,7 @@ export default function CustomerOrderActions({ order, onChanged, blockCancellati
     try {
       const result = await verifyPublicTrackedOperation(scope, String(number),
         (recoveryToken) => customerOrdersApi.actionStatus(number, access.orderActionToken, scope, recoveryToken),
-        { acknowledgeCompleted });
+        { acknowledgeCompleted, acknowledge: key => customerOrdersApi.actionStatus(number, access.orderActionToken, scope, key, true) });
       setVerifiedScope(result.status === "COMPLETED" && !result.cleared ? scope : null);
       if (result.status === "COMPLETED") {
         if (scope === "public-orders.review") setReviewSubmitted(true);
@@ -77,6 +78,7 @@ export default function CustomerOrderActions({ order, onChanged, blockCancellati
   return (
     <section className="tracking-section-card tracking-actions">
       <h3 className="tracking-section-title">إجراءات الطلب</h3>
+      <SharedPublicOperations key={number} loadRemote={()=>customerOrdersApi.pendingActions(number,access.orderActionToken)} localFilter={async()=>intent=>intent===String(number)} inspect={entry=>customerOrdersApi.actionStatus(number,access.orderActionToken,entry.scope,entry.key)} acknowledge={entry=>customerOrdersApi.actionStatus(number,access.orderActionToken,entry.scope,entry.key,true)} onChanged={onChanged}/>
 
       {error && <p role="alert" className="tracking-error">{error}</p>}
       {scopes.filter(([scope]) => hasPendingPublicOperation(scope, String(number))).map(([scope, label]) => (

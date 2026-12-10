@@ -1,4 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from "react";
+import SharedPublicOperations from "@/shared/components/SharedPublicOperations";
+import { digestOperationIdentity } from "@/api/idempotency";
+import { v1Client } from "@/api/v1Client";
 import { useParams, useNavigate } from "react-router-dom";
 import {
   getCurrentTableNumber,
@@ -393,7 +396,7 @@ export function TableProvider({ children }) {
     hasTableAccess: Boolean(tableToken),
   };
 
-  return <TableContext.Provider value={value}>{children}</TableContext.Provider>;
+  return <TableContext.Provider value={value}>{children}{tableToken && <SharedPublicOperations key={tableToken} loadRemote={async()=> (await v1Client.get("/table-experience/pending-operations",{skipAdminAuth:true,headers:{"X-Table-Token":tableToken}})).data} localFilter={async()=>{const prefix=(await digestOperationIdentity(tableToken))+":";return intent=>intent.startsWith(prefix);}} inspect={async entry=>(await v1Client.post("/table-experience/operation-status",{scope:entry.scope,recoveryToken:entry.key},{skipAdminAuth:true,headers:{"X-Table-Token":tableToken}})).data} acknowledge={async entry=>(await v1Client.post("/table-experience/operation-status",{scope:entry.scope,recoveryToken:entry.key,acknowledge:true},{skipAdminAuth:true,headers:{"X-Table-Token":tableToken}})).data} onChanged={refreshTableData}/>}</TableContext.Provider>;
 }
 
 export function useTable() {

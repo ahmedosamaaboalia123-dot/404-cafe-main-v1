@@ -1,4 +1,6 @@
 import { Router } from 'express';
+import { createHash } from 'node:crypto';
+import { listOpenOperationIntents } from '../../platform/idempotency/idempotency.service.js';
 import { asyncHandler } from '../../platform/http/async-handler.js';
 import { idempotentAsyncHandler } from '../../platform/http/idempotent-handler.js';
 import { validate } from '../../platform/http/validate.middleware.js';
@@ -47,6 +49,11 @@ export function createCustomerExperienceRouter(d) {
     guards.tracking,
     asyncHandler(c.tracking)
   );
+  r.get('/public-orders/:orderNumber/pending-operations', validate({ params: orderNumberParams }), guards.action, asyncHandler(async (req, res) => {
+    const actorId = 'public:' + createHash('sha256').update(String(req.publicOrder.order._id)).digest('hex');
+    res.set('Cache-Control', 'no-store');
+    return sendSuccess(res, await listOpenOperationIntents(actorId, d.serviceContext));
+  }));
   r.post(
     '/public-orders/:orderNumber/operation-status',
     validate({ params: orderNumberParams, body: publicActionRecoveryBody }),

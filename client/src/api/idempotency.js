@@ -499,7 +499,7 @@ export async function runPublicTrackedOperation(scope, intentId, execute) {
 
 // Status recovery is a read-only operation. A missing or mismatched record is
 // never proof of rollback. Completion stays blocked until explicitly acknowledged.
-export async function verifyPublicTrackedOperation(scope, intentId, inspect, { acknowledgeCompleted = false } = {}) {
+export async function verifyPublicTrackedOperation(scope, intentId, inspect, { acknowledgeCompleted = false, acknowledge } = {}) {
   const slot = "caffee_404_public_op:" + encodeURIComponent(JSON.stringify([scope, intentId]));
   if (activeIntents.has(slot)) throw operationError("OPERATION_IN_PROGRESS", "العملية قيد التنفيذ");
   activeIntents.add(slot);
@@ -514,7 +514,13 @@ export async function verifyPublicTrackedOperation(scope, intentId, inspect, { a
     const rolledBack = result?.status === "FAILED" && result?.classification === "CONFIRMED_ROLLED_BACK";
     const completed = result?.status === "COMPLETED" && result?.classification === "CONFIRMED_COMPLETED";
     const cleared = rolledBack || (completed && acknowledgeCompleted);
-    if (cleared) store.removeItem(slot);
+    if (cleared) {
+      if (acknowledge) {
+        const ack = await acknowledge(saved.key);
+        if (ack?.scope !== scope || ack?.key !== saved.key || ack?.status !== result.status) throw operationError("INVALID_API_ENVELOPE","تعذر تأكيد الحجز");
+      }
+      store.removeItem(slot);
+    }
     return { status: result?.status ?? "UNKNOWN_OUTCOME", classification: result?.classification, orderNumber: result?.orderNumber ?? null, cleared };
   };
   try {
@@ -642,4 +648,18 @@ export async function verifySharedAdminOperation(client, entry, acknowledge = fa
     if (!lock) throw operationError("OPERATION_IN_PROGRESS", "عملية قيد التنفيذ");
     return verify();
   }) : verify();
+}
+
+export async function verifySharedPublicOperation(entry, inspect, acknowledge, filter, confirmed = false) {
+  const locals = listPublicPendingOperations((scope,intentId)=>scope===entry.scope && filter(intentId)).filter(x=>x.key===entry.key);
+  if (locals.some(x=>activeIntents.has(x.slot))) throw operationError("OPERATION_IN_PROGRESS","عملية قيد التنفيذ");
+  const result = await inspect(entry);
+  const terminal = (result?.status === "COMPLETED" && result.classification === "CONFIRMED_COMPLETED") ||
+    (result?.status === "FAILED" && result.classification === "CONFIRMED_ROLLED_BACK");
+  if (terminal && confirmed) {
+    const ack = await acknowledge(entry);
+    if (ack?.scope !== entry.scope || ack?.key !== entry.key || ack?.status !== result.status) throw operationError("INVALID_API_ENVELOPE","تعذر تأكيد الحجز");
+    releasePublicPendingByKey(entry.scope,entry.key,filter);
+  }
+  return {...result,terminal,cleared:terminal && confirmed};
 }

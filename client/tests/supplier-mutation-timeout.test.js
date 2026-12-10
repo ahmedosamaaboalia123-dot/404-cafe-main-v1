@@ -19,11 +19,12 @@ describe("supplier mutation deadlines", () => {
     }));
     try {
       const body={amount:"25",expectedAccountVersion:0};
-      const results=await Promise.all([suppliersApi.create(body), suppliersApi.deleteSupplier("s1",body), suppliersApi.updateEntry("e1",body)]);
-      expect(results).toEqual(Array.from({length:3},()=>({saved:true})));
+      const results=await Promise.all([suppliersApi.create(body), suppliersApi.update("s1",body,"update"), suppliersApi.deleteSupplier("s1",body), suppliersApi.createEntry("s1",{...body,kind:"DEBT"}), suppliersApi.createEntry("s2",{...body,kind:"RECEIVABLE"}), suppliersApi.updateEntry("e1",body), suppliersApi.deleteEntry("e1",body)]);
+      expect(results).toEqual(Array.from({length:7},()=>({saved:true})));
       expect(received.every(x=>x.key && x.body.amount==="25")).toBe(true);
-      expect(new Set(received.map(x=>x.key)).size).toBe(3);
-      expect(acknowledged.sort()).toEqual(received.map(x=>x.key).sort());
+      expect(new Set(received.map(x=>x.key)).size).toBe(7);
+      expect(acknowledged.sort()).toEqual(received.filter(x=>x.key!=="update").map(x=>x.key).sort());
+      expect(received.filter(x=>x.method==="DELETE")).toHaveLength(2);
     } finally {clearAllOperations();useAuthStore.getState().clearAuth();}
   }, 30000);
 });

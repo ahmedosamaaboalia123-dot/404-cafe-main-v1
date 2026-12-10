@@ -660,6 +660,10 @@
     "path": "/api/v1/public-orders/:orderNumber/operation-status"
   },
   {
+    "method": "GET",
+    "path": "/api/v1/public-orders/:orderNumber/pending-operations"
+  },
+  {
     "method": "POST",
     "path": "/api/v1/public-orders/:orderNumber/receive"
   },

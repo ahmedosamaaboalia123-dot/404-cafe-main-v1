@@ -19,7 +19,8 @@ export const PUBLIC_ORDER_ENDPOINTS = Object.freeze({
 });
 export const customerOrdersApi = {
   checkout: async (body, key, config = {}) => unwrapData(await v1Client.post(PUBLIC_ORDER_ENDPOINTS.create, body, { ...config, skipAdminAuth: true, headers: { ...config.headers, ...operationHeaders({ idempotencyKey: key }) } })),
-  actionStatus: async (number, token, scope, recoveryToken) => unwrapData(await v1Client.post(PUBLIC_ORDER_ENDPOINTS.actionStatus(number), { scope, recoveryToken }, { skipAdminAuth: true, headers: actionHeaders(token) })),
+  pendingActions: async (number,token) => unwrapData(await v1Client.get(`/public-orders/${encode(number)}/pending-operations`, {skipAdminAuth:true,headers:actionHeaders(token)})),
+  actionStatus: async (number, token, scope, recoveryToken, acknowledge = false) => unwrapData(await v1Client.post(PUBLIC_ORDER_ENDPOINTS.actionStatus(number), { scope, recoveryToken, ...(acknowledge ? {acknowledge:true} : {}) }, { skipAdminAuth: true, headers: actionHeaders(token) })),
   checkoutStatus: async (phone, recoveryToken) => unwrapData(await v1Client.post(PUBLIC_ORDER_ENDPOINTS.checkoutStatus, { phone, recoveryToken }, { skipAdminAuth: true })),
   lookup: async (body) => unwrapData(await v1Client.post(PUBLIC_ORDER_ENDPOINTS.lookup, body, { skipAdminAuth: true })),
   tracking: async (number, token) => unwrapData(await v1Client.get(PUBLIC_ORDER_ENDPOINTS.tracking(number), { skipAdminAuth: true, headers: readHeaders(token) })),
