@@ -46,10 +46,21 @@ export async function claimOutboxBatch({ workerId, limit = 10, leaseMs = 30_000 
     $or: [{ leaseUntil: null }, { leaseUntil: { $lte: now } }]
   };
 
-  const candidates = await model
-    .find(eligibilityFilter)
-    .sort({ priority: -1, createdAt: 1, _id: 1 })
-    .limit(safeLimit);
+  // Select the oldest unfinished event per aggregate BEFORE testing eligibility.
+  // A delayed retry or live lease must block later events for the same aggregate.
+  // DEAD is terminal and permits later sequences; clients must reconcile gaps.
+  const candidates = await model.aggregate([
+    { $match: { status: { $in: ['PENDING', 'PROCESSING'] } } },
+    { $sort: { aggregateType: 1, aggregateId: 1, sequence: 1 } },
+    { $group: {
+      _id: { aggregateType: '$aggregateType', aggregateId: '$aggregateId' },
+      head: { $first: '$ROOT' }
+    } },
+    { $replaceRoot: { newRoot: '$head' } },
+    { $match: eligibilityFilter },
+    { $sort: { priority: -1, createdAt: 1, _id: 1 } },
+    { $limit: safeLimit }
+  ]).allowDiskUse(true);
 
   const claimed = [];
   for (const candidate of candidates) {

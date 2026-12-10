@@ -1,3 +1,4 @@
+import { setImmediate } from 'node:timers';
 import { redactSensitive } from '../observability/redact.js';
 import { nextSequence } from '../database/sequence.js';
 import { resolvePersistenceContext } from '../database/persistence-context.js';

@@ -472,11 +472,7 @@ describe('Phase 01 — WP-E: Outbox Fencing & Event Bus Deduplication', () => {
       attempts: 1
     }));
     const model = {
-      find: () => ({
-        sort: () => ({
-          limit: async () => [{ _id: 'evt-1' }]
-        })
-      }),
+      aggregate: () => ({ allowDiskUse: async () => [{ _id: 'evt-1' }] }),
       findOneAndUpdate
     };
 

@@ -28,6 +28,11 @@ const schema = new mongoose.Schema(
 );
 schema.index({ aggregateType: 1, aggregateId: 1, sequence: 1 }, { unique: true });
 schema.index({ status: 1, priority: -1, nextAttemptAt: 1, leaseUntil: 1 });
+// Only unfinished events are needed to find the head of each aggregate queue.
+schema.index({ aggregateType: 1, aggregateId: 1, sequence: 1, status: 1 }, {
+  name: 'idx_outbox_unfinished_aggregate_sequence',
+  partialFilterExpression: { status: { $in: ['PENDING', 'PROCESSING'] } }
+});
 // PRP-D12: 7-day TTL index on published outbox events to keep table sleek and accelerate batch polling
 schema.index(
   { publishedAt: 1 },

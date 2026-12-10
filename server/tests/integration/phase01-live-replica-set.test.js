@@ -17,6 +17,11 @@ import {
 } from '../../src/platform/idempotency/idempotency.service.js';
 import { acquireJobLease, releaseJobLease } from '../../src/platform/jobs/job-lease.js';
 import { JobLease } from '../../src/platform/jobs/job-lease.model.js';
+import { OutboxEvent } from '../../src/platform/events/outbox-event.model.js';
+import { claimOutboxBatch, markPublished, scheduleRetry } from '../../src/platform/events/outbox-publisher.js';
+import { enqueueDomainEvent } from '../../src/platform/events/outbox-writer.js';
+import { AuditEvent } from '../../src/platform/audit/audit-event.model.js';
+import { writeAudit } from '../../src/platform/audit/audit-writer.js';
 
 const TEST_URI = process.env.MONGODB_TEST_URI || '';
 const isSafeTestUri = Boolean(TEST_URI) && /test/i.test(TEST_URI);
@@ -152,4 +157,67 @@ describe.skipIf(!isSafeTestUri)('Phase 01.1 — Live MongoDB Replica Set Integra
     await JobLease.deleteOne({ name: jobName });
     await OperationRequest.deleteOne({ _id: started.operation._id });
   });
+
+  it('G04: claims only the head of each aggregate across concurrent workers and delayed retries', async () => {
+    const aggregateType = 'G04Integration';
+    const a = 'a-' + new mongoose.Types.ObjectId();
+    const b = 'b-' + new mongoose.Types.ObjectId();
+    const now = new Date();
+    const event = (aggregateId, sequence, priority) => ({
+      aggregateType, aggregateId, sequence, priority, eventType: 'g04.test',
+      payloadSafe: {}, nextAttemptAt: now
+    });
+    const owned = (row, time = now) => ({ leaseOwner: row.leaseOwner, fencingToken: row.fencingToken, now: time });
+    try {
+      await OutboxEvent.create([event(a, 1, 0), event(a, 2, 100), event(b, 1, 10)]);
+      const rows = (await Promise.all(['worker-a', 'worker-b'].map(workerId =>
+        claimOutboxBatch({ workerId, limit: 10 }, { now })
+      ))).flat().filter(row => row.aggregateType === aggregateType);
+      expect(rows).toHaveLength(2);
+      expect(rows.map(row => row.sequence)).toEqual([1, 1]);
+      const head = rows.find(row => row.aggregateId === a);
+      const other = rows.find(row => row.aggregateId === b);
+      expect(head).toBeDefined();
+      expect(other).toBeDefined();
+      expect((await claimOutboxBatch({ workerId: 'worker-c' }, { now })).filter(row => row.aggregateType === aggregateType)).toHaveLength(0);
+      await markPublished(other._id, owned(other));
+      await scheduleRetry(head._id, new Error('temporary'), { ...owned(head), delayMs: 60000 });
+      expect((await claimOutboxBatch({ workerId: 'worker-c' }, { now })).filter(row => row.aggregateType === aggregateType)).toHaveLength(0);
+      const later = new Date(Date.now() + 120000);
+      const retried = (await claimOutboxBatch({ workerId: 'worker-c' }, { now: later })).find(row => row.aggregateId === a);
+      expect(retried.sequence).toBe(1);
+      expect(retried.fencingToken).toBeGreaterThan(head.fencingToken);
+      expect(await markPublished(head._id, owned(head, later))).toBeNull();
+      await markPublished(retried._id, owned(retried, later));
+      const next = (await claimOutboxBatch({ workerId: 'worker-d' }, { now: later })).find(row => row.aggregateId === a);
+      expect(next.sequence).toBe(2);
+    } finally {
+      await OutboxEvent.deleteMany({ aggregateType, aggregateId: { $in: [a, b] } });
+    }
+  });
+
+  it('G04: rolls back both audit and outbox on a business transaction failure', async () => {
+    const aggregateType = 'G04Integration';
+    const aggregateId = String(new mongoose.Types.ObjectId());
+    const audit = { eventType: 'G04_TEST', category: 'BUSINESS', module: 'orders', action: 'TEST', actor: { type: 'SYSTEM', name: 'G04' }, entity: { type: aggregateType, id: aggregateId }, result: 'SUCCESS', severity: 'INFO' };
+    try {
+      await expect(runInTransaction(async () => {
+        await writeAudit(audit);
+        await enqueueDomainEvent({ aggregateType, aggregateId, eventType: 'g04.test', sequence: 1, payload: {} });
+        throw new Error('G04_ROLLBACK');
+      })).rejects.toThrow('G04_ROLLBACK');
+      expect(await AuditEvent.countDocuments({ 'entity.id': aggregateId })).toBe(0);
+      expect(await OutboxEvent.countDocuments({ aggregateType, aggregateId })).toBe(0);
+      await runInTransaction(async () => {
+        await writeAudit(audit);
+        await enqueueDomainEvent({ aggregateType, aggregateId, eventType: 'g04.test', sequence: 1, payload: {} });
+      });
+      expect(await AuditEvent.countDocuments({ 'entity.id': aggregateId })).toBe(1);
+      expect(await OutboxEvent.countDocuments({ aggregateType, aggregateId })).toBe(1);
+    } finally {
+      await AuditEvent.deleteMany({ 'entity.id': aggregateId });
+      await OutboxEvent.deleteMany({ aggregateType, aggregateId });
+    }
+  });
+
 });
