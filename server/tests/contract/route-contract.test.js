@@ -46,3 +46,12 @@ describe('route contract', () => {
     expect(routeViolations(collectAll())).toEqual([]);
   });
 });
+
+it('keeps every idempotent server route in the browser transport policy, including aliases', () => {
+  const policy = JSON.parse(readFileSync(join(here, '..', '..', '..', 'client', 'src', 'api', 'protected-command-policy.json'), 'utf8'));
+  const actual = collectAll().flatMap(route => route.operationScopes.map(scope => ({
+    method: route.method, path: route.path.replace(/^\/api\/v1/, ''), scope
+  }))).sort((a, b) => a.path.localeCompare(b.path) || a.method.localeCompare(b.method));
+  const expected = policy.map(({ method, path, scope }) => ({ method, path, scope }));
+  expect(actual).toEqual(expected);
+});

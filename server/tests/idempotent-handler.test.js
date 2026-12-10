@@ -95,8 +95,11 @@ describe('idempotent mutation handler', () => {
   it('does not let a concurrent waiter mark the owning operation as failed', async () => {
     const operationModel = memoryModel();
     let release;
+    let entered;
+    const started = new Promise((resolve) => { entered = resolve; });
     const gate = new Promise((resolve) => { release = resolve; });
     const business = vi.fn(async (_req, res) => {
+      entered();
       await gate;
       return res.status(201).json({ ok: true, data: { id: 'only-once' } });
     });
@@ -106,7 +109,7 @@ describe('idempotent mutation handler', () => {
     });
     const ownerResponse = response();
     const owner = handler(request(), ownerResponse, vi.fn());
-    await Promise.resolve();
+    await started;
     const waiterNext = vi.fn();
     await handler(request(), response(), waiterNext);
     expect(waiterNext).toHaveBeenCalledWith(

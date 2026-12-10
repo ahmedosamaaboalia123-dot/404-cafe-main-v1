@@ -56,7 +56,8 @@ export function normalizeRoutes(routes) {
     .map((route) => ({
       method: route.method,
       path: route.path.replace(/\/+/g, '/'),
-      guards: [...new Set(route.guards.map((guard) => guard?.name || 'anonymous'))]
+      guards: [...new Set(route.guards.map((guard) => guard?.name || 'anonymous'))],
+      operationScopes: [...new Set(route.guards.map((guard) => guard?.operationScope).filter(Boolean))]
     }))
     .sort((a, b) => a.path.localeCompare(b.path) || a.method.localeCompare(b.method));
 }

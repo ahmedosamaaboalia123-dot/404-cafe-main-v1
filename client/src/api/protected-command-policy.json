@@ -1,0 +1,584 @@
+[
+  {
+    "method": "POST",
+    "path": "/cash-drawer-shifts",
+    "scope": "drawer.open",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/cash-drawer-shifts/:id/cash-in",
+    "scope": "drawer.cash-in",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/cash-drawer-shifts/:id/cash-out",
+    "scope": "drawer.cash-out",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/cash-drawer-shifts/:id/close",
+    "scope": "drawer.close",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/delegates",
+    "scope": "delivery.delegate-create",
+    "audience": "employee"
+  },
+  {
+    "method": "PATCH",
+    "path": "/delegates/:id",
+    "scope": "delivery.delegate-update",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/delivery-assignments/:id/admin-confirm-delivery",
+    "scope": "delivery.override",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/delivery-assignments/:id/deliver-to-customer",
+    "scope": "delivery.deliver",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/delivery-assignments/:id/failed",
+    "scope": "delivery.failed",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/delivery-assignments/:id/handover",
+    "scope": "delivery.handover",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/delivery-assignments/:id/reassign",
+    "scope": "delivery.reassign",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/delivery-assignments/:id/returned",
+    "scope": "delivery.returned",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/delivery-assignments/:id/settle-cash",
+    "scope": "delivery.settle",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/delivery-assignments/:id/whatsapp-share-opened",
+    "scope": "delivery.whatsapp",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/invoices/:id/print-events",
+    "scope": "invoices.print-event",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/order-cancellation-requests/:id/approve",
+    "scope": "order-cases.approve",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/order-cancellation-requests/:id/reject",
+    "scope": "order-cases.reject",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/order-payments/:id/settle",
+    "scope": "payments.settle",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/orders",
+    "scope": "orders.create",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/orders/:id/assign-delegate",
+    "scope": "delivery.assign",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/orders/:id/cancel",
+    "scope": "orders.cancel",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/orders/:id/complete-takeaway",
+    "scope": "orders.complete-takeaway",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/orders/:id/invoice-finalize",
+    "scope": "invoices.finalize",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/orders/:id/items",
+    "scope": "orders.append",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/orders/:id/items/:itemId/cancel",
+    "scope": "orders.cancel-item",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/orders/:id/payments",
+    "scope": "payments.collect",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/preparation/order-items/:itemId/ready",
+    "scope": "orders.item-ready",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/preparation/order-items/:itemId/revert",
+    "scope": "orders.item-revert",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/preparation/orders/:id/ready-all",
+    "scope": "orders.ready-all",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/preparation/orders/:id/revert",
+    "scope": "orders.revert",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/product-addons",
+    "scope": "products.central-addon.create",
+    "audience": "employee"
+  },
+  {
+    "method": "DELETE",
+    "path": "/product-addons/:id",
+    "scope": "products.addon.delete",
+    "audience": "employee"
+  },
+  {
+    "method": "PATCH",
+    "path": "/product-addons/:id",
+    "scope": "products.addon.update",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/product-categories",
+    "scope": "products.category.create",
+    "audience": "employee"
+  },
+  {
+    "method": "PATCH",
+    "path": "/product-categories/:id",
+    "scope": "products.category.update",
+    "audience": "employee"
+  },
+  {
+    "method": "DELETE",
+    "path": "/product-sizes/:id",
+    "scope": "products.size.delete",
+    "audience": "employee"
+  },
+  {
+    "method": "PATCH",
+    "path": "/product-sizes/:id",
+    "scope": "products.size.update",
+    "audience": "employee"
+  },
+  {
+    "method": "PUT",
+    "path": "/product-sizes/:id/recipe",
+    "scope": "products.recipe.replace",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/products",
+    "scope": "products.product.create",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/products-catalog/import",
+    "scope": "products.catalog.import",
+    "audience": "employee"
+  },
+  {
+    "method": "DELETE",
+    "path": "/products/:id",
+    "scope": "products.product.delete",
+    "audience": "employee"
+  },
+  {
+    "method": "PATCH",
+    "path": "/products/:id",
+    "scope": "products.product.update",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/products/:id/addons",
+    "scope": "products.addon.create",
+    "audience": "employee"
+  },
+  {
+    "method": "PATCH",
+    "path": "/products/:id/availability",
+    "scope": "products.product.toggle-availability",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/products/:id/sizes",
+    "scope": "products.size.create",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/products/:id/types",
+    "scope": "products.type.create",
+    "audience": "employee"
+  },
+  {
+    "method": "DELETE",
+    "path": "/products/:id/types/:typeId",
+    "scope": "products.type.delete",
+    "audience": "employee"
+  },
+  {
+    "method": "PATCH",
+    "path": "/products/:id/types/:typeId",
+    "scope": "products.type.update",
+    "audience": "employee"
+  },
+  {
+    "method": "PATCH",
+    "path": "/products/bulk",
+    "scope": "products.bulk.update",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/products/recipes/emergency-swap",
+    "scope": "products.recipe.emergency-swap",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/public-orders",
+    "scope": "public-orders.create",
+    "audience": "checkout"
+  },
+  {
+    "method": "POST",
+    "path": "/public-orders/:orderNumber/cancellation-request",
+    "scope": "public-orders.cancel",
+    "audience": "customer"
+  },
+  {
+    "method": "POST",
+    "path": "/public-orders/:orderNumber/items",
+    "scope": "public-orders.append",
+    "audience": "customer"
+  },
+  {
+    "method": "POST",
+    "path": "/public-orders/:orderNumber/receive",
+    "scope": "public-orders.receive",
+    "audience": "customer"
+  },
+  {
+    "method": "POST",
+    "path": "/public-orders/:orderNumber/reviews",
+    "scope": "public-orders.review",
+    "audience": "customer"
+  },
+  {
+    "method": "POST",
+    "path": "/purchase-groups",
+    "scope": "purchases.create",
+    "audience": "employee"
+  },
+  {
+    "method": "DELETE",
+    "path": "/purchase-groups/:id",
+    "scope": "purchases.delete",
+    "audience": "employee"
+  },
+  {
+    "method": "PATCH",
+    "path": "/purchase-groups/:id",
+    "scope": "purchases.update",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/purchase-groups/:id/register-many",
+    "scope": "purchases.register-many",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/purchase-groups/:id/split-by-supplier",
+    "scope": "purchases.split",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/purchase-items/:id/register",
+    "scope": "purchases.register-item",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/purchase-returns",
+    "scope": "purchase-returns.create",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/purchase-returns/:id/void",
+    "scope": "purchase-returns.void",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/raw-materials",
+    "scope": "inventory.material",
+    "audience": "employee"
+  },
+  {
+    "method": "DELETE",
+    "path": "/raw-materials/:id",
+    "scope": "inventory.material-delete",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/raw-materials/:id/withdrawals",
+    "scope": "inventory.withdraw",
+    "audience": "employee"
+  },
+  {
+    "method": "DELETE",
+    "path": "/supplier-account-entries/:id",
+    "scope": "suppliers.delete-entry",
+    "audience": "employee"
+  },
+  {
+    "method": "PATCH",
+    "path": "/supplier-account-entries/:id",
+    "scope": "suppliers.update-entry",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/suppliers",
+    "scope": "suppliers.create",
+    "audience": "employee"
+  },
+  {
+    "method": "DELETE",
+    "path": "/suppliers/:id",
+    "scope": "suppliers.delete",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/suppliers/:id/account-entries",
+    "scope": "suppliers.entry",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/suppliers/:id/archive",
+    "scope": "suppliers.archive",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/suppliers/:id/unarchive",
+    "scope": "suppliers.unarchive",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/table-experience/order-proposals",
+    "scope": "table-experience.propose",
+    "audience": "guest"
+  },
+  {
+    "method": "POST",
+    "path": "/table-experience/order-proposals/cancel",
+    "scope": "table-experience.cancel",
+    "audience": "guest"
+  },
+  {
+    "method": "POST",
+    "path": "/table-experience/orders/:id/reviews",
+    "scope": "table-experience.review",
+    "audience": "guest"
+  },
+  {
+    "method": "POST",
+    "path": "/table-experience/services",
+    "scope": "table-service.create",
+    "audience": "guest"
+  },
+  {
+    "method": "POST",
+    "path": "/table-experience/services/:id/cancel",
+    "scope": "table-service.cancel",
+    "audience": "guest"
+  },
+  {
+    "method": "POST",
+    "path": "/table-order-proposals/:id/confirm",
+    "scope": "table-proposals.confirm",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/table-order-proposals/:id/reject",
+    "scope": "table-proposals.reject",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/table-order-proposals/:id/request-changes",
+    "scope": "table-proposals.request-changes",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/table-order-proposals/:id/start-review",
+    "scope": "table-proposals.start-review",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/table-service-requests/:id/acknowledge",
+    "scope": "table-service.acknowledge",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/table-service-requests/:id/cancel",
+    "scope": "table-service.admin-cancel",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/table-service-requests/:id/resolve",
+    "scope": "table-service.resolve",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/table-services",
+    "scope": "table-service.create",
+    "audience": "guest"
+  },
+  {
+    "method": "POST",
+    "path": "/table-services/:id/cancel",
+    "scope": "table-service.cancel",
+    "audience": "guest"
+  },
+  {
+    "method": "POST",
+    "path": "/table-sessions/:id/cancel",
+    "scope": "tables.cancel-session",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/table-sessions/:id/close",
+    "scope": "tables.close-session",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/table-sessions/:id/items",
+    "scope": "tables.add-items",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/table-sessions/:id/transfer",
+    "scope": "tables.transfer",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/table-sessions/:id/void-item",
+    "scope": "tables.void-item",
+    "audience": "employee"
+  },
+  {
+    "method": "PATCH",
+    "path": "/tables/:id",
+    "scope": "tables.status",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/tables/:id/admin-orders",
+    "scope": "tables.open-order",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/tables/:id/release-reservation",
+    "scope": "tables.release-reservation",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/tables/:id/reserve",
+    "scope": "tables.reserve",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
+    "path": "/tables/:id/unreserve",
+    "scope": "tables.unreserve",
+    "audience": "employee"
+  }
+]

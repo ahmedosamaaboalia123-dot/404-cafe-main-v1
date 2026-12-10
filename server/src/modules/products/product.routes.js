@@ -40,12 +40,14 @@ import {
 export function idempotentProductHandler(scope, handler, d = {}) {
   const idem = idempotentAsyncHandler(scope, handler, { operationModel: d.operationModel });
   const fallback = asyncHandler(handler);
-  return function productCommandMiddleware(req, res, next) {
+  const middleware = function productCommandMiddleware(req, res, next) {
     if (req.get('idempotency-key') || d.enforceIdempotency) {
       return idem(req, res, next);
     }
     return fallback(req, res, next);
   };
+  Object.defineProperty(middleware, 'operationScope', { value: scope });
+  return middleware;
 }
 
 /**

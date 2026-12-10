@@ -81,7 +81,7 @@ function isUnknownOutcomeError(error) {
 }
 
 export function idempotentAsyncHandler(scope, handler, options = {}) {
-  return async function handledRequest(req, res, next) {
+  const middleware = async function handledRequest(req, res, next) {
     let operation;
     let ownsOperation = false;
     let leaseOwner = null;
@@ -343,4 +343,6 @@ export function idempotentAsyncHandler(scope, handler, options = {}) {
       return next(error);
     }
   };
+  Object.defineProperty(middleware, 'operationScope', { value: scope });
+  return middleware;
 }

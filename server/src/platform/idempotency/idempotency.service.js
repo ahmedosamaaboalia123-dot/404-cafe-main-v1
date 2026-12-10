@@ -163,7 +163,7 @@ export async function beginOperation(input, context = {}) {
       return { state: existing.status, operation: existing };
     }
 
-    await occupied();
+    if (coordinationSlot) await occupied();
     try {
       const [operation] = await model.create(
         [
@@ -187,7 +187,7 @@ export async function beginOperation(input, context = {}) {
       if (error?.code !== 11000) throw error;
       // The unique partial slot index is the authority, including races
       // between separate API processes and browser sessions.
-      await occupied();
+      if (coordinationSlot) await occupied();
       if (attempt === MAX_RESERVE_ATTEMPTS) {
         throw new ApiError({
           code: 'OPERATION_RESERVATION_CONFLICT',
