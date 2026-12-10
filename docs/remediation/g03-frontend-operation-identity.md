@@ -7,3 +7,22 @@ Limitations: browser storage read/modify/write is not a transaction across tabs 
 ## Follow-up implementation
 
 Added administrator pending-operation status panel, terminal proof validation, known legacy scope compatibility, durable pre-dispatch verification, secondary table mutation hooks, and isolated public checkout storage. Public checkout does not replay or clear ambiguous operations automatically. Public recovery remains manual until an authorized public recovery flow exists. Product scopes aligned with actual handlers. Unprotected routes cannot be recovered using G02 and require domain verification. Cross-browser and browser-storage concurrency without Web Locks remain limitations. The first G03 run (https://github.com/ahmedosamaaboalia123-dot/404-cafe-main-v1/actions/runs/48566125709) passed 4 new tests, 685 backend and 14 live replica-set tests, frontend build/lint/contract; 37 frontend failures matched the original baseline, 618 backend lint errors remain. Follow-up revision requires its own verification.
+
+## Verification of follow-up revision
+
+Code revision: 71ca2369791f0b70b9a0c84aebabcd4735b7862b
+CI: https://github.com/ahmedosamaaboalia123-dot/404-cafe-main-v1/actions/runs/48567028616
+
+| Check | Result |
+|---|---|
+| G03 dedicated tests | 6 passed |
+| Full frontend | 243 passed, 37 failed |
+| Existing baseline failure names match | yes, all 37 |
+| Frontend lint, contract and production build | passed |
+| Targeted G01/G02 regressions | 87 passed |
+| Full backend | 685 passed, 14 live tests skipped in this step |
+| Explicit MongoDB replica set financial tests | 11 passed |
+| Explicit MongoDB replica set migration/index tests | 3 passed |
+| Full backend lint | 618 pre-existing errors |
+
+Status: implemented and scoped tests passed, not full release approval. Public recovery is manual; direct legacy gateway and unprotected endpoint call sites have not been exhaustively verified; multi-browser duplicate intent and atomic cross-tab storage without Web Locks are not guaranteed. Resource-less operations intentionally permit one unresolved slot per scope/browser or employee. Some non-idempotent routes may require manual domain reconciliation. Current-permission authorization on the recovery endpoint remains assigned to G11. The 37 baseline frontend failures and backend lint remain open. No production migration, deployment, or main merge.
