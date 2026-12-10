@@ -8,6 +8,7 @@ export const PUBLIC_ORDER_ENDPOINTS = Object.freeze({
   create: "/public-orders",
   lookup: "/public-orders/lookup",
   checkoutStatus: "/public-orders/checkout-status",
+  actionStatus: (number) => `/public-orders/${encode(number)}/operation-status`,
   tracking: (number) => `/public-orders/${encode(number)}/tracking`,
   items: (number) => `/public-orders/${encode(number)}/items`,
   cancellation: (number) => `/public-orders/${encode(number)}/cancellation-request`,
@@ -18,6 +19,7 @@ export const PUBLIC_ORDER_ENDPOINTS = Object.freeze({
 });
 export const customerOrdersApi = {
   checkout: async (body, key, config = {}) => unwrapData(await v1Client.post(PUBLIC_ORDER_ENDPOINTS.create, body, { ...config, skipAdminAuth: true, headers: { ...config.headers, ...operationHeaders({ idempotencyKey: key }) } })),
+  actionStatus: async (number, token, scope, recoveryToken) => unwrapData(await v1Client.post(PUBLIC_ORDER_ENDPOINTS.actionStatus(number), { scope, recoveryToken }, { skipAdminAuth: true, headers: actionHeaders(token) })),
   checkoutStatus: async (phone, recoveryToken) => unwrapData(await v1Client.post(PUBLIC_ORDER_ENDPOINTS.checkoutStatus, { phone, recoveryToken }, { skipAdminAuth: true })),
   lookup: async (body) => unwrapData(await v1Client.post(PUBLIC_ORDER_ENDPOINTS.lookup, body, { skipAdminAuth: true })),
   tracking: async (number, token) => unwrapData(await v1Client.get(PUBLIC_ORDER_ENDPOINTS.tracking(number), { skipAdminAuth: true, headers: readHeaders(token) })),

@@ -3,7 +3,7 @@ import { asyncHandler } from '../../platform/http/async-handler.js';
 import { idempotentAsyncHandler } from '../../platform/http/idempotent-handler.js';
 import { validate } from '../../platform/http/validate.middleware.js';
 import { sendSuccess } from '../../platform/http/response.js';
-import { inspectCheckoutRecovery } from './checkout-recovery.js';
+import { inspectCheckoutRecovery, inspectPublicOrderAction } from './checkout-recovery.js';
 import { lookupRateLimiter, createPublicGuards } from './customer-experience.middleware.js';
 import { createCustomerExperienceController } from './customer-experience.controller.js';
 import {
@@ -11,6 +11,7 @@ import {
   cancellationBody,
   checkoutBody,
   checkoutRecoveryBody,
+  publicActionRecoveryBody,
   historyQuery,
   lookupBody,
   orderNumberParams,
@@ -45,6 +46,18 @@ export function createCustomerExperienceRouter(d) {
     validate({ params: orderNumberParams }),
     guards.tracking,
     asyncHandler(c.tracking)
+  );
+  r.post(
+    '/public-orders/:orderNumber/operation-status',
+    validate({ params: orderNumberParams, body: publicActionRecoveryBody }),
+    guards.action,
+    asyncHandler(async (req, res) => {
+      res.set('Cache-Control', 'no-store');
+      return sendSuccess(res, await inspectPublicOrderAction({
+        orderId: req.publicOrder.order._id,
+        ...req.validated.body
+      }, d.serviceContext));
+    })
   );
   r.post(
     '/public-orders/:orderNumber/items',

@@ -30,3 +30,7 @@ Status: implemented and scoped tests passed, not full release approval. Public r
 ## G03 continuation
 
 Added capability-based checkout status (original phone + UUID v4 key, fixed scope, no token replay), explicit completed-order acknowledgement, conservative rollback classification, public append/cancel/receive/review durable keys, preparation and table proposal fallback tracking, and principal-wide Web Locks serialization. Same-key server dedup remains G02; independent browser instances cannot infer that two separately created intents represent the same real-world purchase. Public action status recovery and full legacy call-site inventory remain open. No production deploy. CI pending for this revision.
+
+### Verification of checkout continuation
+
+Run https://github.com/ahmedosamaaboalia123-dot/404-cafe-main-v1/actions/runs/48570087581: 688 ordinary backend tests, 14 explicit replica-set tests, 8 G03 frontend tests, 245 total frontend passes, 37 baseline frontend failures, 618 baseline backend lint errors. Frontend lint, contract, build passed. Added order-action status endpoint with current order action credential guard, restricted scope and no payload return; tracking UI can verify and acknowledge pending actions. Final verification pending for this follow-up.

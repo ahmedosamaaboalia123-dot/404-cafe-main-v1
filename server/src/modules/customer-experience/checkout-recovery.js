@@ -19,3 +19,17 @@ export async function inspectCheckoutRecovery({ phone, recoveryToken }, context 
   }
   return { status: 'UNKNOWN_OUTCOME', classification: 'INSUFFICIENT_EVIDENCE' };
 }
+
+
+const ACTION_SCOPES = new Set(['public-orders.append', 'public-orders.cancel', 'public-orders.receive', 'public-orders.review']);
+
+export async function inspectPublicOrderAction({ orderId, scope, recoveryToken }, context = {}) {
+  if (!orderId || !ACTION_SCOPES.has(scope)) return { status: 'UNKNOWN_OUTCOME', classification: 'INSUFFICIENT_EVIDENCE' };
+  const actorId = 'public:' + createHash('sha256').update(String(orderId)).digest('hex');
+  const operation = await getOperationResult({ actorId, scope, key: recoveryToken }, context);
+  if (operation?.status === 'COMPLETED') return { status: 'COMPLETED', classification: 'CONFIRMED_COMPLETED' };
+  if (operation?.status === 'FAILED' && ['NOT_STARTED', 'TRANSACTION_ABORTED'].includes(operation.failureProof)) {
+    return { status: 'FAILED', classification: 'CONFIRMED_ROLLED_BACK' };
+  }
+  return { status: 'UNKNOWN_OUTCOME', classification: 'INSUFFICIENT_EVIDENCE' };
+}

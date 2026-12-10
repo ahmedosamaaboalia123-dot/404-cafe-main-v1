@@ -85,3 +85,8 @@ export const checkoutRecoveryBody = z.object({
   phone: z.string().trim().min(7).max(30),
   recoveryToken: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i)
 }).strict();
+
+export const publicActionRecoveryBody = z.object({
+  scope: z.enum(['public-orders.append', 'public-orders.cancel', 'public-orders.receive', 'public-orders.review']),
+  recoveryToken: checkoutRecoveryBody.shape.recoveryToken
+}).strict();

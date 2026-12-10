@@ -1,4 +1,5 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
+import { hasPendingPublicOperation, verifyPublicTrackedOperation } from "@/api/idempotency";
 import { ConfirmAction } from "@/shared/components";
 import { Link } from "react-router-dom";
 import { customerOrdersApi } from "../../api/customerOrders.api";
@@ -19,7 +20,7 @@ export default function CustomerOrderActions({ order, onChanged, blockCancellati
   const [reviewSubmitted, setReviewSubmitted] = useState(
     String(order.reviewStatus).toUpperCase() === "SUBMITTED"
   );
-  const key = useRef(null);
+  const [verifiedScope, setVerifiedScope] = useState(null);
 
   if (!access?.orderActionToken) return null;
 
@@ -30,10 +31,8 @@ export default function CustomerOrderActions({ order, onChanged, blockCancellati
     if (pending) return;
     setPending(true);
     setError("");
-    key.current ||= globalThis.crypto?.randomUUID?.() || String(Date.now());
     try {
-      await fn(key.current);
-      key.current = null;
+      await fn();
       onSuccess?.();
       await onChanged?.();
     } catch (e) {
@@ -43,6 +42,32 @@ export default function CustomerOrderActions({ order, onChanged, blockCancellati
     }
   };
 
+  const scopes = [
+    ["public-orders.append", "إضافة المنتجات"],
+    ["public-orders.cancel", "طلب الإلغاء"],
+    ["public-orders.receive", "تأكيد الاستلام"],
+    ["public-orders.review", "التقييم"],
+  ];
+  const check = async (scope, acknowledgeCompleted = false) => {
+    setPending(true);
+    setError("");
+    try {
+      const result = await verifyPublicTrackedOperation(scope, String(number),
+        (recoveryToken) => customerOrdersApi.actionStatus(number, access.orderActionToken, scope, recoveryToken),
+        { acknowledgeCompleted });
+      setVerifiedScope(result.status === "COMPLETED" && !result.cleared ? scope : null);
+      if (result.status === "COMPLETED") {
+        if (scope === "public-orders.review") setReviewSubmitted(true);
+        await onChanged?.();
+        setError("تم تأكيد تنفيذ الإجراء السابق. راجع بيانات الطلب قبل بدء إجراء جديد.");
+      } else if (result.cleared) {
+        setError("ثبت عدم تنفيذ الإجراء السابق. يمكنك المحاولة من جديد.");
+      } else {
+        setError("النتيجة غير محسومة، لا تكرر الإجراء. تواصل مع الكافيه.");
+      }
+    } catch (e) { setError(message(e)); }
+    finally { setPending(false); }
+  };
   const active = ACTIVE_STATUSES.includes(status);
   const canReceive =
     status === "OUT_FOR_DELIVERY" &&
@@ -54,6 +79,12 @@ export default function CustomerOrderActions({ order, onChanged, blockCancellati
       <h3 className="tracking-section-title">إجراءات الطلب</h3>
 
       {error && <p role="alert" className="tracking-error">{error}</p>}
+      {scopes.filter(([scope]) => hasPendingPublicOperation(scope, String(number))).map(([scope, label]) => (
+        <div key={scope}>
+          <button type="button" disabled={pending} style={{ minHeight: 44 }} onClick={() => check(scope)}>تحقق من إجراء معلق: {label}</button>
+          {verifiedScope === scope && <button type="button" disabled={pending} style={{ minHeight: 44 }} onClick={() => check(scope, true)}>أقر بأن الإجراء السابق تم تنفيذه</button>}
+        </div>
+      ))}
 
       {active && (
         <Link
@@ -77,12 +108,11 @@ export default function CustomerOrderActions({ order, onChanged, blockCancellati
           pending={pending}
           danger
           onConfirm={(reason) =>
-            run((idempotencyKey) =>
+            run(() =>
               customerOrdersApi.cancel(
                 number,
                 { reason, expectedVersion: version },
-                access.orderActionToken,
-                idempotencyKey
+                access.orderActionToken
               )
             )
           }
@@ -97,12 +127,11 @@ export default function CustomerOrderActions({ order, onChanged, blockCancellati
           message="أكد استلام الطلب لإغلاقه في النظام."
           pending={pending}
           onConfirm={() =>
-            run((idempotencyKey) =>
+            run(() =>
               customerOrdersApi.receive(
                 number,
                 { expectedVersion: version },
-                access.orderActionToken,
-                idempotencyKey
+                access.orderActionToken
               )
             )
           }
@@ -137,7 +166,7 @@ export default function CustomerOrderActions({ order, onChanged, blockCancellati
             className="tracking-review__submit"
             onClick={() =>
               run(
-                (idempotencyKey) =>
+                () =>
                   customerOrdersApi.review(
                     number,
                     {
@@ -145,8 +174,7 @@ export default function CustomerOrderActions({ order, onChanged, blockCancellati
                       ...(comment.trim() ? { comment: comment.trim() } : {}),
                       expectedOrderVersion: version,
                     },
-                    access.orderActionToken,
-                    idempotencyKey
+                    access.orderActionToken
                   ),
                 () => setReviewSubmitted(true)
               )

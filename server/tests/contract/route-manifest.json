@@ -649,6 +649,10 @@
   },
   {
     "method": "POST",
+    "path": "/api/v1/public-orders/:orderNumber/operation-status"
+  },
+  {
+    "method": "POST",
     "path": "/api/v1/public-orders/:orderNumber/receive"
   },
   {

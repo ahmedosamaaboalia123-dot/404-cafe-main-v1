@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
-import { inspectCheckoutRecovery } from '../src/modules/customer-experience/checkout-recovery.js';
+import { inspectCheckoutRecovery, inspectPublicOrderAction } from '../src/modules/customer-experience/checkout-recovery.js';
 import { checkoutRecoveryBody } from '../src/modules/customer-experience/customer-experience.validation.js';
 
 describe('G03 checkout status recovery', () => {
@@ -25,4 +25,15 @@ describe('G03 checkout status recovery', () => {
     expect(checkoutRecoveryBody.safeParse({ ...input, recoveryToken: '12345' }).success).toBe(false);
     expect(checkoutRecoveryBody.safeParse({ ...input, actorId: 'admin' }).success).toBe(false);
   });
+});
+
+it('scopes public action recovery to the credential-authorized order and never returns payloads', async () => {
+  const orderId = 'order-1';
+  const recoveryToken = randomUUID();
+  const operationModel = { findOne: vi.fn().mockResolvedValue({ status: 'COMPLETED', responsePayload: { private: 'never return' } }) };
+  expect(await inspectPublicOrderAction({ orderId, scope: 'public-orders.append', recoveryToken }, { operationModel }))
+    .toEqual({ status: 'COMPLETED', classification: 'CONFIRMED_COMPLETED' });
+  expect(operationModel.findOne).toHaveBeenCalledWith({ actorId: 'public:' + createHash('sha256').update(orderId).digest('hex'), scope: 'public-orders.append', key: recoveryToken }, null, { session: undefined });
+  expect(await inspectPublicOrderAction({ orderId, scope: 'payments.collect', recoveryToken }, { operationModel })).toMatchObject({ status: 'UNKNOWN_OUTCOME' });
+  expect(operationModel.findOne).toHaveBeenCalledTimes(1);
 });
