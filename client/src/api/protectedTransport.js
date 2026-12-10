@@ -61,6 +61,8 @@ export function wireProtectedTransport(config, { client, axiosModule, legacy = f
       if (!file || typeof file.arrayBuffer !== "function" || !globalThis.crypto?.subtle) throw { normalizedApiError: true, status: 422, code: "VALIDATION_ERROR", message: "ملف الصورة مطلوب" };
       const digest = await globalThis.crypto.subtle.digest("SHA-256", await file.arrayBuffer());
       body = { sha256: Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join(""), size: file.size };
+      // Keep a single open upload slot per principal, including across reloads.
+      // Do not serialize binary contents into browser storage.
     }
     const supplied = get(request.headers, "Idempotency-Key");
     const tableToken = get(request.headers, "X-Table-Token");

@@ -437,8 +437,8 @@ describe('media assets', () => {
       cloudinaryPort: cloud,
       mediaModels: {
         MediaAsset: {
-          findOneAndUpdate: async () => ({ ...released, cleanupAttempts: 0 }),
-          updateOne: async () => ({})
+          findOneAndUpdate: async (filter, update) => filter.cleanupAttempts?.$gte ? null : ({ ...released, ...update.$set, cleanupAttempts: 1, cleanupFence: 1 }),
+          updateOne: async () => ({ acknowledged: true, matchedCount: 1, modifiedCount: 1 })
         }
       }
     });

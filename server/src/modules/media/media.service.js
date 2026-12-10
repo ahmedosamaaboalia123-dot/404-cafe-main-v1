@@ -50,7 +50,7 @@ export function mediaConfig(context = {}) {
   };
 }
 
-export function prepareMediaUpload(file, input = {}, context = {}) {
+export function prepareMediaUpload(file, input = {}, context = {}, { checkProvider = true } = {}) {
   const config = mediaConfig(context);
   if (!file?.buffer || file.buffer.length === 0)
     throw new ApiError({ code: 'MEDIA_EMPTY_FILE', status: 422, messageAr: 'ملف الصورة فارغ' });
@@ -68,7 +68,7 @@ export function prepareMediaUpload(file, input = {}, context = {}) {
       messageAr: 'نوع الملف غير مدعوم (صور فقط)'
     });
   input = validateService(z.object({ purpose: z.literal('PRODUCT_IMAGE').optional(), folder: z.string().regex(/^[a-zA-Z0-9/_-]+$/).max(100).optional() }).strict(), input);
-  if (!isCloudinaryReady(context)) throw new ApiError({ code: 'MEDIA_CLOUD_NOT_CONFIGURED', status: 503, messageAr: 'تخزين الصور السحابي غير مُعد' });
+  if (checkProvider && !isCloudinaryReady(context)) throw new ApiError({ code: 'MEDIA_CLOUD_NOT_CONFIGURED', status: 503, messageAr: 'تخزين الصور السحابي غير مُعد' });
   return { detected, input, checksum: createHash('sha256').update(file.buffer).digest('hex') };
 }
 
@@ -123,6 +123,9 @@ export async function uploadAsset(file, input = {}, context = {}) {
       const marked = await models.MediaAsset.updateOne(
         { _id: pending._id, uploadToken, status: { $in: ['UPLOADING', 'DELETED'] } },
         { $set: { status: 'DELETED', cleanupStatus: 'PENDING', cleanupNextAttemptAt: due,
+          // A confirmed late upload is a new cleanup obligation even after
+          // the original grace-window sweep reached its attempt limit.
+          ...(remote ? { cleanupAttempts: 0 } : {}),
           ...(remote && remote.publicId !== pending.publicId ? { cleanupAlternatePublicId: remote.publicId } : {}) },
           $unset: { cleanupLeaseUntil: '', cleanupOwner: '' },
           $inc: { cleanupFence: 1 } }

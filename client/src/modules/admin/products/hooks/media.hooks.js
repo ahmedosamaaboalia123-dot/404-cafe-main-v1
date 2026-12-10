@@ -55,17 +55,17 @@ export function useMediaDetails(id) {
 
 export function useUploadMedia(options = {}) {
   const queryClient = useQueryClient();
-  const scope = useRef(uniqueScope("media:upload"));
+  // The protected transport owns the durable upload intent; the hook must not
+  // create or discard a second, ephemeral identity when a picker is reset.
   const result = useMutation({
-    mutationFn: (file) => mediaApi.upload(file, beginOperation(scope.current)),
+    mutationFn: (file) => mediaApi.upload(file),
     onSuccess: async (data, variables) => {
-      finishOperation(scope.current);
       await queryClient.invalidateQueries({ queryKey: [...queryKeys.products.all, "media"] });
       options.onSuccess?.(data, variables);
     },
-    onError: (error) => { finishOperation(scope.current); options.onError?.(error); },
+    onError: (error) => { options.onError?.(error); },
   });
-  return { ...result, resetAttempt() { finishOperation(scope.current); result.reset(); } };
+  return { ...result, resetAttempt() { result.reset(); } };
 }
 
 export function useDeleteMedia(options = {}) {

@@ -49,7 +49,8 @@ export function createMediaRouter(d) {
     handleMulterUpload,
     (req, _res, next) => {
       try {
-        prepareMediaUpload(req.file, { purpose: 'PRODUCT_IMAGE' }, d.serviceContext ?? {});
+        if (Object.keys(req.body ?? {}).length) throw new ApiError({ code: 'VALIDATION_ERROR', status: 400, messageAr: 'حقول رفع الصورة غير مدعومة' });
+        prepareMediaUpload(req.file, { purpose: 'PRODUCT_IMAGE' }, d.serviceContext ?? {}, { checkProvider: false });
         next();
       } catch (error) { next(error); }
     },
