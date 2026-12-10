@@ -25,14 +25,9 @@ const orderDefaults = {
 const ZERO = '0';
 const GUEST_SESSION_HOURS = 12;
 
-async function nextProposalSequence(entityId, context) {
-  return nextSequence(`table-order-proposal:${entityId}`, context);
-}
-
 async function record(kind, entityId, payload, context) {
-  const sequence =
-    payload.sequence ??
-    (await nextProposalSequence(entityId, context));
+  // The proposal document is the sole sequence source, including creation.
+  const sequence = payload.sequence;
   await writeAudit(
     {
       eventType: kind.toUpperCase().replaceAll('.', '_').replaceAll('-', '_'),
@@ -158,6 +153,7 @@ export async function submitProposal(guestSession, input, context = {}) {
             tableNumber: guestSession.tableNumber,
             items,
             subtotal: toDecimal128(subtotal),
+            eventSequence: 1,
             operationRequestId: context.operationRequestId
           }
         ],
@@ -170,7 +166,7 @@ export async function submitProposal(guestSession, input, context = {}) {
           proposalId: String(proposal._id),
           proposalNumber: proposal.proposalNumber,
           tableNumber: guestSession.tableNumber,
-          sequence: proposal.eventSequence ?? 1
+          sequence: proposal.eventSequence
         },
         { ...context, ...tx }
       );

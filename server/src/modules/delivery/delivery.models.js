@@ -18,6 +18,7 @@ const delegateSchema = new mongoose.Schema(
     maxActiveOrders: { type: Number, required: true, default: 5, min: 1, max: 50 },
     activeOrderCount: { type: Number, required: true, default: 0, min: 0 },
     deliveredCount: { type: Number, required: true, default: 0, min: 0 },
+    eventSequence: { type: Number, required: true, default: 0 },
     vehicleType: {
       type: String,
       enum: ['MOTORCYCLE', 'CAR', 'BICYCLE', 'WALKING'],
@@ -54,6 +55,7 @@ const assignmentSchema = new mongoose.Schema(
     },
     cashExpected: money,
     cashSettledTotal: money,
+    eventSequence: { type: Number, required: true, default: 0 },
     reason: String,
     supersededBy: mongoose.Schema.Types.ObjectId,
     statusTimeline: [

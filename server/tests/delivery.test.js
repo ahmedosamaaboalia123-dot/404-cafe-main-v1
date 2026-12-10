@@ -104,6 +104,20 @@ describe('delegates and delivery', () => {
       )
     ).rejects.toMatchObject({ code: 'DELEGATE_PHONE_EXISTS' });
   });
+  it('G04: persists delegate event sequence and uses the correct aggregate', async () => {
+    const delegate = delegateDoc({ eventSequence: 0 });
+    const create = vi.fn(async ([v]) => [v]);
+    const context = {
+      ...infrastructure(),
+      deliveryModels: { Delegate: { findOne: () => chain(null), create: async () => [delegate] } },
+      outboxModel: { ...infrastructure().outboxModel, create }
+    };
+    await createDelegate({ name: 'مندوب أول', phone: '01001234567' }, context);
+    expect(delegate.eventSequence).toBe(1);
+    expect(delegate.save).toHaveBeenCalled();
+    expect(create).toHaveBeenCalledWith([expect.objectContaining({ aggregateType: 'Delegate', aggregateId: String(delegate._id), sequence: 1 })], { session: expect.anything() });
+  });
+
   it('assigns ready delivery orders and tracks capacity', async () => {
     const order = readyOrder();
     const delegate = delegateDoc();

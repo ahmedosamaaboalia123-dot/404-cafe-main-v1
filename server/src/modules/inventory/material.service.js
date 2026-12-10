@@ -332,9 +332,7 @@ export async function deleteRawMaterial(id, input, context = {}) {
     if (typeof context.enqueueDomainEvent === 'function') {
       await context.enqueueDomainEvent({ aggregateType: 'RawMaterial', aggregateId: String(material._id), eventType: 'material.archived', payload: { materialId: String(material._id), name: material.name, reason: input.reason }, sequence: Number(input.expectedVersion) + 1 }, auditContext);
     } else if (typeof enqueueDomainEvent === 'function' && (models === defaults || context.outboxModel)) {
-      const outboxSeq = models === defaults
-        ? await nextSequence(`outbox:RawMaterial:${material._id}`, auditContext)
-        : Number(input.expectedVersion) + 1;
+      const outboxSeq = await nextSequence(`outbox:RawMaterial:${material._id}`, auditContext);
       await enqueueDomainEvent({ aggregateType: 'RawMaterial', aggregateId: String(material._id), eventType: 'material.archived', payload: { materialId: String(material._id), name: material.name, reason: input.reason }, sequence: outboxSeq }, auditContext);
     }
     return { deleted: true, archived: true, materialId: String(material._id) };

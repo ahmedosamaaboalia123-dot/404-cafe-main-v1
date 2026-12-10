@@ -395,23 +395,17 @@ export async function allocateRecipeRequirements(requirements, source, context =
       // INV-S06: Domain event in outbox for realtime recipe consumption
       if (typeof enqueueDomainEvent === 'function' && (models === defaults || context.outboxModel)) {
         for (const mid of materialIds) {
-          try {
-            const outboxSeq = models === defaults
-              ? await nextSequence(`outbox:RawMaterial:${mid}`, { ...context, ...tx })
-              : Date.now();
-            await enqueueDomainEvent(
-              {
-                aggregateType: 'RawMaterial',
-                aggregateId: String(mid),
-                eventType: 'inventory.stockChanged',
-                payload: { materialId: String(mid), kind: 'SALE_CONSUMPTION', sourceId: String(source.id) },
-                sequence: outboxSeq
-              },
-              { ...context, ...tx }
-            );
-          } catch {
-            // Non-blocking in test mocks
-          }
+          const outboxSeq = await nextSequence(`outbox:RawMaterial:${mid}`, { ...context, ...tx });
+          await enqueueDomainEvent(
+            {
+              aggregateType: 'RawMaterial',
+              aggregateId: String(mid),
+              eventType: 'inventory.stockChanged',
+              payload: { materialId: String(mid), kind: 'SALE_CONSUMPTION', sourceId: String(source.id) },
+              sequence: outboxSeq
+            },
+            { ...context, ...tx }
+          );
         }
       }
 
@@ -545,56 +539,46 @@ export async function withdrawBatchQuantity(input, context = {}) {
 
       // INV-S06: Domain event in outbox + audit trail
       if (typeof enqueueDomainEvent === 'function' && (models === defaults || context.outboxModel)) {
-        try {
-          const outboxSeq = models === defaults
-            ? await nextSequence(`outbox:RawMaterial:${material._id}`, { ...context, ...tx })
-            : Number(material.stockVersion ?? 1);
-          await enqueueDomainEvent(
-            {
-              aggregateType: 'RawMaterial',
-              aggregateId: String(material._id),
-              eventType: 'inventory.stockChanged',
-              payload: {
-                materialId: String(material._id),
-                batchId: String(batch._id),
-                kind: 'WITHDRAWAL',
-                quantitySmall: toApiString(quantitySmall),
-                occurredOn: input.occurredOn
-              },
-              sequence: outboxSeq
+        const outboxSeq = await nextSequence(`outbox:RawMaterial:${material._id}`, { ...context, ...tx });
+        await enqueueDomainEvent(
+          {
+            aggregateType: 'RawMaterial',
+            aggregateId: String(material._id),
+            eventType: 'inventory.stockChanged',
+            payload: {
+              materialId: String(material._id),
+              batchId: String(batch._id),
+              kind: 'WITHDRAWAL',
+              quantitySmall: toApiString(quantitySmall),
+              occurredOn: input.occurredOn
             },
-            { ...context, ...tx }
-          );
-        } catch {
-          // Non-blocking in isolated unit mocks
-        }
+            sequence: outboxSeq
+          },
+          { ...context, ...tx }
+        );
       }
 
       if (typeof writeAudit === 'function' && context.actorId && (models === defaults || context.auditModel)) {
-        try {
-          await writeAudit(
-            {
-              eventType: 'INVENTORY_WITHDRAWAL',
-              category: 'INVENTORY',
-              module: 'inventory',
-              action: 'WITHDRAW',
-              actor: { type: context.actorType ?? 'EMPLOYEE', id: context.actorId },
-              entity: { type: 'RawMaterial', id: material._id },
-              metadataSafe: {
-                batchId: String(batch._id),
-                quantityLarge: input.quantityLarge,
-                quantitySmall: toApiString(quantitySmall),
-                reason: input.reason
-              },
-              result: 'SUCCESS',
-              severity: 'INFO',
-              requestId: context.requestId
+        await writeAudit(
+          {
+            eventType: 'INVENTORY_WITHDRAWAL',
+            category: 'INVENTORY',
+            module: 'inventory',
+            action: 'WITHDRAW',
+            actor: { type: context.actorType ?? 'EMPLOYEE', id: context.actorId },
+            entity: { type: 'RawMaterial', id: material._id },
+            metadataSafe: {
+              batchId: String(batch._id),
+              quantityLarge: input.quantityLarge,
+              quantitySmall: toApiString(quantitySmall),
+              reason: input.reason
             },
-            { ...context, ...tx }
-          );
-        } catch {
-          // Non-blocking
-        }
+            result: 'SUCCESS',
+            severity: 'INFO',
+            requestId: context.requestId
+          },
+          { ...context, ...tx }
+        );
       }
 
       return {

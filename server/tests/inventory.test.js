@@ -400,6 +400,25 @@ describe('stock version atomic increments', () => {
     expect(result.withdrawal.quantitySmall).toBe('1000');
   });
 
+  it('G04: propagates outbox failure from withdrawal instead of committing silently', async () => {
+    const material = stockMaterial();
+    const item = batch({ materialId: material._id, quantity: '5000', value: '250', version: 0 });
+    const models = {
+      RawMaterial: { findById: () => chain(material), updateOne: vi.fn() },
+      RawMaterialBatch: { findOne: () => chain(item) },
+      InventoryMovement: movementModel()
+    };
+    const findOneAndUpdate = vi.fn(async () => ({ value: 9 }));
+    const create = vi.fn(async () => { throw new Error('OUTBOX_UNAVAILABLE'); });
+    await expect(withdrawBatchQuantity({
+      materialId: material._id, batchId: item._id, quantityLarge: '1', reason: 'تالف نهائي',
+      occurredOn: '2026-09-11', expectedBatchVersion: 0
+    }, { session: {}, actorId: new mongoose.Types.ObjectId(), models, sequenceModel: { findOneAndUpdate }, outboxModel: { create } }))
+      .rejects.toThrow('OUTBOX_UNAVAILABLE');
+    expect(findOneAndUpdate).toHaveBeenCalledWith({ _id: `outbox:RawMaterial:${material._id}` }, { $inc: { value: 1 } }, expect.objectContaining({ session: expect.anything() }));
+    expect(create).toHaveBeenCalledWith([expect.objectContaining({ sequence: 9 })], { session: expect.anything() });
+  });
+
   it('rejects a batch whose expiry predates its receipt before any write', async () => {
     const material = {
       _id: new mongoose.Types.ObjectId(),

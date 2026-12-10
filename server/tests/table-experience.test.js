@@ -103,8 +103,10 @@ describe('table guest experience', () => {
       serviceRequest: { _id: id() },
       alreadyOpen: false
     }));
+    const createEvent = vi.fn(async ([v]) => [v]);
     const { proposal, serviceRequest } = await submitProposal(guest, proposalInput(), {
       ...infrastructure(),
+      outboxModel: { create: createEvent },
       tableGuestModels: {
         TableOrderProposal: {
           findOne: () => chain(null),
@@ -122,6 +124,8 @@ describe('table guest experience', () => {
     expect(proposal.status).toBe('WAITING_WAITER');
     expect(serviceRequest).toBeDefined();
     expect(notifyProposal).toHaveBeenCalledTimes(1);
+    expect(stored.eventSequence).toBe(1);
+    expect(createEvent).toHaveBeenCalledWith([expect.objectContaining({ aggregateType: 'TableOrderProposal', sequence: 1 })], { session: expect.anything() });
     expect(stored.items).toHaveLength(1);
     expect(stored.items[0].productName).toBe('لاتيه');
     expect(open).not.toHaveBeenCalled();

@@ -123,6 +123,9 @@ export function resolveEventRooms(event) {
     case 'CustomerProfile':
       rooms.add('admin:customers');
       break;
+    case 'Delegate':
+      rooms.add('admin:orders');
+      break;
     case 'DeliveryAssignment':
       if (orderId) rooms.add(`order:${orderId}`);
       rooms.add('admin:orders');

@@ -19,10 +19,14 @@ const defaults = { Delegate, DeliveryAssignment, DeliveryConfirmation };
 const orderDefaults = { Order, OrderStatusEvent };
 const ZERO = '0';
 
-async function nextAggregateSequence(aggregateId, current, context, tx) {
+async function nextAggregateSequence(aggregateId, current, context, tx, aggregateType = 'DeliveryAssignment') {
   const model = context.outboxModel ?? OutboxEvent;
   const query = model
-    .find({ aggregateType: 'DeliveryAssignment', aggregateId: String(aggregateId) })
+    .find({
+      // Delegate events were historically mislabeled as DeliveryAssignment.
+      aggregateType: aggregateType === 'Delegate' ? { $in: ['Delegate', 'DeliveryAssignment'] } : aggregateType,
+      aggregateId: String(aggregateId)
+    })
     .sort({ sequence: -1 })
     .limit(1);
   const scoped = tx?.session ? query.session(tx.session) : query;
@@ -31,6 +35,7 @@ async function nextAggregateSequence(aggregateId, current, context, tx) {
 }
 
 async function record(kind, assignmentId, payload, context) {
+  const aggregateType = kind.startsWith('delegate.') ? 'Delegate' : 'DeliveryAssignment';
   await writeAudit(
     {
       eventType: kind.toUpperCase().replaceAll('.', '_').replaceAll('-', '_'),
@@ -38,7 +43,7 @@ async function record(kind, assignmentId, payload, context) {
       module: 'delivery',
       action: kind,
       actor: { type: context.actorType, id: context.actorId },
-      entity: { type: 'DeliveryAssignment', id: assignmentId },
+      entity: { type: aggregateType, id: assignmentId },
       result: 'SUCCESS',
       severity: 'INFO',
       metadataSafe: payload,
@@ -48,11 +53,11 @@ async function record(kind, assignmentId, payload, context) {
   );
   await enqueueDomainEvent(
     {
-      aggregateType: 'DeliveryAssignment',
+      aggregateType,
       aggregateId: String(assignmentId),
       eventType: kind,
       payload,
-      sequence: payload.sequence ?? 1
+      sequence: payload.sequence
     },
     context
   );
@@ -127,7 +132,8 @@ export async function createDelegate(input, context = {}) {
         delegate._id,
         delegate.eventSequence,
         { ...context, ...tx },
-        tx
+        tx,
+        'Delegate'
       );
       await delegate.save({ session: tx.session });
       await record(
@@ -170,7 +176,8 @@ export async function updateDelegate(id, input, context = {}) {
         delegate._id,
         delegate.eventSequence,
         { ...context, ...tx },
-        tx
+        tx,
+        'Delegate'
       );
       await delegate.save({ session: tx.session });
       await record(

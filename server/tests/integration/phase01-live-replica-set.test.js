@@ -199,7 +199,7 @@ describe.skipIf(!isSafeTestUri)('Phase 01.1 — Live MongoDB Replica Set Integra
   it('G04: rolls back both audit and outbox on a business transaction failure', async () => {
     const aggregateType = 'G04Integration';
     const aggregateId = String(new mongoose.Types.ObjectId());
-    const audit = { eventType: 'G04_TEST', category: 'BUSINESS', module: 'orders', action: 'TEST', actor: { type: 'SYSTEM', name: 'G04' }, entity: { type: aggregateType, id: aggregateId }, result: 'SUCCESS', severity: 'INFO' };
+    const audit = { eventType: 'G04_TEST', category: 'BUSINESS', module: 'orders', action: 'TEST', actor: { type: 'SYSTEM', id: 'g04-system', name: 'G04' }, entity: { type: aggregateType, id: aggregateId }, result: 'SUCCESS', severity: 'INFO' };
     try {
       await expect(runInTransaction(async () => {
         await writeAudit(audit);
@@ -215,7 +215,7 @@ describe.skipIf(!isSafeTestUri)('Phase 01.1 — Live MongoDB Replica Set Integra
       expect(await AuditEvent.countDocuments({ 'entity.id': aggregateId })).toBe(1);
       expect(await OutboxEvent.countDocuments({ aggregateType, aggregateId })).toBe(1);
     } finally {
-      await AuditEvent.deleteMany({ 'entity.id': aggregateId });
+      await AuditEvent.collection.deleteMany({ 'entity.id': aggregateId });
       await OutboxEvent.deleteMany({ aggregateType, aggregateId });
     }
   });
