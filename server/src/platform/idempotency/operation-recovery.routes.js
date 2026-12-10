@@ -5,7 +5,7 @@ import { asyncHandler } from '../http/async-handler.js';
 import { ApiError } from '../http/api-error.js';
 import { sendSuccess } from '../http/response.js';
 import { validate } from '../http/validate.middleware.js';
-import { getOperationResult } from './idempotency.service.js';
+import { getOperationResult, acknowledgeOperationOutcome, listOpenOperationIntents } from './idempotency.service.js';
 import { inspectOperationOutcome } from './operation-reconciliation.js';
 
 const recoveryQuerySchema = z
@@ -22,6 +22,22 @@ export function createOperationRecoveryRouter({
   serviceContext = {}
 } = {}) {
   const router = Router();
+  const actor = (req) => {
+    const actorId = String(req.auth?.actorId ?? '');
+    if (!actorId) throw new ApiError({ code: 'UNAUTHORIZED', status: 401 });
+    return actorId;
+  };
+  router.get('/operations/pending', authMiddleware ?? employeeAuth(config, authDependencies),
+    asyncHandler(async (req, res) => {
+      res.set('Cache-Control', 'no-store');
+      return sendSuccess(res, await listOpenOperationIntents(actor(req), serviceContext));
+    }));
+  router.post('/operations/acknowledge', authMiddleware ?? employeeAuth(config, authDependencies),
+    validate({ body: recoveryQuerySchema }),
+    asyncHandler(async (req, res) => {
+      res.set('Cache-Control', 'no-store');
+      return sendSuccess(res, await acknowledgeOperationOutcome({ actorId: actor(req), ...req.validated.body }, serviceContext));
+    }));
   router.get(
     '/operations/status',
     authMiddleware ?? employeeAuth(config, authDependencies),

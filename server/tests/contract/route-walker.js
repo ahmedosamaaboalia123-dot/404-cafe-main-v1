@@ -10,7 +10,9 @@ const SIMPLE_INFRA_ROUTES = new Set([
 const AUTH_ONLY_BY_DESIGN = new Set([
   'GET /api/v1/admin/bootstrap',
   'POST /api/v1/attendance/check-in',
-  'GET /api/v1/operations/status'
+  'GET /api/v1/operations/status',
+  'GET /api/v1/operations/pending',
+  'POST /api/v1/operations/acknowledge'
 ]);
 
 function recordingRouter() {

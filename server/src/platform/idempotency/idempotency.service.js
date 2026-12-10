@@ -70,6 +70,19 @@ export async function beginOperation(input, context = {}) {
   const filter = { actorId: input.actorId, scope: input.scope, key: input.key };
   const leaseMs = Math.max(1_000, Number(input.leaseMs) || 30_000);
   const leaseOwner = input.leaseOwner ?? context.leaseOwner ?? createLeaseOwner('req');
+  const coordinationSlot = input.coordinationSlot ?? null;
+  const occupied = async () => {
+    if (!coordinationSlot) return;
+    const other = await model.findOne({
+      actorId: input.actorId, scope: input.scope, coordinationOpen: true,
+      coordinationSlot, key: { $ne: input.key }
+    }, null, { session: context.session });
+    if (other) throw new ApiError({
+      code: 'OPERATION_SLOT_OCCUPIED', status: 409, retryable: false,
+      messageAr: 'توجد عملية سابقة على هذا المورد؛ تحقق من نتيجتها قبل تنفيذ عملية جديدة',
+      details: { scope: input.scope, key: other.key, status: other.status }
+    });
+  };
 
   for (let attempt = 1; attempt <= MAX_RESERVE_ATTEMPTS; attempt += 1) {
     const now = context.now ?? new Date();
@@ -106,6 +119,7 @@ export async function beginOperation(input, context = {}) {
 
       if (existing.status === 'FAILED') {
         const canReclaimFailed =
+          (!coordinationSlot || existing.coordinationOpen === true) &&
           input.allowRetryOnFailed === true && isConfirmedFailureProof(existing.failureProof) && existing.errorSnapshot?.retryable === true;
         if (!canReclaimFailed) {
           return { state: isConfirmedFailureProof(existing.failureProof) ? 'FAILED' : 'UNKNOWN_OUTCOME', operation: existing };
@@ -149,12 +163,14 @@ export async function beginOperation(input, context = {}) {
       return { state: existing.status, operation: existing };
     }
 
+    await occupied();
     try {
       const [operation] = await model.create(
         [
           {
             ...filter,
             requestHash: input.requestHash,
+            ...(coordinationSlot ? { coordinationSlot, coordinationOpen: true } : {}),
             status: 'PROCESSING',
             leaseOwner,
             fencingToken: 1,
@@ -169,6 +185,9 @@ export async function beginOperation(input, context = {}) {
       return { state: 'NEW', operation, leaseOwner };
     } catch (error) {
       if (error?.code !== 11000) throw error;
+      // The unique partial slot index is the authority, including races
+      // between separate API processes and browser sessions.
+      await occupied();
       if (attempt === MAX_RESERVE_ATTEMPTS) {
         throw new ApiError({
           code: 'OPERATION_RESERVATION_CONFLICT',
@@ -428,4 +447,45 @@ export async function getOperationResult(filter, context = {}) {
 export async function releaseOperationKey(operationId, context = {}) {
   // Release is a fenced state transition, never deletion of the original intent.
   return failOperation(operationId, { code: 'OPERATION_RELEASED', retryable: true }, context);
+}
+
+
+// The coordination slot stays open after commit until an authorized client
+// acknowledges the definitive outcome. Acknowledgement never deletes identities
+// or makes an unknown/processing operation retryable.
+export async function acknowledgeOperationOutcome({ actorId, scope, key }, context = {}) {
+  if (!actorId || !scope || !key) throw new ApiError({ code: 'INVALID_OPERATION_IDENTITY', status: 400 });
+  const model = context.operationModel ?? OperationRequest;
+  const identity = { actorId, scope, key };
+  const operation = await model.findOne(identity, null, { session: context.session });
+  if (!operation) throw new ApiError({ code: 'OPERATION_NOT_FOUND', status: 404, messageAr: 'لم يتم العثور على العملية' });
+  const proven = operation.status === 'COMPLETED' ||
+    (operation.status === 'FAILED' && isConfirmedFailureProof(operation.failureProof));
+  if (!proven) throw new ApiError({ code: 'UNKNOWN_OPERATION_OUTCOME', status: 409, retryable: false, messageAr: 'لا يمكن تحرير عملية غير محسومة' });
+  if (operation.coordinationOpen === true) {
+    const filter = { ...identity, _id: operation._id, coordinationOpen: true, status: operation.status,
+      fencingToken: operation.fencingToken,
+      ...(operation.status === 'FAILED' ? { failureProof: operation.failureProof } : {}) };
+    const updated = await model.findOneAndUpdate(filter,
+      { $set: { coordinationOpen: false, acknowledgedAt: context.now ?? new Date() } },
+      { new: true, session: context.session });
+    if (!updated) {
+      const latest = await model.findOne(identity, null, { session: context.session });
+      if (!latest || latest.coordinationOpen === true || latest.status !== operation.status ||
+          (latest.status === 'FAILED' && !isConfirmedFailureProof(latest.failureProof))) {
+        throw new ApiError({ code: 'OPERATION_OWNERSHIP_LOST', status: 409, retryable: false });
+      }
+    }
+  }
+  return { scope, key, status: operation.status, classification: operation.status === 'COMPLETED' ? 'CONFIRMED_COMPLETED' : 'CONFIRMED_ROLLED_BACK' };
+}
+
+export async function listOpenOperationIntents(actorIds, context = {}) {
+  const model = context.operationModel ?? OperationRequest;
+  const actors = Array.isArray(actorIds) ? actorIds.filter(Boolean) : [actorIds].filter(Boolean);
+  if (!actors.length) return { entries: [], truncated: false };
+  const rows = await model.find({ actorId: { $in: actors }, coordinationOpen: true })
+    .select({ _id: 0, scope: 1, key: 1, status: 1, createdAt: 1, completedAt: 1 })
+    .sort({ createdAt: 1, _id: 1 }).limit(101).lean();
+  return { entries: rows.slice(0, 100), truncated: rows.length > 100 };
 }

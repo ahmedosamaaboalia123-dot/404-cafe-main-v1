@@ -71,3 +71,9 @@ export const proposalScreenQuery = z
     limit: z.coerce.number().int().min(1).max(10).default(10)
   })
   .strict();
+
+export const tableOperationStatusBody = z.object({
+  scope: z.enum(['table-experience.propose', 'table-experience.cancel', 'table-experience.review', 'table-service.create', 'table-service.cancel']),
+  recoveryToken: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i),
+  acknowledge: z.boolean().optional()
+}).strict();

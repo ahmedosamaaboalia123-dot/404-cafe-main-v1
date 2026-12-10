@@ -388,6 +388,14 @@
     "path": "/api/v1/notifications/read-all"
   },
   {
+    "method": "POST",
+    "path": "/api/v1/operations/acknowledge"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/operations/pending"
+  },
+  {
     "method": "GET",
     "path": "/api/v1/operations/status"
   },
@@ -861,6 +869,10 @@
   },
   {
     "method": "POST",
+    "path": "/api/v1/table-experience/operation-status"
+  },
+  {
+    "method": "POST",
     "path": "/api/v1/table-experience/order-proposals"
   },
   {
@@ -874,6 +886,10 @@
   {
     "method": "POST",
     "path": "/api/v1/table-experience/orders/:id/reviews"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/table-experience/pending-operations"
   },
   {
     "method": "POST",

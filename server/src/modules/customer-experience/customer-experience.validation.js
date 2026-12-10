@@ -88,5 +88,6 @@ export const checkoutRecoveryBody = z.object({
 
 export const publicActionRecoveryBody = z.object({
   scope: z.enum(['public-orders.append', 'public-orders.cancel', 'public-orders.receive', 'public-orders.review']),
-  recoveryToken: checkoutRecoveryBody.shape.recoveryToken
+  recoveryToken: checkoutRecoveryBody.shape.recoveryToken,
+  acknowledge: z.boolean().optional()
 }).strict();

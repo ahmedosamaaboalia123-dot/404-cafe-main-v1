@@ -4,6 +4,9 @@ import { requirePermission } from '../../platform/auth/permission.middleware.js'
 import { asyncHandler } from '../../platform/http/async-handler.js';
 import { idempotentAsyncHandler } from '../../platform/http/idempotent-handler.js';
 import { validate } from '../../platform/http/validate.middleware.js';
+import { createHash } from 'node:crypto';
+import { sendSuccess } from '../../platform/http/response.js';
+import { getOperationResult, acknowledgeOperationOutcome, listOpenOperationIntents, isConfirmedFailureProof } from '../../platform/idempotency/idempotency.service.js';
 import { AUTH_PERMISSIONS } from '../../shared/constants/auth.constants.js';
 import { createGuestGuards } from './table-experience.middleware.js';
 import {
@@ -17,6 +20,7 @@ import {
   guestReviewBody,
   idParams,
   proposalBody,
+  tableOperationStatusBody,
   proposalScreenQuery,
   reviewChangeBody
 } from './table-experience.validation.js';
@@ -36,6 +40,23 @@ export function createTableGuestRouter(d) {
     guards.guest,
     idempotentAsyncHandler('table-experience.propose', c.propose, { publicActor: true })
   );
+  r.get('/table-experience/pending-operations', guards.guest, asyncHandler(async (req, res) => {
+    const actorId = String(req.guestSession._id);
+    const publicActorId = 'public:' + createHash('sha256').update(actorId).digest('hex');
+    res.set('Cache-Control', 'no-store');
+    return sendSuccess(res, await listOpenOperationIntents([actorId, publicActorId], d.serviceContext));
+  }));
+  r.post('/table-experience/operation-status', validate({ body: tableOperationStatusBody }), guards.guest,
+    asyncHandler(async (req, res) => {
+      const { scope, recoveryToken: key, acknowledge } = req.validated.body;
+      const sessionId = String(req.guestSession._id);
+      const actorId = scope.startsWith('table-service.') ? sessionId : 'public:' + createHash('sha256').update(sessionId).digest('hex');
+      res.set('Cache-Control', 'no-store');
+      if (acknowledge) return sendSuccess(res, await acknowledgeOperationOutcome({ actorId, scope, key }, d.serviceContext));
+      const op = await getOperationResult({ actorId, scope, key }, d.serviceContext);
+      const status = op?.status === 'COMPLETED' ? 'COMPLETED' : op?.status === 'FAILED' && isConfirmedFailureProof(op.failureProof) ? 'FAILED' : 'UNKNOWN_OUTCOME';
+      return sendSuccess(res, { status, classification: status === 'COMPLETED' ? 'CONFIRMED_COMPLETED' : status === 'FAILED' ? 'CONFIRMED_ROLLED_BACK' : 'INSUFFICIENT_EVIDENCE' });
+    }));
   r.get('/table-experience/order-proposals/current', guards.guest, asyncHandler(c.current));
   r.get('/table-experience/active-order', guards.guest, asyncHandler(c.activeOrder));
   r.post(

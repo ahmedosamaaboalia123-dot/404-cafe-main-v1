@@ -6,6 +6,9 @@ const schema = new mongoose.Schema(
     scope: { type: String, required: true },
     key: { type: String, required: true },
     requestHash: { type: String, required: true },
+    coordinationSlot: { type: String, default: null },
+    coordinationOpen: { type: Boolean, default: false },
+    acknowledgedAt: { type: Date, default: null },
     status: {
       type: String,
       enum: ['PROCESSING', 'COMPLETED', 'FAILED', 'UNKNOWN_OUTCOME'],
@@ -34,6 +37,11 @@ const schema = new mongoose.Schema(
 );
 
 schema.index({ actorId: 1, scope: 1, key: 1 }, { unique: true });
+schema.index({ actorId: 1, scope: 1, coordinationSlot: 1 }, {
+  name: 'idx_operation_shared_open_slot',
+  unique: true,
+  partialFilterExpression: { coordinationOpen: true }
+});
 schema.index({ status: 1, leaseUntil: 1 });
 schema.index({ status: 1, replayExpiresAt: 1 });
 schema.index(

@@ -15,6 +15,13 @@ export const CRITICAL_INDEX_SPECS = Object.freeze([
   },
   {
     collection: 'operationrequests',
+    label: 'operation_shared_open_slot',
+    key: { actorId: 1, scope: 1, coordinationSlot: 1 },
+    unique: true,
+    expectedPartialFilter: { coordinationOpen: true }
+  },
+  {
+    collection: 'operationrequests',
     label: 'operation_terminal_partial_ttl',
     key: { expiresAt: 1 },
     expireAfterSeconds: 0,
@@ -105,6 +112,10 @@ export function verifyCollectionIndexes(collectionName, actualIndexes, specs) {
         label: spec.label,
         reason: 'TTL_MISMATCH'
       });
+    }
+    if (spec.expectedPartialFilter &&
+        JSON.stringify(match.partialFilterExpression) !== JSON.stringify(spec.expectedPartialFilter)) {
+      incompatible.push({ collection: collectionName, label: spec.label, reason: 'PARTIAL_FILTER_MISMATCH' });
     }
     if (spec.requirePartialFilter && !match.partialFilterExpression) {
       incompatible.push({

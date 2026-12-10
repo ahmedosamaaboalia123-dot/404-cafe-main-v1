@@ -96,6 +96,13 @@ export function idempotentAsyncHandler(scope, handler, options = {}) {
       const actorId = options.publicActor
         ? `public:${publicActorHash(actorFor(req))}`
         : actorFor(req);
+      // Only trusted identities participate. Checkout phone alone is not an
+      // authenticated principal and must not let strangers block another customer.
+      const trustedPrincipal = Boolean(req.auth?.actorId || req.publicOrder?.order?._id ||
+        req.guestSession?._id || req.tableGuest?.session?._id || req.tableGuestSession?._id);
+      const coordinationSlot = trustedPrincipal && req.get('x-operation-intent-mode') === 'shared-v1'
+        ? hashCanonicalRequest(req.validated?.params ?? req.params ?? {})
+        : null;
       leaseOwner = createLeaseOwner(scope);
       const started = await beginOperation(
         {
@@ -103,6 +110,7 @@ export function idempotentAsyncHandler(scope, handler, options = {}) {
           scope,
           key,
           leaseOwner,
+          coordinationSlot,
           requestHash: hashCanonicalRequest({
             params: req.params,
             query: req.query,

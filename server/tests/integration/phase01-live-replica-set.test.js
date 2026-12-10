@@ -9,6 +9,8 @@ import { checkIndexes } from '../../scripts/check-indexes.js';
 import { OperationRequest } from '../../src/platform/idempotency/operation-request.model.js';
 import {
   beginOperation,
+  acknowledgeOperationOutcome,
+  listOpenOperationIntents,
   completeOperation,
   createLeaseOwner,
   hashCanonicalRequest
@@ -51,6 +53,33 @@ describe.skipIf(!isSafeTestUri)('Phase 01.1 — Live MongoDB Replica Set Integra
       db: mongoose.connection.db
     });
     expect(readiness.ok).toBe(true);
+  });
+
+  it('coordinates different browser keys using a unique shared slot and keeps it until acknowledgement', async () => {
+    const actorId = 'g03-shared-' + Date.now();
+    const scope = 'g03.test';
+    const coordinationSlot = hashCanonicalRequest({ id: 'resource-1' });
+    const requestHash = hashCanonicalRequest({ amount: '10' });
+    try {
+      const inputs = ['browser-a', 'browser-b'].map(key => ({ actorId, scope, key, coordinationSlot, requestHash, leaseOwner: createLeaseOwner('g03') }));
+      const competing = await Promise.allSettled(inputs.map(input => beginOperation(input)));
+      expect(competing.filter(x => x.status === 'fulfilled')).toHaveLength(1);
+      const winner = competing.find(x => x.status === 'fulfilled').value.operation;
+      const loser = competing.find(x => x.status === 'rejected');
+      expect(loser.reason).toMatchObject({ code: 'OPERATION_SLOT_OCCUPIED' });
+      expect(await OperationRequest.countDocuments({ actorId, scope })).toBe(1);
+      await expect(acknowledgeOperationOutcome({ actorId, scope, key: winner.key })).rejects.toMatchObject({ code: 'UNKNOWN_OPERATION_OUTCOME' });
+      await completeOperation(winner._id, { status: 201, payload: { ok: true, data: { done: true } } }, { leaseOwner: winner.leaseOwner, fencingToken: winner.fencingToken });
+      expect((await listOpenOperationIntents(actorId)).entries).toHaveLength(1);
+      await expect(beginOperation({ ...inputs[0], key: 'third-browser' })).rejects.toMatchObject({ code: 'OPERATION_SLOT_OCCUPIED' });
+      await expect(acknowledgeOperationOutcome({ actorId: 'wrong-actor', scope, key: winner.key })).rejects.toMatchObject({ code: 'OPERATION_NOT_FOUND' });
+      expect(await acknowledgeOperationOutcome({ actorId, scope, key: winner.key })).toMatchObject({ status: 'COMPLETED' });
+      expect((await listOpenOperationIntents(actorId)).entries).toHaveLength(0);
+      const newIntent = await beginOperation({ ...inputs[0], key: 'new-intent' });
+      expect(newIntent.state).toBe('NEW');
+      const replay = await beginOperation({ ...inputs[0], key: winner.key });
+      expect(replay.state).toBe('COMPLETED');
+    } finally { await OperationRequest.deleteMany({ actorId }); }
   });
 
   it('rolls back multi-document writes atomically on failure inside runInTransaction', async () => {
