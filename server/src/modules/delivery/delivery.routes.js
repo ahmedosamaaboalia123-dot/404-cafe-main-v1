@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { employeeAuth } from '../../platform/auth/employee-auth.middleware.js';
 import { requirePermission } from '../../platform/auth/permission.middleware.js';
 import { asyncHandler } from '../../platform/http/async-handler.js';
+import { idempotentAsyncHandler } from '../../platform/http/idempotent-handler.js';
 import { validate } from '../../platform/http/validate.middleware.js';
 import { AUTH_PERMISSIONS } from '../../shared/constants/auth.constants.js';
 import { createDeliveryController } from './delivery.controller.js';
@@ -32,7 +33,7 @@ export function createDeliveryRouter(d) {
     '/delegates',
     requirePermission(AUTH_PERMISSIONS.DELEGATES_MANAGE),
     validate({ body: createDelegateBody }),
-    asyncHandler(c.create)
+    idempotentAsyncHandler('delivery.delegate-create', c.create)
   );
   r.get(
     '/delegates/:id',
@@ -44,13 +45,13 @@ export function createDeliveryRouter(d) {
     '/delegates/:id',
     requirePermission(AUTH_PERMISSIONS.DELEGATES_MANAGE),
     validate({ params: idParams, body: updateDelegateBody }),
-    asyncHandler(c.update)
+    idempotentAsyncHandler('delivery.delegate-update', c.update)
   );
   r.post(
     '/orders/:id/assign-delegate',
     requirePermission(AUTH_PERMISSIONS.DELIVERY_MANAGE),
     validate({ params: idParams, body: assignBody }),
-    asyncHandler(c.assign)
+    idempotentAsyncHandler('delivery.assign', c.assign)
   );
   r.get(
     '/delivery-assignments/:id',
@@ -62,49 +63,49 @@ export function createDeliveryRouter(d) {
     '/delivery-assignments/:id/handover',
     requirePermission(AUTH_PERMISSIONS.DELIVERY_MANAGE),
     validate({ params: idParams, body: assignmentActionBody }),
-    asyncHandler(c.handover)
+    idempotentAsyncHandler('delivery.handover', c.handover)
   );
   r.post(
     '/delivery-assignments/:id/reassign',
     requirePermission(AUTH_PERMISSIONS.DELIVERY_MANAGE),
     validate({ params: idParams, body: reassignBody }),
-    asyncHandler(c.reassign)
+    idempotentAsyncHandler('delivery.reassign', c.reassign)
   );
   r.post(
     '/delivery-assignments/:id/failed',
     requirePermission(AUTH_PERMISSIONS.DELIVERY_MANAGE),
     validate({ params: idParams, body: failBody }),
-    asyncHandler(c.failed)
+    idempotentAsyncHandler('delivery.failed', c.failed)
   );
   r.post(
     '/delivery-assignments/:id/returned',
     requirePermission(AUTH_PERMISSIONS.DELIVERY_MANAGE),
     validate({ params: idParams, body: failBody }),
-    asyncHandler(c.returned)
+    idempotentAsyncHandler('delivery.returned', c.returned)
   );
   r.post(
     '/delivery-assignments/:id/admin-confirm-delivery',
     requirePermission(AUTH_PERMISSIONS.DELIVERY_MANAGE),
     validate({ params: idParams, body: overrideBody }),
-    asyncHandler(c.override)
+    idempotentAsyncHandler('delivery.override', c.override)
   );
   r.post(
     '/delivery-assignments/:id/deliver-to-customer',
     requirePermission(AUTH_PERMISSIONS.DELIVERY_MANAGE),
     validate({ params: idParams, body: assignmentActionBody }),
-    asyncHandler(c.deliver)
+    idempotentAsyncHandler('delivery.deliver', c.deliver)
   );
   r.post(
     '/delivery-assignments/:id/settle-cash',
     requirePermission(AUTH_PERMISSIONS.DELIVERY_MANAGE),
     validate({ params: idParams, body: assignmentActionBody }),
-    asyncHandler(c.settle)
+    idempotentAsyncHandler('delivery.settle', c.settle)
   );
   r.post(
     '/delivery-assignments/:id/whatsapp-share-opened',
     requirePermission(AUTH_PERMISSIONS.DELIVERY_MANAGE),
     validate({ params: idParams, body: assignmentActionBody }),
-    asyncHandler(c.whatsapp)
+    idempotentAsyncHandler('delivery.whatsapp', c.whatsapp)
   );
   return r;
 }

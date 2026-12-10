@@ -5,7 +5,7 @@ import {
 } from './order-cases.service.js';
 import { getCancellationRequest, listCancellationRequests } from './order-cases.queries.js';
 
-const ctx = (r, d) => ({ ...r.auth, ...d.serviceContext });
+const ctx = (r, d) => ({ ...r.auth, ...d.serviceContext, operationRequestId: r.operationRequestId, requestId: r.requestId });
 
 export function createOrderCasesController(d) {
   return {

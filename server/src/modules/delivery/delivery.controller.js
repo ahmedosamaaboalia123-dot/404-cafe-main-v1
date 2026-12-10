@@ -19,7 +19,7 @@ import {
   getDelegatesScreen
 } from './delivery.queries.js';
 
-const ctx = (r, d) => ({ ...r.auth, ...d.serviceContext });
+const ctx = (r, d) => ({ ...r.auth, ...d.serviceContext, operationRequestId: r.operationRequestId, requestId: r.requestId });
 
 const parseInclude = (value) =>
   Object.fromEntries(

@@ -4,6 +4,7 @@ import axios from "axios";
 import { appConfig } from "@/app/config";
 import { useAuthStore } from "@/store/authStore";
 import { refreshV1AccessTokenOnce } from "@/api/v1Client";
+import { getOperationPrincipalEpoch } from "@/api/idempotency";
 import { updateAdminSocketToken } from "@/services/realtime";
 
 
@@ -83,7 +84,17 @@ apiClient.interceptors.request.use(
 
 
 
-    if(token){
+    const publicRequest = /\/(?:v1\/)?(?:public-orders|table-experience|table-sessions|customer-access-sessions|customer\/orders)(?:\/|$)/.test(String(config.url || "")) &&
+      (String(config.url || "").includes("table-experience") || String(config.url || "").includes("public-orders") || Boolean(config.headers?.["X-Table-Token"]) || String(config.url || "").includes("customer-access-sessions") || String(config.url || "").includes("customer/orders"));
+    if (config._principalEpoch !== undefined && config._principalEpoch !== getOperationPrincipalEpoch()) {
+        return Promise.reject(new Error("SESSION_CHANGED"));
+    }
+    config._principalEpoch = getOperationPrincipalEpoch();
+    config._publicRequest = publicRequest;
+    if (publicRequest) {
+        if (typeof config.headers?.delete === "function") config.headers.delete("Authorization");
+        else if (config.headers) { delete config.headers.Authorization; delete config.headers.authorization; }
+    } else if(token){
 
 
         config.headers.Authorization =
@@ -121,6 +132,8 @@ apiClient.interceptors.response.use(
 
 (response)=>{
 
+    if (!response.config?._publicRequest && response.config?._principalEpoch !== undefined &&
+        response.config._principalEpoch !== getOperationPrincipalEpoch()) return Promise.reject(new Error("SESSION_CHANGED"));
     signalAvailable();
 
 
@@ -132,6 +145,8 @@ apiClient.interceptors.response.use(
 
 (error)=>{
 
+    if (!error.config?._publicRequest && error.config?._principalEpoch !== undefined &&
+        error.config._principalEpoch !== getOperationPrincipalEpoch()) return Promise.reject(error);
     const noResponse = !error.response;
     const unavailable = noResponse || error.response?.status === 503;
 
@@ -160,6 +175,7 @@ apiClient.interceptors.response.use(
     const originalRequest = error.config;
     const isAuthRequest = originalRequest?.url?.includes("/auth/login") || originalRequest?.url?.includes("/auth/refresh");
     const isGuestRequest = Boolean(
+        originalRequest?._publicRequest ||
         originalRequest?.headers?.["X-Table-Token"] ||
         originalRequest?.headers?.["x-table-token"] ||
         originalRequest?.url?.includes("/table-experience/")
@@ -174,6 +190,7 @@ apiClient.interceptors.response.use(
 
         return sharedRefresh()
             .then((accessToken) => {
+                if (originalRequest._principalEpoch !== getOperationPrincipalEpoch()) throw new Error("SESSION_CHANGED");
                 originalRequest.headers.Authorization = `Bearer ${accessToken}`;
                 return apiClient(originalRequest);
             })

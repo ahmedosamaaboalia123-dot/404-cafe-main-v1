@@ -311,7 +311,7 @@ export function operationIntent(variables, resourceId) {
 function operationError(code, message, unknownOutcome = false) {
   return { normalizedApiError: true, code, message, unknownOutcome, retryable: false, status: 409, fieldErrors: [] };
 }
-export async function runTrackedOperation(scope, intentId, execute) {
+export async function runTrackedOperation(scope, intentId, execute, options = {}) {
   const epoch = principalEpoch;
   const principal = activePrincipalId;
   const slot = JSON.stringify([principal, scope, intentId]);
@@ -328,7 +328,7 @@ export async function runTrackedOperation(scope, intentId, execute) {
     if (prior && [OPERATION_STATES.SUBMITTING, OPERATION_STATES.PROCESSING, OPERATION_STATES.UNKNOWN_OUTCOME].includes(prior.state)) {
       throw operationError("UNKNOWN_OPERATION_OUTCOME", "راجع نتيجة العملية السابقة قبل إعادة التنفيذ", true);
     }
-    const key = beginOperation(scope, { intentId });
+    const key = beginOperation(scope, { intentId, key: options.key, resourceRef: options.resourceRef });
     setOperationState(key, OPERATION_STATES.SUBMITTING, { expectedEpoch: epoch });
     // Never dispatch when the recovery identity could not be durably recorded.
     try {
@@ -369,6 +369,7 @@ export async function runTrackedOperation(scope, intentId, execute) {
 
 
 const legacyScopes = Object.freeze({
+  "cancellation:approve":"order-cases.approve", "cancellation:reject":"order-cases.reject",
   "order:create":"orders.create", "order:add-items":"orders.append", "order:cancel-item":"orders.cancel-item",
   "order:cancel":"orders.cancel", "order:ready":"orders.item-ready", "order:ready-all":"orders.ready-all",
   "order:complete-takeaway":"orders.complete-takeaway", "payment:collect":"payments.collect",
@@ -532,4 +533,44 @@ export function hasPendingPublicOperation(scope, intentId) {
   try {
     return Boolean(globalThis.localStorage.getItem("caffee_404_public_op:" + encodeURIComponent(JSON.stringify([scope, intentId]))));
   } catch { return false; }
+}
+
+
+// Identical commands against the same explicitly versioned resource receive
+// the same key on independent devices. Unversioned commands use a fresh UUID:
+// two equal baskets/cash amounts can be intentional distinct business actions.
+function canonicalCommand(value) {
+  if (Array.isArray(value)) return value.map(canonicalCommand);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.keys(value).sort().filter((key) => value[key] !== undefined)
+      .map((key) => [key, canonicalCommand(value[key])]));
+  }
+  return value;
+}
+export async function digestOperationIdentity(value) {
+  if (!globalThis.crypto?.subtle) throw operationError("OPERATION_STORAGE_UNAVAILABLE", "البيئة لا تدعم حفظ هوية العملية بشكل آمن");
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(value)));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+export async function versionedOperationKey(scope, resource, body) {
+  const versioned = body && typeof body === "object" && Object.entries(body).some(([name, value]) =>
+    /^expected(?:[A-Z][A-Za-z]*)?Version$/.test(name) && Number.isSafeInteger(value) && value >= 0);
+  if (!versioned || !resource || resource === "new") return null;
+  return "g03.v1." + await digestOperationIdentity(JSON.stringify(canonicalCommand([scope, resource, body])));
+}
+
+// A caller-supplied key is accepted only when it belongs to a currently
+// executing tracked operation; arbitrary ephemeral keys must not bypass tracking.
+export async function runAdminCommand(scope, resource, body, suppliedKey, execute) {
+  const owned = [...attempts.values()].find((entry) => entry.key === suppliedKey &&
+    canonicalRecoveryScope(entry.scope) === scope && entry.state === OPERATION_STATES.SUBMITTING &&
+    [...activeIntents].some((slot) => {
+      if (!slot.startsWith("[")) return false;
+      const [principal, activeScope, intentId] = JSON.parse(slot);
+      return principal === activePrincipalId && activeScope === entry.scope &&
+        resolveLogicalId(activeScope, intentId) === entry.logicalId;
+    }));
+  if (owned) return execute(suppliedKey);
+  const key = await versionedOperationKey(scope, resource, body);
+  return runTrackedOperation(scope, resource, execute, { key, resourceRef: resource === "new" ? null : resource });
 }

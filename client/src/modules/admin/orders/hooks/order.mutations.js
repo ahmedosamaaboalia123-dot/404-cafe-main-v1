@@ -61,6 +61,6 @@ export const useVoidTableOrderItem = () =>
 export const useCollectPayment = () =>
   useCommand("payments.collect", (v, k) => ordersApi.collectPayment(v.orderId, v.body, k));
 export const useApproveCancellation = () =>
-  useCommand("cancellation:approve", (v, k) => ordersApi.approveCancellation(v.id, v.body, k));
+  useCommand("order-cases.approve", (v, k) => ordersApi.approveCancellation(v.id, v.body, k));
 export const useRejectCancellation = () =>
-  useCommand("cancellation:reject", (v, k) => ordersApi.rejectCancellation(v.id, v.body, k));
+  useCommand("order-cases.reject", (v, k) => ordersApi.rejectCancellation(v.id, v.body, k));

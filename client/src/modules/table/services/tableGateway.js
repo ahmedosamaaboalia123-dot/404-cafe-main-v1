@@ -1,9 +1,25 @@
 import apiClient from "@/services/apiClient";
+import { digestOperationIdentity, runPublicTrackedOperation, verifyPublicTrackedOperation, hasPendingPublicOperation } from "@/api/idempotency";
 import { endpoints } from "@/services/endpoints";
 
 const FALLBACK_IMAGE = "https://images.unsplash.com/photo-1517256064527-09c73fc73e38?w=300&auto=format&fit=crop&q=80";
 const unwrap = (response) => response?.data ?? response;
-const makeIdempotencyKey = () => globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+const guestIntent = async (tableToken, resource = "current") => {
+  if (!tableToken) throw new Error("رمز جلسة الطاولة مطلوب");
+  return (await digestOperationIdentity(tableToken)) + ":" + String(resource);
+};
+const guestCommand = async (scope, resource, token, send) =>
+  runPublicTrackedOperation(scope, await guestIntent(token, resource), send);
+export async function hasPendingTableOperation(scope, resource, token) {
+  return hasPendingPublicOperation(scope, await guestIntent(token, resource));
+}
+export async function verifyTableOperation(scope, resource, token, acknowledgeCompleted = false) {
+  return verifyPublicTrackedOperation(scope, await guestIntent(token, resource), async (recoveryToken) => {
+    const envelope = await apiClient.post("/v1/table-experience/operation-status", { scope, recoveryToken }, tableHeaders(token));
+    if (envelope?.ok !== true) throw new Error("تعذر التحقق من الإجراء");
+    return envelope.data;
+  }, { acknowledgeCompleted });
+}
 
 const tableHeaders = (tableToken, idempotencyKey) => ({
   headers: {
@@ -212,27 +228,18 @@ function formatDate(value) {
   }
 }
 
-export async function requestTableService({ tableNumber, type = "WAITER", reason, tableToken }) {
-  const payload = { type, reason };
-  return unwrap(await apiClient.post(endpoints.tableSessions.serviceRequests(tableNumber), payload, tableHeaders(tableToken, makeIdempotencyKey())));
+export async function requestTableService({ type = "WAITER", reason, tableToken }) {
+  // The retired direct table API has no server route. Use the canonical guest service contract.
+  const serviceType = type === "WAITER" ? "CALL_WAITER" : type;
+  return createV1TableService({ type: serviceType, details: reason }, tableToken);
 }
 
 export async function getTableSession(tableNumber, tableToken) {
   return unwrap(await apiClient.get(endpoints.tableSessions.byTable(tableNumber), tableHeaders(tableToken)));
 }
 
-export async function createTableOrder({ tableNumber, items, tableToken }, idempotencyKey = makeIdempotencyKey()) {
-  const payload = {
-    items: items.map((item) => ({
-      productId: productIdOf(item),
-      productSizeId: sizeIdOf(item),
-      typeName: item.customizations?.type || item.typeName || item.type,
-      addonIds: addonIdsOf(item),
-      quantity: Number(item.quantity) || 1,
-      notes: item.customizations?.notes || item.notes || "",
-    })),
-  };
-  return unwrap(await apiClient.post(endpoints.tableSessions.orders(tableNumber), payload, tableHeaders(tableToken, idempotencyKey)));
+export async function createTableOrder({ items, tableToken }) {
+  return submitV1TableProposal(items, tableToken);
 }
 
 /**
@@ -273,6 +280,7 @@ export async function bootstrapV1TableGuest({ tableNumber }) {
 }
 
 export async function submitV1TableProposal(items, tableToken) {
+  return guestCommand("table-experience.propose", "current", tableToken, async (key) => {
   const payload = await apiClient.post(
     endpoints.v1.tableGuest.proposals,
     {
@@ -284,9 +292,11 @@ export async function submitV1TableProposal(items, tableToken) {
         notes: item.customizations?.notes || item.notes || "",
       })),
     },
-    v1GuestHeaders(tableToken, makeIdempotencyKey())
+    v1GuestHeaders(tableToken, key)
   );
+  if (payload?.ok !== true) throw new Error("تعذر تأكيد طلب الطاولة");
   return unwrap(payload);
+  });
 }
 
 export async function getV1CurrentProposal(tableToken) {
@@ -296,13 +306,15 @@ export async function getV1CurrentProposal(tableToken) {
 }
 
 export async function cancelV1CurrentProposal(tableToken) {
-  return unwrap(
-    await apiClient.post(
+  return guestCommand("table-experience.cancel", "current", tableToken, async (key) => {
+    const response = await apiClient.post(
       endpoints.v1.tableGuest.cancelProposal,
       {},
-      v1GuestHeaders(tableToken, makeIdempotencyKey())
-    )
-  );
+      v1GuestHeaders(tableToken, key)
+    );
+    if (response?.ok !== true) throw new Error("تعذر تأكيد الإجراء");
+    return unwrap(response);
+  });
 }
 
 export async function getV1ActiveTableServices(tableToken) {
@@ -315,31 +327,37 @@ export async function getV1ActiveTableServices(tableToken) {
 }
 
 export async function createV1TableService({ type, details, requestedQuantity }, tableToken) {
-  return unwrap(
-    await apiClient.post(
+  return guestCommand("table-service.create", type, tableToken, async (key) => {
+    const response = await apiClient.post(
       endpoints.v1.tableGuest.services,
       { type, details, requestedQuantity },
-      v1GuestHeaders(tableToken, makeIdempotencyKey())
-    )
-  );
+      v1GuestHeaders(tableToken, key)
+    );
+    if (response?.ok !== true) throw new Error("تعذر تأكيد الإجراء");
+    return unwrap(response);
+  });
 }
 
 export async function cancelV1TableService(serviceId, { expectedVersion, reason } = {}, tableToken) {
-  return unwrap(
-    await apiClient.post(
+  return guestCommand("table-service.cancel", serviceId, tableToken, async (key) => {
+    const response = await apiClient.post(
       endpoints.v1.tableGuest.cancelService(serviceId),
       { expectedVersion, ...(reason ? { reason } : {}) },
-      v1GuestHeaders(tableToken, makeIdempotencyKey())
-    )
-  );
+      v1GuestHeaders(tableToken, key)
+    );
+    if (response?.ok !== true) throw new Error("تعذر تأكيد الإجراء");
+    return unwrap(response);
+  });
 }
 
 export async function submitV1TableReview(orderId, tableToken, { rating, comment, displayName, expectedOrderVersion }) {
-  return unwrap(
-    await apiClient.post(
+  return guestCommand("table-experience.review", orderId, tableToken, async (key) => {
+    const response = await apiClient.post(
       endpoints.v1.tableGuest.reviews(orderId),
       { rating, comment, displayName, expectedOrderVersion },
-      v1GuestHeaders(tableToken, makeIdempotencyKey())
-    )
-  );
+      v1GuestHeaders(tableToken, key)
+    );
+    if (response?.ok !== true) throw new Error("تعذر تأكيد الإجراء");
+    return unwrap(response);
+  });
 }

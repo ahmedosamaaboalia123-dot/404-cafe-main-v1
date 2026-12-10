@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { employeeAuth } from '../../platform/auth/employee-auth.middleware.js';
 import { requirePermission } from '../../platform/auth/permission.middleware.js';
 import { asyncHandler } from '../../platform/http/async-handler.js';
+import { idempotentAsyncHandler } from '../../platform/http/idempotent-handler.js';
 import { validate } from '../../platform/http/validate.middleware.js';
 import { AUTH_PERMISSIONS } from '../../shared/constants/auth.constants.js';
 import { createOrderCasesController } from './order-cases.controller.js';
@@ -32,13 +33,13 @@ export function createOrderCasesRouter(d) {
     '/order-cancellation-requests/:id/approve',
     requirePermission(AUTH_PERMISSIONS.ORDER_CASES_MANAGE),
     validate({ params: idParams, body: decisionBody }),
-    asyncHandler(c.approve)
+    idempotentAsyncHandler('order-cases.approve', c.approve)
   );
   r.post(
     '/order-cancellation-requests/:id/reject',
     requirePermission(AUTH_PERMISSIONS.ORDER_CASES_MANAGE),
     validate({ params: idParams, body: rejectBody }),
-    asyncHandler(c.reject)
+    idempotentAsyncHandler('order-cases.reject', c.reject)
   );
   return r;
 }
