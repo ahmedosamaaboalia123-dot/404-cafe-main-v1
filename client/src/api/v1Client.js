@@ -174,7 +174,10 @@ export function createV1Client({
     config._principalEpoch = getOperationPrincipalEpoch();
     const token = storage?.getItem(appConfig.tokenKey);
     config.headers = config.headers || {};
-    if (token && !config.skipAdminAuth) config.headers.Authorization = `Bearer ${token}`;
+    if (config.skipAdminAuth) {
+      if (typeof config.headers.delete === "function") config.headers.delete("Authorization");
+      else { delete config.headers.Authorization; delete config.headers.authorization; }
+    } else if (token) config.headers.Authorization = `Bearer ${token}`;
     if (!config.headers["X-Request-Id"]) {
       const reqId = createRequestId();
       config.headers["X-Request-Id"] = reqId;

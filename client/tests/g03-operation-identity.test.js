@@ -1,5 +1,5 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
-import { clearAllOperations, setOperationPrincipal, getPendingOperations, runTrackedOperation, reloadPersistedOperations } from "@/api/idempotency";
+import { clearAllOperations, setOperationPrincipal, getPendingOperations, runTrackedOperation, reloadPersistedOperations, verifyPendingOperation, runPublicTrackedOperation } from "@/api/idempotency";
 
 beforeEach(() => { setOperationPrincipal("g03-test"); clearAllOperations(); });
 afterEach(() => { clearAllOperations(); setOperationPrincipal("anonymous"); });
@@ -37,5 +37,34 @@ describe("G03 stable mutation identity", () => {
     expect(getPendingOperations()).toHaveLength(0);
     setOperationPrincipal("g03-test");
     expect(getPendingOperations()).toHaveLength(1);
+  });
+});
+
+describe("G03 recovery and public checkout", () => {
+  it("requires the exact durable terminal record before clearing an uncertain operation", async () => {
+    const execute = vi.fn().mockRejectedValue({ code: "NETWORK_ERROR" });
+    await expect(runTrackedOperation("payments.collect", "order-1", execute)).rejects.toBeTruthy();
+    const entry = getPendingOperations()[0];
+    const client = { get: vi.fn().mockResolvedValue({ ok: true, data: { scope: entry.scope, key: entry.key, status: "UNKNOWN_OUTCOME", classification: "MANUAL_REVIEW_REQUIRED" } }) };
+    expect(await verifyPendingOperation(client, entry)).toMatchObject({ terminal: false });
+    expect(getPendingOperations()).toHaveLength(1);
+    client.get.mockResolvedValue({ ok: true, data: { scope: entry.scope, key: "wrong", status: "COMPLETED", classification: "CONFIRMED_COMPLETED" } });
+    await expect(verifyPendingOperation(client, entry)).rejects.toMatchObject({ code: "INVALID_API_ENVELOPE" });
+    expect(getPendingOperations()).toHaveLength(1);
+    client.get.mockResolvedValue({ ok: true, data: { scope: entry.scope, key: entry.key, status: "COMPLETED", classification: "CONFIRMED_COMPLETED" } });
+    expect(await verifyPendingOperation(client, entry)).toMatchObject({ terminal: true });
+    expect(getPendingOperations()).toHaveLength(0);
+  });
+  it("blocks uncertain public checkout across employee switches and stores no request body", async () => {
+    const slot = "caffee_404_public_op:" + encodeURIComponent(JSON.stringify(["public-orders.create", "test"]));
+    globalThis.localStorage.removeItem(slot);
+    try {
+      const execute = vi.fn().mockRejectedValue({ code: "NETWORK_ERROR" });
+      await expect(runPublicTrackedOperation("public-orders.create", "test", execute)).rejects.toBeTruthy();
+      expect(Object.keys(JSON.parse(globalThis.localStorage.getItem(slot))).sort()).toEqual(["createdAt", "key"]);
+      setOperationPrincipal("g03-other");
+      await expect(runPublicTrackedOperation("public-orders.create", "test", execute)).rejects.toMatchObject({ unknownOutcome: true });
+      expect(execute).toHaveBeenCalledTimes(1);
+    } finally { globalThis.localStorage.removeItem(slot); }
   });
 });

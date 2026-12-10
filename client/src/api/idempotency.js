@@ -322,11 +322,22 @@ export async function runTrackedOperation(scope, intentId, execute) {
     // Read durable evidence from other tabs before creating a new intent.
     if (getOperationStorageMode() === "localStorage") hydrateFromStorage(principal);
     const prior = attempts.get(resolveLogicalId(scope, intentId));
+    const legacy = [...attempts.values()].find((entry) => entry.scope !== scope &&
+      canonicalRecoveryScope(entry.scope) === scope && !TERMINAL_STATES.has(entry.state));
+    if (legacy) throw operationError("UNKNOWN_OPERATION_OUTCOME", "توجد عملية سابقة معلقة من النسخة القديمة؛ تحقق منها أولاً", true);
     if (prior && [OPERATION_STATES.SUBMITTING, OPERATION_STATES.PROCESSING, OPERATION_STATES.UNKNOWN_OUTCOME].includes(prior.state)) {
       throw operationError("UNKNOWN_OPERATION_OUTCOME", "راجع نتيجة العملية السابقة قبل إعادة التنفيذ", true);
     }
     const key = beginOperation(scope, { intentId });
     setOperationState(key, OPERATION_STATES.SUBMITTING, { expectedEpoch: epoch });
+    // Never dispatch when the recovery identity could not be durably recorded.
+    try {
+      const store = globalThis.localStorage;
+      const saved = JSON.parse(store.getItem(storageKeyFor(principal)) || "{}")[resolveLogicalId(scope, intentId)];
+      if (saved?.key !== key || saved.state !== OPERATION_STATES.SUBMITTING) throw new Error("not persisted");
+    } catch {
+      throw operationError("OPERATION_STORAGE_UNAVAILABLE", "تعذر حفظ مفتاح العملية بأمان؛ لم يتم إرسال الطلب");
+    }
     try {
       const result = await execute(key);
       if (epoch !== principalEpoch) throw operationError("SESSION_CHANGED", "تغيرت الجلسة");
@@ -349,6 +360,120 @@ export async function runTrackedOperation(scope, intentId, execute) {
     const locks = globalThis.navigator?.locks;
     if (typeof locks?.request === "function") {
       return await locks.request("caffee_404_intent:" + slot, { ifAvailable: true }, (lock) => {
+        if (!lock) throw operationError("OPERATION_IN_PROGRESS", "العملية قيد التنفيذ في نافذة أخرى");
+        return perform();
+      });
+    }
+    return await perform();
+  } finally { activeIntents.delete(slot); }
+}
+
+
+const legacyScopes = Object.freeze({
+  "order:create":"orders.create", "order:add-items":"orders.append", "order:cancel-item":"orders.cancel-item",
+  "order:cancel":"orders.cancel", "order:ready":"orders.item-ready", "order:ready-all":"orders.ready-all",
+  "order:complete-takeaway":"orders.complete-takeaway", "payment:collect":"payments.collect",
+  "table:open":"tables.open-order", "table:add-items":"tables.add-items", "table:cancel":"tables.cancel-session",
+  "table:close":"tables.close-session", "table:reserve":"tables.reserve",
+  "table:release-reservation":"tables.release-reservation", "table:transfer":"tables.transfer", "table:void-item":"tables.void-item",
+  "drawer:open":"drawer.open", "drawer:in":"drawer.cash-in", "drawer:out":"drawer.cash-out", "drawer:close":"drawer.close",
+  "purchase:create":"purchases.create", "purchase:update":"purchases.update", "purchase:delete":"purchases.delete",
+  "purchase:split":"purchases.split", "purchase:register-item":"purchases.register-item", "purchase:register-many":"purchases.register-many",
+  "return:create":"purchase-returns.create", "return:void":"purchase-returns.void",
+  "material:create":"inventory.material", "material:delete":"inventory.material-delete", "material:withdraw":"inventory.withdraw",
+  "supplier:create":"suppliers.create", "supplier:archive":"suppliers.archive", "supplier:unarchive":"suppliers.unarchive",
+  "supplier:delete":"suppliers.delete", "supplier:entry":"suppliers.entry", "supplier:update-entry":"suppliers.update-entry",
+  "supplier:delete-entry":"suppliers.delete-entry",
+  "category:create":"products.category.create",
+  "category:update":"products.category.update",
+  "product:create":"products.product.create",
+  "product:update":"products.product.update",
+  "product:bulk-update":"products.bulk.update",
+  "product:import-catalog":"products.catalog.import",
+  "product:create-type":"products.type.create",
+  "product:update-type":"products.type.update",
+  "product:delete-type":"products.type.delete",
+  "product:create-size":"products.size.create",
+  "product:update-size":"products.size.update",
+  "product:delete-size":"products.size.delete",
+  "product:delete":"products.product.delete",
+  "product:create-addon":"products.addon.create",
+  "product:create-central-addon":"products.central-addon.create",
+  "product:update-addon":"products.addon.update",
+  "product:delete-addon":"products.addon.delete",
+  "product:toggle-availability":"products.product.toggle-availability",
+  "product:emergency-swap":"products.recipe.emergency-swap",
+  "product:replace-recipe":"products.recipe.replace"
+});
+export function canonicalRecoveryScope(scope) {
+  const alias = Object.keys(legacyScopes).sort((a,b) => b.length - a.length)
+    .find((name) => scope === name || scope.startsWith(name + ":"));
+  return alias ? legacyScopes[alias] : scope;
+}
+
+// A status query is not permission to resubmit. Only the exact owner's durable
+// terminal record, with the matching identity and proven classification, clears a slot.
+export async function verifyPendingOperation(client, entry) {
+  const epoch = principalEpoch;
+  if (activePrincipalId === "anonymous" || !getPendingOperations().some((op) => op.key === entry.key && op.scope === entry.scope)) {
+    throw operationError("SESSION_CHANGED", "العملية غير متاحة للحساب الحالي");
+  }
+  const scope = canonicalRecoveryScope(entry.scope);
+  const envelope = await fetchOperationRecoveryStatus(client, { scope, key: entry.key });
+  if (epoch !== principalEpoch) throw operationError("SESSION_CHANGED", "تغيرت الجلسة");
+  const data = envelope?.ok === true ? envelope.data : null;
+  if (!data || data.scope !== scope || data.key !== entry.key) {
+    throw operationError("INVALID_API_ENVELOPE", "لم يتم تأكيد هوية العملية");
+  }
+  const terminal = (data.status === "COMPLETED" && data.classification === "CONFIRMED_COMPLETED") ||
+    (data.status === "FAILED" && data.classification === "CONFIRMED_ROLLED_BACK");
+  // Do not release an active in-memory invocation, even if the server is already terminal.
+  const isActive = [...activeIntents].some((slot) => {
+    if (!slot.startsWith("[")) return false;
+    const [principal, activeScope, intentId] = JSON.parse(slot);
+    return principal === activePrincipalId && activeScope === entry.scope &&
+      resolveLogicalId(activeScope, intentId) === entry.logicalId;
+  });
+  if (terminal && !isActive) releaseFailedOperationKey(entry.key, { expectedEpoch: epoch });
+  return { classification: data.classification, terminal: terminal && !isActive };
+}
+
+// Public checkout belongs to the browser, not to a logged-in employee. No
+// customer phone, request payload or token is persisted in this operation store.
+export async function runPublicTrackedOperation(scope, intentId, execute) {
+  const slot = "caffee_404_public_op:" + encodeURIComponent(JSON.stringify([scope, intentId]));
+  if (activeIntents.has(slot)) throw operationError("OPERATION_IN_PROGRESS", "العملية قيد التنفيذ");
+  activeIntents.add(slot);
+  const perform = async () => {
+    let store;
+    let key;
+    try {
+      store = globalThis.localStorage;
+      if (store.getItem(slot)) throw operationError("UNKNOWN_OPERATION_OUTCOME", "راجع طلبك السابق من سجل الطلبات أو تواصل مع الكافيه قبل إعادة الإرسال", true);
+      key = randomKey();
+      store.setItem(slot, JSON.stringify({ key, createdAt: Date.now() }));
+      if (JSON.parse(store.getItem(slot) || "{}").key !== key) throw new Error("not persisted");
+    } catch (error) {
+      if (error?.normalizedApiError) throw error;
+      throw operationError("OPERATION_STORAGE_UNAVAILABLE", "تعذر حفظ مفتاح الطلب؛ لم يتم إرساله");
+    }
+    try {
+      const result = await execute(key);
+      if (JSON.parse(store.getItem(slot) || "{}").key === key) store.removeItem(slot);
+      return result;
+    } catch (error) {
+      const code = error?.code || error?.response?.data?.error?.code;
+      const status = error?.status ?? error?.response?.status;
+      const definite = !error?.unknownOutcome && (["OPERATION_PREVIOUSLY_FAILED", "VALIDATION_ERROR"].includes(code) ||
+        ([400, 401, 403, 404, 422].includes(status) && !["UNKNOWN_OPERATION_OUTCOME", "OPERATION_IN_PROGRESS"].includes(code)));
+      if (definite && JSON.parse(store.getItem(slot) || "{}").key === key) store.removeItem(slot);
+      throw error;
+    }
+  };
+  try {
+    const locks = globalThis.navigator?.locks;
+    if (typeof locks?.request === "function") {
+      return await locks.request(slot, { ifAvailable: true }, (lock) => {
         if (!lock) throw operationError("OPERATION_IN_PROGRESS", "العملية قيد التنفيذ في نافذة أخرى");
         return perform();
       });

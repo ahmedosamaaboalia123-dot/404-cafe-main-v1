@@ -16,13 +16,13 @@ export const PUBLIC_ORDER_ENDPOINTS = Object.freeze({
   history: "/customer/orders",
 });
 export const customerOrdersApi = {
-  checkout: async (body, key, config = {}) => unwrapData(await v1Client.post(PUBLIC_ORDER_ENDPOINTS.create, body, { ...config, headers: { ...operationHeaders({ idempotencyKey: key }), ...config.headers } })),
-  lookup: async (body) => unwrapData(await v1Client.post(PUBLIC_ORDER_ENDPOINTS.lookup, body)),
-  tracking: async (number, token) => unwrapData(await v1Client.get(PUBLIC_ORDER_ENDPOINTS.tracking(number), { headers: readHeaders(token) })),
-  addItems: async (number, body, token, key) => unwrapData(await v1Client.post(PUBLIC_ORDER_ENDPOINTS.items(number), body, { headers: actionHeaders(token, key) })),
-  cancel: async (number, body, token, key) => unwrapData(await v1Client.post(PUBLIC_ORDER_ENDPOINTS.cancellation(number), body, { headers: actionHeaders(token, key) })),
-  receive: async (number, body, token, key) => unwrapData(await v1Client.post(PUBLIC_ORDER_ENDPOINTS.receive(number), body, { headers: actionHeaders(token, key) })),
-  review: async (number, body, token, key) => unwrapData(await v1Client.post(PUBLIC_ORDER_ENDPOINTS.reviews(number), body, { headers: actionHeaders(token, key) })),
-  createAccessSession: async (body, key) => unwrapData(await v1Client.post(PUBLIC_ORDER_ENDPOINTS.accessSessions, body, { headers: operationHeaders({ idempotencyKey: key }) })),
-  history: async (params, sessionToken) => unwrapData(await v1Client.get(PUBLIC_ORDER_ENDPOINTS.history, { params: normalizePageParams(params), headers: { "X-Customer-Session": sessionToken } })),
+  checkout: async (body, key, config = {}) => unwrapData(await v1Client.post(PUBLIC_ORDER_ENDPOINTS.create, body, { ...config, skipAdminAuth: true, headers: { ...config.headers, ...operationHeaders({ idempotencyKey: key }) } })),
+  lookup: async (body) => unwrapData(await v1Client.post(PUBLIC_ORDER_ENDPOINTS.lookup, body, { skipAdminAuth: true })),
+  tracking: async (number, token) => unwrapData(await v1Client.get(PUBLIC_ORDER_ENDPOINTS.tracking(number), { skipAdminAuth: true, headers: readHeaders(token) })),
+  addItems: async (number, body, token, key) => unwrapData(await v1Client.post(PUBLIC_ORDER_ENDPOINTS.items(number), body, { skipAdminAuth: true, headers: actionHeaders(token, key) })),
+  cancel: async (number, body, token, key) => unwrapData(await v1Client.post(PUBLIC_ORDER_ENDPOINTS.cancellation(number), body, { skipAdminAuth: true, headers: actionHeaders(token, key) })),
+  receive: async (number, body, token, key) => unwrapData(await v1Client.post(PUBLIC_ORDER_ENDPOINTS.receive(number), body, { skipAdminAuth: true, headers: actionHeaders(token, key) })),
+  review: async (number, body, token, key) => unwrapData(await v1Client.post(PUBLIC_ORDER_ENDPOINTS.reviews(number), body, { skipAdminAuth: true, headers: actionHeaders(token, key) })),
+  createAccessSession: async (body, key) => unwrapData(await v1Client.post(PUBLIC_ORDER_ENDPOINTS.accessSessions, body, { skipAdminAuth: true, headers: operationHeaders({ idempotencyKey: key }) })),
+  history: async (params, sessionToken) => unwrapData(await v1Client.get(PUBLIC_ORDER_ENDPOINTS.history, { skipAdminAuth: true, params: normalizePageParams(params), headers: { "X-Customer-Session": sessionToken } })),
 };

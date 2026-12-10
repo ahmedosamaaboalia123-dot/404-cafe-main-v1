@@ -14,6 +14,7 @@ import { initCrossTabSync } from "../../shared/utils/crossTabSync";
 import { disconnectAdminSocket } from "../../services/realtime";
 import { useAuthStore } from "../../store/authStore";
 import { appConfig } from "../../app/config";
+import PendingOperationsPanel from "./components/PendingOperationsPanel";
 
 function LayoutAdmin() {
     const location = useLocation();
@@ -115,6 +116,7 @@ function LayoutAdmin() {
                 )}
             >
                 {/* HSB-S01 & HSB-S04 & Rule 3: Isolated Content Error Boundary and Dedicated Granular Suspense */}
+                <PendingOperationsPanel />
                 <ContentErrorBoundary key={location.pathname}>
                     <Suspense fallback={<ContentSkeletonLoader />}>
                         <Outlet />
