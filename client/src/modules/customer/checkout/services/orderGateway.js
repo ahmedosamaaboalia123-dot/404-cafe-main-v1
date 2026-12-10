@@ -1,4 +1,5 @@
 import apiClient from "@/services/apiClient";
+import { runPublicTrackedOperation } from "@/api/idempotency";
 import { endpoints } from "@/services/endpoints";
 import { customerOrdersApi } from "@/modules/customer/api/customerOrders.api";
 import { customerStorage } from "@/modules/customer/services/customerStorage";
@@ -65,12 +66,13 @@ export function buildPublicOrderPayload({ fulfillmentType, customer, items }) {
   return { channel: "CUSTOMER_WEB", fulfillmentType, customer: { name: customer.name.trim(), phone: customer.phone.trim() }, deliveryAddress, items: (items || []).map((item) => ({ productId: String(item.originalId || item.productId || item.id), productSizeId: String(item.productSizeId || item.customizations?.sizeId), quantity: Number(item.quantity) || 1 })) };
 }
 
-export async function createPublicOrder(input, idempotencyKey = makeIdempotencyKey()) {
-  const payload = await apiClient.post(endpoints.publicOrders.create, buildPublicOrderPayload(input), {
-    headers: { "Idempotency-Key": idempotencyKey },
+export async function createPublicOrder(input) {
+  return runPublicTrackedOperation("legacy-public-orders.create", "checkout", async (key) => {
+    const payload = await apiClient.post(endpoints.publicOrders.create, buildPublicOrderPayload(input), {
+      headers: { "Idempotency-Key": key },
+    });
+    return payload?.data ?? payload;
   });
-  // apiClient unwraps response.data -> { success, data }; return the real order.
-  return payload?.data ?? payload;
 }
 export const isPublicOrdersApiEnabled = () => true;
 export async function getPublicOrderTracking(code, token) {
@@ -115,12 +117,10 @@ const normalizeV1Item = (item) => ({
 });
 
 export async function createV1PublicOrder(
-  { fulfillmentType, customer, items, address },
-  idempotencyKey = makeIdempotencyKey()
+  { fulfillmentType, customer, items, address }
 ) {
-  const payload = await apiClient.post(
-    endpoints.v1.publicOrders.create,
-    {
+  return runPublicTrackedOperation("public-orders.create", "checkout", async (key) => {
+    const result = await customerOrdersApi.checkout({
       fulfillmentType,
       customer: {
         name: String(customer.name || "").trim(),
@@ -128,24 +128,17 @@ export async function createV1PublicOrder(
         ...(address ? { address: String(address) } : {}),
       },
       items: items.map(normalizeV1Item),
-    },
-    { headers: { "Idempotency-Key": idempotencyKey } }
-  );
-  return payload?.data ?? payload;
+    }, key);
+    if (!result?.order?.publicOrderNumber || !result?.tracking?.trackingReadToken ||
+      !result?.tracking?.orderActionToken || [result.tracking.trackingReadToken, result.tracking.orderActionToken].includes("[REDACTED]")) {
+      throw new Error("Unconfirmed checkout response");
+    }
+    customerStorage.saveOrderAccess(result.order.publicOrderNumber, result.tracking);
+    return result;
+  });
 }
 
 export const normalizeCustomerAddress = (customer = {}) => [customer.city, customer.area, customer.street, customer.building && `مبنى ${customer.building}`, customer.floor, customer.landmark].filter(Boolean).join("، ");
-
-const v1TrackingHeaders = (readToken) => ({
-  headers: readToken ? { "X-Tracking-Read-Token": readToken } : {},
-});
-
-const v1ActionHeaders = (actionToken, idempotencyKey) => ({
-  headers: {
-    ...(actionToken ? { "X-Order-Action-Token": actionToken } : {}),
-    ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
-  },
-});
 
 export async function getV1OrderTracking(orderNumber, readToken) {
   return customerOrdersApi.tracking(orderNumber, readToken);
@@ -156,32 +149,17 @@ export async function lookupV1Order({ orderNumber, phone }) {
 }
 
 export async function addV1OrderItems(orderNumber, actionToken, { items, expectedVersion }) {
-  const payload = await apiClient.post(
-    endpoints.v1.publicOrders.items(orderNumber),
-    { items: items.map(normalizeV1Item), expectedVersion },
-    v1ActionHeaders(actionToken, makeIdempotencyKey())
-  );
-  return payload?.data ?? payload;
+  return customerOrdersApi.addItems(orderNumber, { items: items.map(normalizeV1Item), expectedVersion }, actionToken);
 }
 
 export async function requestV1OrderCancellation(orderNumber, actionToken, { reason, expectedVersion }) {
-  const payload = await apiClient.post(
-    endpoints.v1.publicOrders.cancel(orderNumber),
-    { reason, expectedVersion },
-    v1ActionHeaders(actionToken, makeIdempotencyKey())
-  );
-  return payload?.data ?? payload;
+  return customerOrdersApi.cancel(orderNumber, { reason, expectedVersion }, actionToken);
 }
 
 export async function confirmV1OrderReceipt(orderNumber, actionToken, expectedVersion) {
-  const payload = await apiClient.post(
-    endpoints.v1.publicOrders.receive(orderNumber),
-    { expectedVersion },
-    v1ActionHeaders(actionToken, makeIdempotencyKey())
-  );
-  return payload?.data ?? payload;
+  return customerOrdersApi.receive(orderNumber, { expectedVersion }, actionToken);
 }
 
-export async function submitV1PublicReview(orderNumber, actionToken, body) { return customerOrdersApi.review(orderNumber, body, actionToken, makeIdempotencyKey()); }
+export async function submitV1PublicReview(orderNumber, actionToken, body) { return customerOrdersApi.review(orderNumber, body, actionToken); }
 export async function createV1CustomerAccessSession(orderNumber, orderActionToken) { const result = await customerOrdersApi.createAccessSession({ orderNumber, orderActionToken }, makeIdempotencyKey()); customerStorage.saveAccessSession(result); return result; }
 export async function listV1CustomerHistory(page = 1) { const session = customerStorage.loadAccessSession(); if (!session?.customerAccessToken) return { items: [], pageMeta: {} }; return customerOrdersApi.history({ page, limit: 10 }, session.customerAccessToken); }

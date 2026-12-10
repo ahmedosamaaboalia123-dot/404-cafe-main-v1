@@ -2,12 +2,15 @@ import { Router } from 'express';
 import { asyncHandler } from '../../platform/http/async-handler.js';
 import { idempotentAsyncHandler } from '../../platform/http/idempotent-handler.js';
 import { validate } from '../../platform/http/validate.middleware.js';
-import { createPublicGuards } from './customer-experience.middleware.js';
+import { sendSuccess } from '../../platform/http/response.js';
+import { inspectCheckoutRecovery } from './checkout-recovery.js';
+import { lookupRateLimiter, createPublicGuards } from './customer-experience.middleware.js';
 import { createCustomerExperienceController } from './customer-experience.controller.js';
 import {
   accessSessionBody,
   cancellationBody,
   checkoutBody,
+  checkoutRecoveryBody,
   historyQuery,
   lookupBody,
   orderNumberParams,
@@ -23,7 +26,18 @@ export function createCustomerExperienceRouter(d) {
   r.post(
     '/public-orders',
     validate({ body: checkoutBody }),
-    idempotentAsyncHandler('public-orders.create', c.checkout, { publicActor: true })
+    idempotentAsyncHandler('public-orders.create', c.checkout, {
+      publicActor: true,
+      extractResourceRefs: (payload) => ({ publicOrderNumber: payload?.data?.order?.publicOrderNumber ?? null })
+    })
+  );
+  r.post('/public-orders/checkout-status',
+    validate({ body: checkoutRecoveryBody }),
+    asyncHandler(async (req, res) => {
+      lookupRateLimiter.check('checkout-status:' + (req.ip ?? 'unknown'));
+      res.set('Cache-Control', 'no-store');
+      return sendSuccess(res, await inspectCheckoutRecovery(req.validated.body, d.serviceContext));
+    })
   );
   r.post('/public-orders/lookup', validate({ body: lookupBody }), asyncHandler(c.lookup));
   r.get(

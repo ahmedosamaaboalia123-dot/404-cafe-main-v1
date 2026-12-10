@@ -1,5 +1,5 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
-import { clearAllOperations, setOperationPrincipal, getPendingOperations, runTrackedOperation, reloadPersistedOperations, verifyPendingOperation, runPublicTrackedOperation } from "@/api/idempotency";
+import { clearAllOperations, setOperationPrincipal, getPendingOperations, runTrackedOperation, reloadPersistedOperations, verifyPendingOperation, runPublicTrackedOperation, verifyPublicTrackedOperation } from "@/api/idempotency";
 
 beforeEach(() => { setOperationPrincipal("g03-test"); clearAllOperations(); });
 afterEach(() => { clearAllOperations(); setOperationPrincipal("anonymous"); });
@@ -67,4 +67,26 @@ describe("G03 recovery and public checkout", () => {
       expect(execute).toHaveBeenCalledTimes(1);
     } finally { globalThis.localStorage.removeItem(slot); }
   });
+});
+
+it("keeps an uncertain public operation until rollback or explicit completion acknowledgement", async () => {
+  const slot = "caffee_404_public_op:" + encodeURIComponent(JSON.stringify(["public-orders.create", "recovery-test"]));
+  globalThis.localStorage.removeItem(slot);
+  try {
+    await expect(runPublicTrackedOperation("public-orders.create", "recovery-test", async () => { throw new Error("lost"); })).rejects.toBeTruthy();
+    const inspect = vi.fn().mockResolvedValue({ status: "UNKNOWN_OUTCOME" });
+    expect(await verifyPublicTrackedOperation("public-orders.create", "recovery-test", inspect)).toMatchObject({ cleared: false });
+    inspect.mockResolvedValue({ status: "COMPLETED", classification: "CONFIRMED_COMPLETED", orderNumber: "P-123" });
+    expect(await verifyPublicTrackedOperation("public-orders.create", "recovery-test", inspect)).toMatchObject({ cleared: false, orderNumber: "P-123" });
+    expect(await verifyPublicTrackedOperation("public-orders.create", "recovery-test", inspect, { acknowledgeCompleted: true })).toMatchObject({ cleared: true });
+    expect(globalThis.localStorage.getItem(slot)).toBeNull();
+  } finally { globalThis.localStorage.removeItem(slot); }
+});
+
+it("retains unclassified 409 errors instead of assuming rollback", async () => {
+  const execute = vi.fn().mockRejectedValue({ status: 409, code: "UNCLASSIFIED_CONFLICT" });
+  await expect(runTrackedOperation("payments.collect", "order-2", execute)).rejects.toBeTruthy();
+  expect(getPendingOperations()).toHaveLength(1);
+  await expect(runTrackedOperation("payments.collect", "order-2", execute)).rejects.toMatchObject({ unknownOutcome: true });
+  expect(execute).toHaveBeenCalledTimes(1);
 });

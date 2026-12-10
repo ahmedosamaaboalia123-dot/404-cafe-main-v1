@@ -3,6 +3,8 @@ import { Bike, MapPin, PackageCheck, Phone, UserRound, X } from "lucide-react";
 import { z } from "zod";
 import { ORDER_FULFILLMENT } from "../services/orderGateway";
 import { getCustomerProfile, saveCustomerProfile } from "../services/checkoutCustomerService";
+import { hasPendingPublicOperation, verifyPublicTrackedOperation } from "@/api/idempotency";
+import { customerOrdersApi } from "@/modules/customer/api/customerOrders.api";
 import { customerStorage } from "../../services/customerStorage";
 import "../styles/Checkout.css";
 
@@ -46,6 +48,25 @@ export default function OrderCheckoutModal({ isOpen, items = [], onClose, onSubm
   const [errors, setErrors] = useState({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
+  const [recoveredOrder, setRecoveredOrder] = useState(null);
+  const checkPreviousCheckout = async (acknowledgeCompleted = false) => {
+    if (!/^01\d{9}$/.test(customer.phone.trim())) {
+      setSubmitError("أدخل رقم الهاتف المستخدم في الطلب السابق");
+      return;
+    }
+    setIsSubmitting(true);
+    try {
+      const result = await verifyPublicTrackedOperation("public-orders.create", "checkout",
+        (key) => customerOrdersApi.checkoutStatus(customer.phone.trim(), key), { acknowledgeCompleted });
+      setRecoveredOrder(result.status === "COMPLETED" && !result.cleared ? (result.orderNumber || "confirmed") : null);
+      setSubmitError(result.status === "COMPLETED"
+        ? "تم تأكيد الطلب السابق." + (result.orderNumber ? " رقم الطلب: " + result.orderNumber : " تواصل مع الكافيه لمعرفة رقم الطلب.") + " لا ترسل نفس الطلب مرة أخرى."
+        : result.cleared ? "ثبت عدم تنفيذ الطلب السابق؛ يمكنك إرسال طلب جديد."
+        : "لم يتم تأكيد النتيجة؛ لا تعِد إرسال الطلب وتواصل مع الكافيه.");
+    } catch {
+      setSubmitError("تعذر التحقق؛ لا تعِد إرسال الطلب.");
+    } finally { setIsSubmitting(false); }
+  };
 
   // Prefill name + phone from the saved customer profile when the modal opens,
   // so the customer's last-used details are ready without re-typing.
@@ -112,8 +133,8 @@ export default function OrderCheckoutModal({ isOpen, items = [], onClose, onSubm
       const code = error?.response?.data?.error?.code || error?.code;
       const timedOut = code === "ECONNABORTED" || /timeout/i.test(String(error?.message || ""));
       setSubmitError(
-        timedOut
-          ? "انتهت مهلة الاتصال، تأكد من الإنترنت وحاول مرة أخرى"
+        error?.unknownOutcome || timedOut
+          ? "نتيجة الطلب غير مؤكدة؛ تحقق من الطلب السابق قبل إعادة الإرسال"
           : error?.response?.data?.error?.messageAr ||
             error?.message ||
             "تعذر تأكيد الطلب، راجع البيانات وحاول مرة أخرى"
@@ -181,8 +202,14 @@ export default function OrderCheckoutModal({ isOpen, items = [], onClose, onSubm
 
         <footer className="checkout-footer">
           {submitError && <p className="checkout-submit-error" role="alert">{submitError}</p>}
+          {!addToExistingOrder && hasPendingPublicOperation("public-orders.create", "checkout") && (
+            <button type="button" disabled={isSubmitting} onClick={() => checkPreviousCheckout(false)} style={{ minHeight: 44 }}>تحقق من حالة الطلب السابق</button>
+          )}
+          {!addToExistingOrder && recoveredOrder && (
+            <button type="button" disabled={isSubmitting} onClick={() => checkPreviousCheckout(true)} style={{ minHeight: 44 }}>أقر بأن الطلب السابق تم تنفيذه، وأريد بدء طلب مختلف</button>
+          )}
           <div className="checkout-total"><span>الإجمالي</span><strong>{total} ج.م</strong></div>
-          <button type="button" className="checkout-primary-btn" disabled={isSubmitting} onClick={handleSubmit}>
+          <button type="button" className="checkout-primary-btn" disabled={isSubmitting || (!addToExistingOrder && hasPendingPublicOperation("public-orders.create", "checkout"))} onClick={handleSubmit}>
             {isSubmitting ? "جاري الحفظ..." : addToExistingOrder ? "إضافة المنتجات للطلب" : "تأكيد وإنشاء الطلب"}
           </button>
         </footer>

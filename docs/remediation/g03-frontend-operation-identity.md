@@ -26,3 +26,7 @@ CI: https://github.com/ahmedosamaaboalia123-dot/404-cafe-main-v1/actions/runs/48
 | Full backend lint | 618 pre-existing errors |
 
 Status: implemented and scoped tests passed, not full release approval. Public recovery is manual; direct legacy gateway and unprotected endpoint call sites have not been exhaustively verified; multi-browser duplicate intent and atomic cross-tab storage without Web Locks are not guaranteed. Resource-less operations intentionally permit one unresolved slot per scope/browser or employee. Some non-idempotent routes may require manual domain reconciliation. Current-permission authorization on the recovery endpoint remains assigned to G11. The 37 baseline frontend failures and backend lint remain open. No production migration, deployment, or main merge.
+
+## G03 continuation
+
+Added capability-based checkout status (original phone + UUID v4 key, fixed scope, no token replay), explicit completed-order acknowledgement, conservative rollback classification, public append/cancel/receive/review durable keys, preparation and table proposal fallback tracking, and principal-wide Web Locks serialization. Same-key server dedup remains G02; independent browser instances cannot infer that two separately created intents represent the same real-world purchase. Public action status recovery and full legacy call-site inventory remain open. No production deploy. CI pending for this revision.

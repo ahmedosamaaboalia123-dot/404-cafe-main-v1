@@ -79,3 +79,9 @@ export const historyQuery = z
     limit: z.coerce.number().int().min(1).max(10).default(10)
   })
   .strict();
+
+// Only cryptographically generated UUID v4 checkout keys are eligible for public status recovery.
+export const checkoutRecoveryBody = z.object({
+  phone: z.string().trim().min(7).max(30),
+  recoveryToken: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i)
+}).strict();

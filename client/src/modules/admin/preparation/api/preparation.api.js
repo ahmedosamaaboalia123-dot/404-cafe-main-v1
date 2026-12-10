@@ -1,5 +1,5 @@
 import { unwrapData } from "@/api/envelope";
-import { operationHeaders } from "@/api/idempotency";
+import { operationHeaders, runTrackedOperation } from "@/api/idempotency";
 import { normalizePageParams } from "@/api/pagination";
 import { v1Client } from "@/api/v1Client";
 
@@ -17,11 +17,6 @@ export const PREPARATION_ENDPOINTS = Object.freeze({
   stationToken: "/preparation/stations/token",
   batchSummary: "/preparation/batch-summary",
 });
-
-const makeKdsKey = (prefix, idempotencyKey) =>
-  idempotencyKey ||
-  globalThis.crypto?.randomUUID?.() ||
-  `kds-${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 
 export const preparationApi = {
   async getDashboard() {
@@ -41,35 +36,23 @@ export const preparationApi = {
   },
 
   async markItemReady(itemId, body = {}, idempotencyKey) {
-    return unwrapData(
-      await v1Client.post(PREPARATION_ENDPOINTS.markItemReady(itemId), body, {
-        headers: operationHeaders({ idempotencyKey: makeKdsKey("item-ready", idempotencyKey) }),
-      })
-    );
+    const send = async (key) => unwrapData(await v1Client.post(PREPARATION_ENDPOINTS.markItemReady(itemId), body, { headers: operationHeaders({ idempotencyKey: key }) }));
+    return idempotencyKey ? send(idempotencyKey) : runTrackedOperation("orders.item-ready", String(itemId), send);
   },
 
   async markWholeReady(orderId, body = {}, idempotencyKey) {
-    return unwrapData(
-      await v1Client.post(PREPARATION_ENDPOINTS.markWholeReady(orderId), body, {
-        headers: operationHeaders({ idempotencyKey: makeKdsKey("whole-ready", idempotencyKey) }),
-      })
-    );
+    const send = async (key) => unwrapData(await v1Client.post(PREPARATION_ENDPOINTS.markWholeReady(orderId), body, { headers: operationHeaders({ idempotencyKey: key }) }));
+    return idempotencyKey ? send(idempotencyKey) : runTrackedOperation("orders.ready-all", String(orderId), send);
   },
 
   async revertItemReady(itemId, body = {}, idempotencyKey) {
-    return unwrapData(
-      await v1Client.post(PREPARATION_ENDPOINTS.revertItemReady(itemId), body, {
-        headers: operationHeaders({ idempotencyKey: makeKdsKey("item-revert", idempotencyKey) }),
-      })
-    );
+    const send = async (key) => unwrapData(await v1Client.post(PREPARATION_ENDPOINTS.revertItemReady(itemId), body, { headers: operationHeaders({ idempotencyKey: key }) }));
+    return idempotencyKey ? send(idempotencyKey) : runTrackedOperation("orders.item-revert", String(itemId), send);
   },
 
   async revertWholeReady(orderId, body = {}, idempotencyKey) {
-    return unwrapData(
-      await v1Client.post(PREPARATION_ENDPOINTS.revertWholeReady(orderId), body, {
-        headers: operationHeaders({ idempotencyKey: makeKdsKey("whole-revert", idempotencyKey) }),
-      })
-    );
+    const send = async (key) => unwrapData(await v1Client.post(PREPARATION_ENDPOINTS.revertWholeReady(orderId), body, { headers: operationHeaders({ idempotencyKey: key }) }));
+    return idempotencyKey ? send(idempotencyKey) : runTrackedOperation("orders.revert", String(orderId), send);
   },
 
   async getBatchSummary(params = {}) {

@@ -347,10 +347,9 @@ export async function runTrackedOperation(scope, intentId, execute) {
       // G02 returns explicit uncertainty after possibly committed effects.
       const code = error?.code || error?.response?.data?.error?.code;
       const status = error?.status ?? error?.response?.status;
-      const uncertain = error?.unknownOutcome || ["UNKNOWN_OPERATION_OUTCOME", "OPERATION_IN_PROGRESS",
-        "OPERATION_OWNERSHIP_LOST", "OPERATION_ALREADY_COMPLETED", "IDEMPOTENCY_KEY_REUSED",
-        "REQUEST_TIMEOUT", "NETWORK_ERROR", "SESSION_CHANGED", "DUPLICATE_VALUE"].includes(code)
-        || !status || status >= 500 || ![400, 401, 403, 404, 409, 422].includes(status);
+      // Only explicit pre-execution rejection or server-confirmed rollback releases an intent.
+      const definite = ["OPERATION_PREVIOUSLY_FAILED", "VALIDATION_ERROR", "INVALID_REQUEST"].includes(code);
+      const uncertain = error?.unknownOutcome || !definite || !status || status >= 500;
       if (uncertain) markOperationUnknownOutcome(key, { expectedEpoch: epoch });
       else releaseFailedOperationKey(key, { expectedEpoch: epoch });
       throw error;
@@ -359,7 +358,7 @@ export async function runTrackedOperation(scope, intentId, execute) {
   try {
     const locks = globalThis.navigator?.locks;
     if (typeof locks?.request === "function") {
-      return await locks.request("caffee_404_intent:" + slot, { ifAvailable: true }, (lock) => {
+      return await locks.request("caffee_404_intent_principal:" + principal, { ifAvailable: true }, (lock) => {
         if (!lock) throw operationError("OPERATION_IN_PROGRESS", "العملية قيد التنفيذ في نافذة أخرى");
         return perform();
       });
@@ -415,6 +414,11 @@ export function canonicalRecoveryScope(scope) {
 // terminal record, with the matching identity and proven classification, clears a slot.
 export async function verifyPendingOperation(client, entry) {
   const epoch = principalEpoch;
+  const principal = activePrincipalId;
+  const locks = globalThis.navigator?.locks;
+  const verify = async () => {
+  if (epoch !== principalEpoch) throw operationError("SESSION_CHANGED", "تغيرت الجلسة");
+  if (getOperationStorageMode() === "localStorage") hydrateFromStorage(principal);
   if (activePrincipalId === "anonymous" || !getPendingOperations().some((op) => op.key === entry.key && op.scope === entry.scope)) {
     throw operationError("SESSION_CHANGED", "العملية غير متاحة للحساب الحالي");
   }
@@ -436,6 +440,14 @@ export async function verifyPendingOperation(client, entry) {
   });
   if (terminal && !isActive) releaseFailedOperationKey(entry.key, { expectedEpoch: epoch });
   return { classification: data.classification, terminal: terminal && !isActive };
+  };
+  if (typeof locks?.request === "function") {
+    return locks.request("caffee_404_intent_principal:" + principal, { ifAvailable: true }, (lock) => {
+      if (!lock) throw operationError("OPERATION_IN_PROGRESS", "عملية أخرى قيد التنفيذ");
+      return verify();
+    });
+  }
+  return verify();
 }
 
 // Public checkout belongs to the browser, not to a logged-in employee. No
@@ -450,7 +462,8 @@ export async function runPublicTrackedOperation(scope, intentId, execute) {
     try {
       store = globalThis.localStorage;
       if (store.getItem(slot)) throw operationError("UNKNOWN_OPERATION_OUTCOME", "راجع طلبك السابق من سجل الطلبات أو تواصل مع الكافيه قبل إعادة الإرسال", true);
-      key = randomKey();
+      key = globalThis.crypto?.randomUUID?.();
+      if (!key) throw new Error("secure random unavailable");
       store.setItem(slot, JSON.stringify({ key, createdAt: Date.now() }));
       if (JSON.parse(store.getItem(slot) || "{}").key !== key) throw new Error("not persisted");
     } catch (error) {
@@ -464,8 +477,8 @@ export async function runPublicTrackedOperation(scope, intentId, execute) {
     } catch (error) {
       const code = error?.code || error?.response?.data?.error?.code;
       const status = error?.status ?? error?.response?.status;
-      const definite = !error?.unknownOutcome && (["OPERATION_PREVIOUSLY_FAILED", "VALIDATION_ERROR"].includes(code) ||
-        ([400, 401, 403, 404, 422].includes(status) && !["UNKNOWN_OPERATION_OUTCOME", "OPERATION_IN_PROGRESS"].includes(code)));
+      const definite = !error?.unknownOutcome && status < 500 &&
+        ["OPERATION_PREVIOUSLY_FAILED", "VALIDATION_ERROR", "INVALID_REQUEST"].includes(code);
       if (definite && JSON.parse(store.getItem(slot) || "{}").key === key) store.removeItem(slot);
       throw error;
     }
@@ -480,4 +493,43 @@ export async function runPublicTrackedOperation(scope, intentId, execute) {
     }
     return await perform();
   } finally { activeIntents.delete(slot); }
+}
+
+
+// Status recovery is a read-only operation. A missing or mismatched record is
+// never proof of rollback. Completion stays blocked until explicitly acknowledged.
+export async function verifyPublicTrackedOperation(scope, intentId, inspect, { acknowledgeCompleted = false } = {}) {
+  const slot = "caffee_404_public_op:" + encodeURIComponent(JSON.stringify([scope, intentId]));
+  if (activeIntents.has(slot)) throw operationError("OPERATION_IN_PROGRESS", "العملية قيد التنفيذ");
+  activeIntents.add(slot);
+  const verify = async () => {
+    const store = globalThis.localStorage;
+    const saved = JSON.parse(store.getItem(slot) || "null");
+    if (!saved?.key) return { status: "NO_PENDING", cleared: false };
+    const result = await inspect(saved.key);
+    if (JSON.parse(store.getItem(slot) || "null")?.key !== saved.key) {
+      throw operationError("OPERATION_IN_PROGRESS", "تغيرت العملية المعلقة");
+    }
+    const rolledBack = result?.status === "FAILED" && result?.classification === "CONFIRMED_ROLLED_BACK";
+    const completed = result?.status === "COMPLETED" && result?.classification === "CONFIRMED_COMPLETED";
+    const cleared = rolledBack || (completed && acknowledgeCompleted);
+    if (cleared) store.removeItem(slot);
+    return { status: result?.status ?? "UNKNOWN_OUTCOME", classification: result?.classification, orderNumber: result?.orderNumber ?? null, cleared };
+  };
+  try {
+    const locks = globalThis.navigator?.locks;
+    if (typeof locks?.request === "function") {
+      return await locks.request(slot, { ifAvailable: true }, (lock) => {
+        if (!lock) throw operationError("OPERATION_IN_PROGRESS", "العملية قيد التنفيذ في نافذة أخرى");
+        return verify();
+      });
+    }
+    return await verify();
+  } finally { activeIntents.delete(slot); }
+}
+
+export function hasPendingPublicOperation(scope, intentId) {
+  try {
+    return Boolean(globalThis.localStorage.getItem("caffee_404_public_op:" + encodeURIComponent(JSON.stringify([scope, intentId]))));
+  } catch { return false; }
 }

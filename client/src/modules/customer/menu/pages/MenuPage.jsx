@@ -267,7 +267,7 @@ export default function MenuPage({ tableMode = false, tableNumberOverride, onTab
       const tracking = await customerOrdersApi.tracking(addToOrderNumber, access.trackingReadToken);
       const { resolveOrderItems } = await import("../../checkout/services/orderGateway");
       const bodyItems = await resolveOrderItems(checkoutData.items);
-      await customerOrdersApi.addItems(addToOrderNumber, { items: bodyItems, expectedVersion: Number(tracking.version ?? tracking.eventSequence ?? 0) || 0 }, access.orderActionToken, globalThis.crypto?.randomUUID?.() || String(Date.now()));
+      await customerOrdersApi.addItems(addToOrderNumber, { items: bodyItems, expectedVersion: Number(tracking.version ?? tracking.eventSequence ?? 0) || 0 }, access.orderActionToken);
       setIsCheckoutOpen(false); setCartItems([]); navigate(`/customer/orders/${encodeURIComponent(addToOrderNumber)}/track`); return;
     }
     const order = await createOrder.mutateAsync(checkoutData);

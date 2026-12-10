@@ -661,6 +661,10 @@
   },
   {
     "method": "POST",
+    "path": "/api/v1/public-orders/checkout-status"
+  },
+  {
+    "method": "POST",
     "path": "/api/v1/public-orders/lookup"
   },
   {

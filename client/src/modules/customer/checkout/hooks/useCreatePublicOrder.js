@@ -28,7 +28,8 @@ export function useCreatePublicOrder(options = {}) {
 
       const result = await runPublicTrackedOperation("public-orders.create", "checkout", async (key) => {
         const response = await customerOrdersApi.checkout(body, key, { timeout: API_TIMEOUT_MS });
-        if (!response?.order?.publicOrderNumber || !response?.tracking) {
+        if (!response?.order?.publicOrderNumber || !response?.tracking?.trackingReadToken ||
+          !response?.tracking?.orderActionToken || [response.tracking.trackingReadToken, response.tracking.orderActionToken].includes("[REDACTED]")) {
           throw new Error("Unconfirmed checkout response");
         }
         // Keep the operation pending until the order can be recovered from local history.
