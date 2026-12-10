@@ -94,17 +94,18 @@ function hydrateFromStorage(principalId = activePrincipalId) {
   }
 }
 
-function persistToStorage(principalId = activePrincipalId) {
+function persistToStorage(principalId = activePrincipalId, changedIds = null) {
   const { store } = resolvePersistentStorage();
   if (!store) return;
   try {
     const storageKey = storageKeyFor(principalId);
-    if (attempts.size === 0) {
-      store.removeItem(storageKey);
-      return;
+    const serialized = Object.create(null);
+    if (changedIds) {
+      Object.assign(serialized, JSON.parse(store.getItem(storageKey) || "{}"));
+      for (const logicalId of changedIds) delete serialized[logicalId];
     }
-    const serialized = {};
     for (const [logicalId, entry] of attempts.entries()) {
+      if (changedIds && !changedIds.includes(logicalId)) continue;
       // Persist ONLY minimal safe recovery metadata (never tokens, passwords, or request bodies)
       serialized[logicalId] = {
         scope: entry.scope,
@@ -116,7 +117,8 @@ function persistToStorage(principalId = activePrincipalId) {
         unknownOutcome: entry.state === OPERATION_STATES.UNKNOWN_OUTCOME,
       };
     }
-    store.setItem(storageKey, JSON.stringify(serialized));
+    if (Object.keys(serialized).length) store.setItem(storageKey, JSON.stringify(serialized));
+    else store.removeItem(storageKey);
   } catch {
     // Ignore storage quota/availability errors
   }
@@ -177,7 +179,7 @@ export function beginOperation(scope, suppliedKeyOrOptions) {
       resourceRef,
       unknownOutcome: false,
     });
-    persistToStorage();
+    persistToStorage(activePrincipalId, [logicalId]);
   }
   return attempts.get(logicalId).key;
 }
@@ -186,12 +188,14 @@ export function setOperationState(scopeOrKey, nextState, { expectedEpoch } = {})
   if (expectedEpoch !== undefined && expectedEpoch !== principalEpoch) return false;
   if (!scopeOrKey || !nextState) return false;
   let updated = false;
+  const changedIds = [];
   const now = Date.now();
   const apply = (entry) => {
     entry.state = nextState;
     entry.updatedAt = now;
     entry.unknownOutcome = nextState === OPERATION_STATES.UNKNOWN_OUTCOME;
     updated = true;
+    changedIds.push(entry.logicalId);
   };
   if (attempts.has(scopeOrKey)) {
     apply(attempts.get(scopeOrKey));
@@ -200,7 +204,7 @@ export function setOperationState(scopeOrKey, nextState, { expectedEpoch } = {})
       if (entry.key === scopeOrKey) apply(entry);
     }
   }
-  if (updated) persistToStorage();
+  if (updated) persistToStorage(activePrincipalId, changedIds);
   return updated;
 }
 
@@ -244,21 +248,21 @@ export function reloadPersistedOperations() {
 export function finishOperation(scope, intentId) {
   const logicalId = resolveLogicalId(scope, intentId);
   if (attempts.delete(logicalId)) {
-    persistToStorage();
+    persistToStorage(activePrincipalId, [logicalId]);
   }
 }
 
 export function releaseFailedOperationKey(key, { expectedEpoch } = {}) {
   if (expectedEpoch !== undefined && expectedEpoch !== principalEpoch) return;
   if (!key) return;
-  let deleted = false;
+  const deletedIds = [];
   for (const [logicalId, entry] of attempts) {
     if (entry.key === key) {
       attempts.delete(logicalId);
-      deleted = true;
+      deletedIds.push(logicalId);
     }
   }
-  if (deleted) persistToStorage();
+  if (deletedIds.length) persistToStorage(activePrincipalId, deletedIds);
 }
 
 export function clearAllOperations() {
@@ -289,4 +293,66 @@ export function withExpectedVersion(body = {}, expectedVersion) {
 export async function fetchOperationRecoveryStatus(client, { scope, key }) {
   if (!scope || !key) throw new TypeError("scope and key are required");
   return client.get("/operations/status", { params: { scope, key } });
+}
+
+
+// Never use a UI reset to authorize a second uncertain financial operation.
+// A stable resource slot survives component remounts; new successful actions
+// on the same resource receive a new key.
+const activeIntents = new Set();
+export function operationIntent(variables, resourceId) {
+  const v = variables && typeof variables === "object" ? variables : {};
+  const ids = [resourceId, typeof variables === "string" ? variables : null,
+    v.orderId, v.itemId, v.sessionId, v.tableId, v.shiftId, v.purchaseItemId,
+    v.entryId, v.employeeId, v.deviceId, v.productId, v.typeId, v.sizeId,
+    v.addonId, v.id].filter((id) => typeof id === "string" || typeof id === "number");
+  return ids.length ? ids.map((id) => encodeURIComponent(String(id))).join("/") : "new";
+}
+function operationError(code, message, unknownOutcome = false) {
+  return { normalizedApiError: true, code, message, unknownOutcome, retryable: false, status: 409, fieldErrors: [] };
+}
+export async function runTrackedOperation(scope, intentId, execute) {
+  const epoch = principalEpoch;
+  const principal = activePrincipalId;
+  const slot = JSON.stringify([principal, scope, intentId]);
+  if (activeIntents.has(slot)) throw operationError("OPERATION_IN_PROGRESS", "العملية قيد التنفيذ");
+  activeIntents.add(slot);
+  const perform = async () => {
+    if (epoch !== principalEpoch) throw operationError("SESSION_CHANGED", "تغيرت الجلسة");
+    // Read durable evidence from other tabs before creating a new intent.
+    if (getOperationStorageMode() === "localStorage") hydrateFromStorage(principal);
+    const prior = attempts.get(resolveLogicalId(scope, intentId));
+    if (prior && [OPERATION_STATES.SUBMITTING, OPERATION_STATES.PROCESSING, OPERATION_STATES.UNKNOWN_OUTCOME].includes(prior.state)) {
+      throw operationError("UNKNOWN_OPERATION_OUTCOME", "راجع نتيجة العملية السابقة قبل إعادة التنفيذ", true);
+    }
+    const key = beginOperation(scope, { intentId });
+    setOperationState(key, OPERATION_STATES.SUBMITTING, { expectedEpoch: epoch });
+    try {
+      const result = await execute(key);
+      if (epoch !== principalEpoch) throw operationError("SESSION_CHANGED", "تغيرت الجلسة");
+      releaseFailedOperationKey(key, { expectedEpoch: epoch });
+      return result;
+    } catch (error) {
+      // G02 returns explicit uncertainty after possibly committed effects.
+      const code = error?.code || error?.response?.data?.error?.code;
+      const status = error?.status ?? error?.response?.status;
+      const uncertain = error?.unknownOutcome || ["UNKNOWN_OPERATION_OUTCOME", "OPERATION_IN_PROGRESS",
+        "OPERATION_OWNERSHIP_LOST", "OPERATION_ALREADY_COMPLETED", "IDEMPOTENCY_KEY_REUSED",
+        "REQUEST_TIMEOUT", "NETWORK_ERROR", "SESSION_CHANGED", "DUPLICATE_VALUE"].includes(code)
+        || !status || status >= 500 || ![400, 401, 403, 404, 409, 422].includes(status);
+      if (uncertain) markOperationUnknownOutcome(key, { expectedEpoch: epoch });
+      else releaseFailedOperationKey(key, { expectedEpoch: epoch });
+      throw error;
+    }
+  };
+  try {
+    const locks = globalThis.navigator?.locks;
+    if (typeof locks?.request === "function") {
+      return await locks.request("caffee_404_intent:" + slot, { ifAvailable: true }, (lock) => {
+        if (!lock) throw operationError("OPERATION_IN_PROGRESS", "العملية قيد التنفيذ في نافذة أخرى");
+        return perform();
+      });
+    }
+    return await perform();
+  } finally { activeIntents.delete(slot); }
 }

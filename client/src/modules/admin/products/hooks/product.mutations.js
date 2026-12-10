@@ -1,18 +1,16 @@
-import { useRef } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { beginOperation, finishOperation } from "@/api/idempotency";
+import { runTrackedOperation, operationIntent } from "@/api/idempotency";
 import { queryKeys } from "@/api/queryKeys";
 import { productsApi } from "../api/products.api";
 
-const uniqueScope = (name) => `${name}:${globalThis.crypto?.randomUUID?.() || Math.random()}`;
 
 function useProductMutation(name, mutation, { productId, onSuccess } = {}) {
   const queryClient = useQueryClient();
-  const scope = useRef(uniqueScope(name));
+  
   const result = useMutation({
-    mutationFn: (variables) => mutation(variables, beginOperation(scope.current)),
+    mutationFn: (variables) => runTrackedOperation(name, operationIntent(variables, productId), (key) => mutation(variables, key)),
+    retry: false,
     onSuccess: async (data, variables) => {
-      finishOperation(scope.current);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.products.all }),
         productId ? queryClient.invalidateQueries({ queryKey: queryKeys.products.detail(productId) }) : Promise.resolve(),
@@ -22,7 +20,7 @@ function useProductMutation(name, mutation, { productId, onSuccess } = {}) {
       onSuccess?.(data, variables);
     },
   });
-  return { ...result, resetAttempt() { finishOperation(scope.current); result.reset(); } };
+  return { ...result, resetAttempt() { result.reset(); } };
 }
 
 export const useCreateCategory = (options) =>

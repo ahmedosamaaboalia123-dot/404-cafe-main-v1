@@ -1,19 +1,16 @@
-import { useRef } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { beginOperation, finishOperation } from "@/api/idempotency";
+import { runTrackedOperation, operationIntent } from "@/api/idempotency";
 import { queryKeys } from "@/api/queryKeys";
 import { attendanceApi, employeesApi } from "../api/employees.api";
 
-const uniqueScope = (name) => `${name}:${globalThis.crypto?.randomUUID?.() || Math.random()}`;
 
 function useEmployeeMutation(name, mutation, { employeeId, onSuccess, onError } = {}) {
   const queryClient = useQueryClient();
-  const scope = useRef(uniqueScope(name));
+  
   const result = useMutation({
-    mutationFn: (variables) => mutation(variables, beginOperation(scope.current)),
+    mutationFn: (variables) => runTrackedOperation(name, operationIntent(variables, employeeId), (key) => mutation(variables, key)),
+    retry: false,
     onSuccess: async (data, variables) => {
-      finishOperation(scope.current);
-      scope.current = uniqueScope(name);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.employees.all }),
         employeeId ? queryClient.invalidateQueries({ queryKey: queryKeys.employees.detail(employeeId) }) : Promise.resolve(),
@@ -22,21 +19,14 @@ function useEmployeeMutation(name, mutation, { employeeId, onSuccess, onError } 
       ]);
       onSuccess?.(data, variables);
     },
-    // EMP-C20: Safe release and rotation of idempotency scope upon error
+    // UI error reporting must not discard operation evidence
     onError: (error, variables, context) => {
-      finishOperation(scope.current);
-      scope.current = uniqueScope(name);
       onError?.(error, variables, context);
-    },
-    onSettled: () => {
-      finishOperation(scope.current);
     }
   });
   return {
     ...result,
     resetAttempt() {
-      finishOperation(scope.current);
-      scope.current = uniqueScope(name);
       result.reset();
     }
   };

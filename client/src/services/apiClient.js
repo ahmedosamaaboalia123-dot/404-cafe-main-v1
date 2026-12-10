@@ -45,15 +45,9 @@ const signalUnavailable = () => {
     if(typeof window !== "undefined" && consecutiveNetworkFailures >= NETWORK_FAILURE_THRESHOLD) window.dispatchEvent(new CustomEvent("api-availability",{detail:{available:false}}));
 };
 
-// Safe to retry once: GETs are side-effect free, and keyed POSTs replay
-// idempotently on the server via the same Idempotency-Key header.
-const canAutoRetry = (config) => {
-    if(!config || config._networkRetried) return false;
-    const method = String(config.method || "get").toLowerCase();
-    if(method === "get") return true;
-    const headers = config.headers || {};
-    return Boolean(headers["Idempotency-Key"] || headers["idempotency-key"]);
-};
+// Legacy endpoints do not all implement the V1 idempotency contract.
+const canAutoRetry = (config) => Boolean(config && !config._networkRetried &&
+    !config.signal?.aborted && ["get", "head", "options"].includes(String(config.method || "get").toLowerCase()));
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -151,7 +145,7 @@ apiClient.interceptors.response.use(
     const isColdStart503 =
         error.response?.status === 503 &&
         (error.response?.data?.status === "starting" || !error.response?.data?.error?.code);
-    if(isColdStart503 && error.config && (error.config._coldStartRetries || 0) < 2){
+    if(isColdStart503 && canAutoRetry(error.config) && (error.config._coldStartRetries || 0) < 2){
         error.config._coldStartRetries = (error.config._coldStartRetries || 0) + 1;
         return sleep(1200).then(() => apiClient(error.config));
     }
@@ -175,7 +169,7 @@ apiClient.interceptors.response.use(
     // single-flight (safe with refresh rotation) and never wipe stored
     // tokens from this legacy client, so a stale parallel request cannot
     // burn the rotated refresh token or log a valid session out.
-    if(error.response?.status === 401 && !isAuthRequest && !isGuestRequest && !originalRequest?._retry){
+    if(error.response?.status === 401 && canAutoRetry(originalRequest) && !isAuthRequest && !isGuestRequest && !originalRequest?._retry){
         originalRequest._retry = true;
 
         return sharedRefresh()

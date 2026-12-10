@@ -1,18 +1,16 @@
-import { useRef } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { beginOperation, finishOperation } from "@/api/idempotency";
+import { runTrackedOperation, operationIntent } from "@/api/idempotency";
 import { queryKeys } from "@/api/queryKeys";
 import { returnsApi } from "../api/returns.api";
 
-const uniqueScope = (name) => `${name}:${globalThis.crypto?.randomUUID?.() || Math.random()}`;
 
 function useReturnMutation(name, mutation, { onSuccess } = {}) {
   const queryClient = useQueryClient();
-  const scope = useRef(uniqueScope(name));
+  
   const result = useMutation({
-    mutationFn: (variables) => mutation(variables, beginOperation(scope.current)),
+    mutationFn: (variables) => runTrackedOperation(name, operationIntent(variables, undefined), (key) => mutation(variables, key)),
+    retry: false,
     onSuccess: async (data, variables) => {
-      finishOperation(scope.current);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.returns.all }),
         queryClient.invalidateQueries({ queryKey: queryKeys.materials.all }),
@@ -27,11 +25,11 @@ function useReturnMutation(name, mutation, { onSuccess } = {}) {
       onSuccess?.(data, variables);
     },
   });
-  return { ...result, resetAttempt() { finishOperation(scope.current); result.reset(); } };
+  return { ...result, resetAttempt() { result.reset(); } };
 }
 
 export const useCreatePurchaseReturn = (options) =>
-  useReturnMutation("return:create", (body, key) => returnsApi.create(body, key), options);
+  useReturnMutation("purchase-returns.create", (body, key) => returnsApi.create(body, key), options);
 
 export const useVoidPurchaseReturn = (options) =>
-  useReturnMutation("return:void", ({ id, ...body }, key) => returnsApi.voidReturn(id, body, key), options);
+  useReturnMutation("purchase-returns.void", ({ id, ...body }, key) => returnsApi.voidReturn(id, body, key), options);

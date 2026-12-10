@@ -163,9 +163,13 @@ export function createV1Client({
   };
 
   client.interceptors.request.use((config) => {
-    const currentUser = authStore?.getState?.()?.user;
+    const auth = authStore?.getState?.();
+    const currentUser = auth?.employee ?? auth?.user;
     if (currentUser?.id || currentUser?._id) {
       setOperationPrincipal(String(currentUser.id || currentUser._id));
+    }
+    if (config._principalEpoch !== undefined && config._principalEpoch !== getOperationPrincipalEpoch()) {
+      throw normalizeApiError({ response: { status: 409, data: { error: { code: "SESSION_CHANGED" } } } });
     }
     config._principalEpoch = getOperationPrincipalEpoch();
     const token = storage?.getItem(appConfig.tokenKey);
@@ -176,12 +180,15 @@ export function createV1Client({
       config.headers["X-Request-Id"] = reqId;
       if (!config.headers["X-Correlation-Id"]) config.headers["X-Correlation-Id"] = reqId;
     }
-    delete config.skipAdminAuth;
+    // Keep skipAdminAuth on the config for every replay.
     return config;
   });
 
   client.interceptors.response.use(
     (response) => {
+      if (response.config?._principalEpoch !== undefined && response.config._principalEpoch !== getOperationPrincipalEpoch()) {
+        return Promise.reject(normalizeApiError({ response: { status: 409, data: { error: { code: "SESSION_CHANGED" } } } }));
+      }
       // HSB-D08: Track server time from HTTP Date header to eliminate client clock drift
       const serverDate = response?.headers?.date || (typeof response?.headers?.get === "function" && response.headers.get("date"));
       if (serverDate) {
@@ -192,6 +199,9 @@ export function createV1Client({
     async (error) => {
       const request = error?.config;
       const requestClass = classifyRequest(request);
+      const stale = () => request?._principalEpoch !== undefined && request._principalEpoch !== getOperationPrincipalEpoch();
+      const staleError = () => normalizeApiError({ response: { status: 409, data: { error: { code: "SESSION_CHANGED" } } } });
+      if (stale()) return Promise.reject(normalizeApiError(error));
       const responseCode = error?.response?.data?.code || error?.response?.data?.error?.code;
       const isRetryableStartup503 =
         error?.response?.status === 503 &&
@@ -199,7 +209,8 @@ export function createV1Client({
           responseCode === "SERVICE_NOT_READY" ||
           !responseCode);
       const canSafeRetry =
-        requestClass === "READ_ONLY" || requestClass === "IDEMPOTENT_MUTATION";
+        requestClass === "READ_ONLY" ||
+        (requestClass === "IDEMPOTENT_MUTATION" && responseCode === "SERVICE_NOT_READY");
       if (
         isRetryableStartup503 &&
         canSafeRetry &&
@@ -211,6 +222,7 @@ export function createV1Client({
         await new Promise((resolve) =>
           setTimeout(resolve, computeRetryDelayMs(attempt, error?.response?.headers))
         );
+        if (stale() || request.signal?.aborted) return Promise.reject(staleError());
         return client(request);
       }
       const url = String(request?.url || "");
@@ -228,7 +240,7 @@ export function createV1Client({
 
       const canRefresh =
         error?.response?.status === 401 &&
-        !authRequest &&
+        !authRequest && requestClass === "READ_ONLY" && !request?.skipAdminAuth &&
         !isTerminalAuthError &&
         !request?._v1Retried &&
         storage?.getItem(appConfig.refreshTokenKey);
@@ -239,18 +251,19 @@ export function createV1Client({
         const failedAccessToken = sentAuth.startsWith("Bearer ") ? sentAuth.slice(7) : null;
         try {
           const token = await refreshAccessTokenOnce(failedAccessToken);
+          if (stale() || request.signal?.aborted) return Promise.reject(staleError());
           request.headers = { ...request.headers, Authorization: `Bearer ${token}` };
           return client(request);
         } catch (refreshError) {
           const refreshStatus = refreshError?.response?.status ?? refreshError?.status;
           // ONLY clear session on definitive 401/403 from /auth/refresh; keep tokens on transient network/timeout/5xx hiccups!
-          if (refreshStatus === 401 || refreshStatus === 403 || !storage?.getItem(appConfig.refreshTokenKey)) {
+          if (!stale() && (refreshStatus === 401 || refreshStatus === 403 || !storage?.getItem(appConfig.refreshTokenKey))) {
             clearSession();
           }
           return Promise.reject(normalizeApiError(refreshError));
         }
       }
-      if (error?.response?.status === 401 && !authRequest) {
+      if (error?.response?.status === 401 && !authRequest && !request?.skipAdminAuth && requestClass === "READ_ONLY") {
         const sentAuth = String(request?.headers?.Authorization || request?.headers?.authorization || "");
         const failedToken = sentAuth.startsWith("Bearer ") ? sentAuth.slice(7) : null;
         const currentStoredToken = storage?.getItem(appConfig.tokenKey);
@@ -262,7 +275,11 @@ export function createV1Client({
         }
         clearSession();
       }
-      const normalized = normalizeApiError(error);
+      let normalized = normalizeApiError(error);
+      const mutation = requestClass === "IDEMPOTENT_MUTATION" || requestClass === "UNPROTECTED_MUTATION";
+      if (mutation && (!error?.response || Number(normalized.status) >= 500 || ["OPERATION_IN_PROGRESS", "OPERATION_OWNERSHIP_LOST", "OPERATION_ALREADY_COMPLETED"].includes(normalized.code))) {
+        normalized = { ...normalized, unknownOutcome: true, retryable: false };
+      }
       const idempotencyKey = getHeaderValue(request?.headers, "Idempotency-Key");
       const expectedEpoch = request?._principalEpoch;
       // Preserve keys for ambiguous network failures (ECONNABORTED/timeout, 5xx, OPERATION_IN_PROGRESS,

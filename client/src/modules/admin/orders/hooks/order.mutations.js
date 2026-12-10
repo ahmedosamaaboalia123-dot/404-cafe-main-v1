@@ -1,17 +1,13 @@
-import { useRef } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { beginOperation, finishOperation } from "@/api/idempotency";
+import { runTrackedOperation, operationIntent } from "@/api/idempotency";
 import { ordersApi } from "../api/orders.api";
 
 const useCommand = (scope, fn) => {
   const client = useQueryClient();
-  const generateOp = () => `${scope}:${globalThis.crypto?.randomUUID?.() || Date.now()}`;
-  const operation = useRef(generateOp());
   const mutation = useMutation({
-    mutationFn: (value) => fn(value, beginOperation(operation.current)),
+    mutationFn: (value) => runTrackedOperation(scope, operationIntent(value), (key) => fn(value, key)),
+    retry: false,
     onSuccess: async () => {
-      finishOperation(operation.current);
-      operation.current = generateOp();
       await Promise.all([
         client.invalidateQueries({ queryKey: ["orders"] }),
         client.invalidateQueries({ queryKey: ["preparation"] }),
@@ -20,56 +16,50 @@ const useCommand = (scope, fn) => {
         client.invalidateQueries({ queryKey: ["invoices"] }),
         client.invalidateQueries({ queryKey: ["order-cases"] })
       ]);
-    },
-    onError: () => {
-      finishOperation(operation.current);
-      operation.current = generateOp();
     }
   });
   return {
     ...mutation,
     resetAttempt: () => {
-      finishOperation(operation.current);
-      operation.current = generateOp();
       mutation.reset();
     }
   };
 };
 
 export const useCreateOrder = () =>
-  useCommand("order:create", (b, k) => ordersApi.create(b, k));
+  useCommand("orders.create", (b, k) => ordersApi.create(b, k));
 export const useAddOrderItems = () =>
-  useCommand("order:add-items", (v, k) => ordersApi.addItems(v.orderId, v.body, k));
+  useCommand("orders.append", (v, k) => ordersApi.addItems(v.orderId, v.body, k));
 export const useCancelOrderItem = () =>
-  useCommand("order:cancel-item", (v, k) => ordersApi.cancelItem(v.orderId, v.itemId, v.body, k));
+  useCommand("orders.cancel-item", (v, k) => ordersApi.cancelItem(v.orderId, v.itemId, v.body, k));
 export const useCancelOrder = () =>
-  useCommand("order:cancel", (v, k) => ordersApi.cancel(v.orderId, v.body, k));
+  useCommand("orders.cancel", (v, k) => ordersApi.cancel(v.orderId, v.body, k));
 export const useReadyOrderItem = () =>
-  useCommand("order:ready", (v, k) => ordersApi.readyItem(v.itemId, v.body, k));
+  useCommand("orders.item-ready", (v, k) => ordersApi.readyItem(v.itemId, v.body, k));
 export const useReadyWholeOrder = () =>
-  useCommand("order:ready-all", (v, k) => ordersApi.readyWholeOrder(v.orderId, v.body, k));
+  useCommand("orders.ready-all", (v, k) => ordersApi.readyWholeOrder(v.orderId, v.body, k));
 export const useCompleteTakeaway = () =>
-  useCommand("order:complete-takeaway", (v, k) => ordersApi.completeTakeaway(v.orderId, v.body, k));
+  useCommand("orders.complete-takeaway", (v, k) => ordersApi.completeTakeaway(v.orderId, v.body, k));
 export const useOpenTableOrder = () =>
-  useCommand("table:open", (v, k) => ordersApi.tableOrder(v.tableId, v.body, k));
+  useCommand("tables.open-order", (v, k) => ordersApi.tableOrder(v.tableId, v.body, k));
 export const useAddSessionItems = () =>
-  useCommand("table:add-items", (v, k) => ordersApi.sessionItems(v.sessionId, v.body, k));
+  useCommand("tables.add-items", (v, k) => ordersApi.sessionItems(v.sessionId, v.body, k));
 export const useCancelSession = () =>
-  useCommand("table:cancel", (v, k) => ordersApi.sessionCancel(v.sessionId, v.body, k));
+  useCommand("tables.cancel-session", (v, k) => ordersApi.sessionCancel(v.sessionId, v.body, k));
 export const useCloseSession = () =>
-  useCommand("table:close", (v, k) => ordersApi.sessionClose(v.sessionId, v.body, k));
+  useCommand("tables.close-session", (v, k) => ordersApi.sessionClose(v.sessionId, v.body, k));
 export const useReserveTable = () =>
-  useCommand("table:reserve", (v, k) => ordersApi.reserveTable(v.tableId, v.body, k));
+  useCommand("tables.reserve", (v, k) => ordersApi.reserveTable(v.tableId, v.body, k));
 export const useReleaseReservation = () =>
-  useCommand("table:release-reservation", (v, k) =>
+  useCommand("tables.release-reservation", (v, k) =>
     ordersApi.releaseReservation(v.tableId, v.body, k)
   );
 export const useTransferSession = () =>
-  useCommand("table:transfer", (v, k) => ordersApi.sessionTransfer(v.sessionId, v.body, k));
+  useCommand("tables.transfer", (v, k) => ordersApi.sessionTransfer(v.sessionId, v.body, k));
 export const useVoidTableOrderItem = () =>
-  useCommand("table:void-item", (v, k) => ordersApi.sessionVoidItem(v.sessionId, v.body, k));
+  useCommand("tables.void-item", (v, k) => ordersApi.sessionVoidItem(v.sessionId, v.body, k));
 export const useCollectPayment = () =>
-  useCommand("payment:collect", (v, k) => ordersApi.collectPayment(v.orderId, v.body, k));
+  useCommand("payments.collect", (v, k) => ordersApi.collectPayment(v.orderId, v.body, k));
 export const useApproveCancellation = () =>
   useCommand("cancellation:approve", (v, k) => ordersApi.approveCancellation(v.id, v.body, k));
 export const useRejectCancellation = () =>

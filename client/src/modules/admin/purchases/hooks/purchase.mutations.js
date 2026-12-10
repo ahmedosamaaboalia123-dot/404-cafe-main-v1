@@ -1,18 +1,16 @@
-import { useRef } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { beginOperation, finishOperation } from "@/api/idempotency";
+import { runTrackedOperation, operationIntent } from "@/api/idempotency";
 import { queryKeys } from "@/api/queryKeys";
 import { purchasesApi } from "../api/purchases.api";
 
-const uniqueScope = (name) => `${name}:${globalThis.crypto?.randomUUID?.() || Math.random()}`;
 
 function usePurchaseMutation(name, mutation, { groupId, onSuccess } = {}) {
   const queryClient = useQueryClient();
-  const scope = useRef(uniqueScope(name));
+  
   const result = useMutation({
-    mutationFn: (variables) => mutation(variables, beginOperation(scope.current)),
+    mutationFn: (variables) => runTrackedOperation(name, operationIntent(variables, groupId), (key) => mutation(variables, key)),
+    retry: false,
     onSuccess: async (data, variables) => {
-      finishOperation(scope.current);
       // PUR-C14: Targeted query invalidations based on mutation type
       const invalidations = [
         queryClient.invalidateQueries({ queryKey: queryKeys.purchases.all }),
@@ -35,26 +33,26 @@ function usePurchaseMutation(name, mutation, { groupId, onSuccess } = {}) {
       onSuccess?.(data, variables);
     },
   });
-  return { ...result, resetAttempt() { finishOperation(scope.current); result.reset(); } };
+  return { ...result, resetAttempt() { result.reset(); } };
 }
 
 export const useCreatePurchaseGroup = (options) =>
-  usePurchaseMutation("purchase:create", (body, key) => purchasesApi.create(body, key), options);
+  usePurchaseMutation("purchases.create", (body, key) => purchasesApi.create(body, key), options);
 
 export const useUpdatePurchaseGroup = (groupId, options) =>
-  usePurchaseMutation("purchase:update", (body, key) => purchasesApi.update(groupId, body, key), { groupId, ...options });
+  usePurchaseMutation("purchases.update", (body, key) => purchasesApi.update(groupId, body, key), { groupId, ...options });
 
 export const useDeletePurchaseGroup = (groupId, options) =>
-  usePurchaseMutation("purchase:delete", (body, key) => purchasesApi.remove(groupId, body, key), { groupId, ...options });
+  usePurchaseMutation("purchases.delete", (body, key) => purchasesApi.remove(groupId, body, key), { groupId, ...options });
 
 export const useSplitPurchaseGroup = (groupId, options) =>
-  usePurchaseMutation("purchase:split", (body, key) => purchasesApi.splitBySupplier(groupId, body, key), { groupId, ...options });
+  usePurchaseMutation("purchases.split", (body, key) => purchasesApi.splitBySupplier(groupId, body, key), { groupId, ...options });
 
 export const useRegisterPurchaseItem = (groupId, options) =>
-  usePurchaseMutation("purchase:register-item", (body, key) => {
+  usePurchaseMutation("purchases.register-item", (body, key) => {
     const { purchaseItemId, ...payload } = body;
     return purchasesApi.registerItem(purchaseItemId, payload, key);
   }, { groupId, ...options });
 
 export const useRegisterManyPurchaseItems = (groupId, options) =>
-  usePurchaseMutation("purchase:register-many", (body, key) => purchasesApi.registerMany(groupId, body, key), { groupId, ...options });
+  usePurchaseMutation("purchases.register-many", (body, key) => purchasesApi.registerMany(groupId, body, key), { groupId, ...options });
