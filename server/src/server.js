@@ -1,6 +1,7 @@
 import http from 'node:http';
 import { createStartupQueue } from './platform/runtime/startup-queue.js';
 import { createRuntimeLifecycle, LIFECYCLE_STATES } from './platform/runtime/lifecycle.js';
+import { logger } from './platform/observability/logger.js';
 
 // Bind the port IMMEDIATELY so Hostinger's ~3s startup deadline is met.
 // Heavy modules are loaded dynamically afterwards, while incoming requests are
@@ -19,7 +20,7 @@ async function stop(signal) {
   stopping = true;
   lifecycle.setState(LIFECYCLE_STATES.DRAINING, { reason: signal });
   startupQueue.flush('DRAINING');
-  const forceTimer = setTimeout(() => process.exit(1), 20000);
+  const forceTimer = setTimeout(() => process.exit(1), (runtime?.config?.http?.shutdownGraceMs ?? 20000) + 2000);
   forceTimer.unref?.();
   try {
     if (!runtime) {
@@ -42,11 +43,11 @@ process.once('SIGINT', () => void stop('SIGINT'));
 
 const server = http.createServer(startingHandler);
 server.listen(port, () => {
-  console.log(`404 Coffee API listening on port ${port}`);
+  logger.info('api_listening', { port });
 });
 
 async function startApplication() {
-  console.log('API startup: loading runtime modules');
+  logger.info('api_startup_loading');
   const { assertProductionReadiness } = await import('./config/env.js');
   assertProductionReadiness(process.env);
 
@@ -59,7 +60,7 @@ async function startApplication() {
   const { processMediaCleanup } = await import('./modules/media/media.service.js');
   const { tickHourlyBackup } = await import('./platform/backup/backup.job.js');
 
-  console.log('API startup: runtime modules loaded');
+  logger.info('api_startup_modules_loaded');
   if (stopping) return;
   runtime = await bootstrap({ server, startupHandler: startingHandler, lifecycle });
   const isReady = await runtime.readyPromise;
@@ -81,7 +82,7 @@ async function startApplication() {
       source,
       message: error?.message ?? String(error)
     });
-    const forceTimer = setTimeout(() => process.exit(1), 20000);
+    const forceTimer = setTimeout(() => process.exit(1), (runtime?.config?.http?.shutdownGraceMs ?? 20000) + 2000);
     forceTimer.unref?.();
     void Promise.resolve(stop(`UNHANDLED_${source}`)).then(
       () => process.exit(1),

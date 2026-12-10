@@ -3,6 +3,7 @@ import zlib from 'node:zlib';
 import fs from 'node:fs';
 import path from 'node:path';
 import mongoose from 'mongoose';
+import { logger } from '../observability/logger.js';
 
 /**
  * 404 Coffee & Restaurant ERP - Automated Hourly Backup Daemon
@@ -184,7 +185,7 @@ export function restoreBackupFromFile(filepath, encryptionSecret) {
 export async function tickHourlyBackup(options = {}) {
   try {
     const result = await performBackup(options);
-    console.log(`[BACKUP_WORKER] Automated hourly backup created: ${result.filename} (${result.sizeBytes} bytes, SHA-256: ${result.checksumSha256.substring(0, 12)}...)`);
+    logger.info('hourly_backup_created', { filename: result.filename, sizeBytes: result.sizeBytes, checksumPrefix: result.checksumSha256.substring(0, 12) });
     return result;
   } catch (error) {
     console.error('[BACKUP_WORKER_FAILED]', error);

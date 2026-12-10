@@ -15,6 +15,7 @@ import { waitForActiveTransactions } from './platform/database/transaction.js';
 import { createRuntimeLifecycle, LIFECYCLE_STATES } from './platform/runtime/lifecycle.js';
 import { verifyDatabaseReadiness } from './platform/runtime/readiness-verifier.js';
 import { createStartupQueue } from './platform/runtime/startup-queue.js';
+import { logger } from './platform/observability/logger.js';
 
 export async function bootstrap({
   env = process.env,
@@ -103,11 +104,11 @@ export async function bootstrap({
   if (!server) {
     // Standalone mode (local dev / tests): bind here.
     resolvedServer.listen(config.port, () => {
-      console.log(`404 Coffee API listening on port ${config.port}`);
+      logger.info('api_listening', { port: config.port });
     });
   } else if (!resolvedServer.listening && !lifecycle.isDraining()) {
     resolvedServer.listen(config.port, () => {
-      console.log(`404 Coffee API listening on port ${config.port}`);
+      logger.info('api_listening', { port: config.port });
     });
   }
   // Do not expose the business API or socket transport until readiness completes.
@@ -116,9 +117,16 @@ export async function bootstrap({
   if (!ready && !server) resolvedServer.on('request', app);
   if (ready && startupHandler) resolvedServer.removeListener('request', startupHandler);
   if (ready) resolvedServer.on('request', app);
-  const { io, detach } = ready
-    ? (startupDependencies.attachSocketTransport ?? attachSocketTransport)(resolvedServer, { config, lifecycle })
-    : { io: null, detach: async () => {} };
+  let io = null, detach = async () => {};
+  try {
+    if (ready) ({ io, detach } = (startupDependencies.attachSocketTransport ?? attachSocketTransport)(resolvedServer, { config, lifecycle }));
+  } catch (error) {
+    lifecycle.setState(LIFECYCLE_STATES.FAILED, { reason: 'SOCKET_INITIALIZATION_FAILED' });
+    localQueue?.flush('FAILED');
+    if (resolvedServer.listening) resolvedServer.close();
+    await disconnectMongo();
+    throw error;
+  }
   localQueue?.flush(ready ? 'READY' : lifecycle.getState(), (req, res) => resolvedServer.emit('request', req, res));
   return {
     app,
@@ -181,7 +189,10 @@ export async function shutdown(runtime, signal = 'UNKNOWN') {
     // Transactions drain only after ingress and workers have stopped producing them.
     const txResult = await bound(waitForActiveTransactions(remainingBudgetMs()), { drained: false, remaining: -1 });
 
-    const clean = Boolean(httpClosed && socketClosed && workersResult.drained !== false && txResult.drained);
+    // Bound disconnect by the same deadline, without claiming a clean exit if it hangs.
+    const databaseClosed = await bound(Promise.resolve().then(() =>
+      (runtime?.disconnectDatabase ?? disconnectMongo)()).then(() => true), false);
+    const clean = Boolean(httpClosed && socketClosed && workersResult.drained !== false && txResult.drained && databaseClosed);
     const forced = !clean;
 
     if (forced) {
@@ -194,14 +205,9 @@ export async function shutdown(runtime, signal = 'UNKNOWN') {
       });
     }
 
-    // 5. Disconnect MongoDB last (only once)
-    try {
-      await disconnectMongo();
-    } finally {
-      runtime?.lifecycle?.setState?.(LIFECYCLE_STATES.STOPPED, {
-        reason: forced ? `${signal}:FORCED` : signal
-      });
-    }
+    runtime?.lifecycle?.setState?.(LIFECYCLE_STATES.STOPPED, {
+      reason: forced ? `${signal}:FORCED` : signal
+    });
 
     return {
       stopped: true,
@@ -210,6 +216,7 @@ export async function shutdown(runtime, signal = 'UNKNOWN') {
       forced,
       httpClosed,
       socketClosed,
+      databaseClosed,
       remainingTransactions: txResult.remaining,
       remainingWorkers: workersResult.remaining ?? 0
     };

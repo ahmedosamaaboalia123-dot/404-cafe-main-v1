@@ -166,3 +166,15 @@ describe('G05 manual drawer reconciliation', () => {
     expect(enqueueDomainEvent).toHaveBeenCalledWith(expect.objectContaining({ aggregateType: 'DrawerShiftAlert', aggregateId: 'warning', sequence: 1 }), expect.objectContaining({ session: {} }));
   });
 });
+
+describe('G05 bounded shutdown', () => {
+  it('reports a forced shutdown if database disconnect cannot complete', async () => {
+    const lifecycle = createRuntimeLifecycle(LIFECYCLE_STATES.READY);
+    const result = await shutdown({
+      lifecycle, config: { http: { shutdownGraceMs: 100 } },
+      server: { listening: false }, disconnectDatabase: () => new Promise(() => {})
+    }, 'TEST');
+    expect(result).toMatchObject({ clean: false, forced: true, databaseClosed: false });
+    expect(lifecycle.getState()).toBe(LIFECYCLE_STATES.STOPPED);
+  });
+});

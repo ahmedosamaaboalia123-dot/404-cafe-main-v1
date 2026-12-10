@@ -22,6 +22,11 @@ import { claimOutboxBatch, markPublished, scheduleRetry } from '../../src/platfo
 import { enqueueDomainEvent } from '../../src/platform/events/outbox-writer.js';
 import { AuditEvent } from '../../src/platform/audit/audit-event.model.js';
 import { writeAudit } from '../../src/platform/audit/audit-writer.js';
+import { CashDrawerShift, DrawerShiftAlert } from '../../src/modules/drawer/drawer.models.js';
+import { emitDueShiftWarnings } from '../../src/modules/drawer/open-shift-warning.service.js';
+import { closeShift } from '../../src/modules/drawer/drawer.service.js';
+import { toDecimal128 } from '../../src/platform/database/decimal.js';
+import { withJobLease } from '../../src/platform/jobs/job-lease.js';
 
 const TEST_URI = process.env.MONGODB_TEST_URI || '';
 const isSafeTestUri = Boolean(TEST_URI) && /test/i.test(TEST_URI);
@@ -217,6 +222,69 @@ describe.skipIf(!isSafeTestUri)('Phase 01.1 — Live MongoDB Replica Set Integra
     } finally {
       await AuditEvent.collection.deleteMany({ 'entity.id': aggregateId });
       await OutboxEvent.deleteMany({ aggregateType, aggregateId });
+    }
+  });
+
+
+  it('G05: preserves an overdue cash drawer and persists exactly one warning event', async () => {
+    const shiftId = new mongoose.Types.ObjectId();
+    const now = new Date();
+    const due = new Date(now.getTime() - 1000);
+    const openedAt = new Date(now.getTime() - 24 * 3600000);
+    const amount = toDecimal128('150');
+    const zero = toDecimal128('0');
+    try {
+      await CashDrawerShift.create({
+        _id: shiftId, shiftNo: 'G05-' + String(shiftId), drawerKey: 'G05-' + String(shiftId),
+        scopeType: 'EMPLOYEE', scopeId: new mongoose.Types.ObjectId(),
+        status: 'OPEN', openingBalance: amount, totalCashIn: zero, totalCashOut: zero,
+        netCashMovement: zero, expectedClosingBalance: amount, reconciliationStatus: 'PENDING',
+        openedAt, nextOpenShiftWarningAt: due, openedBy: new mongoose.Types.ObjectId()
+      });
+      const alerts = await emitDueShiftWarnings(now);
+      const alert = alerts.find(a => String(a.shiftId) === String(shiftId));
+      expect(alert).toBeDefined();
+      expect(await OutboxEvent.countDocuments({ aggregateType: 'DrawerShiftAlert', aggregateId: String(alert._id), sequence: 1 })).toBe(1);
+      expect(await DrawerShiftAlert.countDocuments({ shiftId })).toBe(1);
+      await emitDueShiftWarnings(now);
+      expect(await DrawerShiftAlert.countDocuments({ shiftId })).toBe(1);
+      await expect(closeShift(shiftId, { actualClosingBalance: '150', forceClose: true }, { actorType: 'SYSTEM' })).rejects.toMatchObject({ code: 'AUTOMATIC_SHIFT_CLOSE_FORBIDDEN' });
+      const after = await CashDrawerShift.findById(shiftId).lean();
+      expect(after.status).toBe('OPEN');
+      expect(after.reconciliationStatus).toBe('PENDING');
+      expect(after.actualClosingBalance).toBeUndefined();
+      expect(after.expectedClosingBalance.toString()).toBe('150');
+    } finally {
+      const alerts = await DrawerShiftAlert.find({ shiftId }).select('_id').lean();
+      await OutboxEvent.deleteMany({ aggregateType: 'DrawerShiftAlert', aggregateId: { $in: alerts.map(a => String(a._id)) } });
+      await DrawerShiftAlert.deleteMany({ shiftId });
+      await CashDrawerShift.collection.deleteOne({ _id: shiftId });
+    }
+  });
+
+  it('G05: keeps a distributed job exclusive until its running callback drains', async () => {
+    const name = 'g05-worker-' + new mongoose.Types.ObjectId();
+    let release, started;
+    const gate = new Promise(resolve => { release = resolve; });
+    const entered = new Promise(resolve => { started = resolve; });
+    const work = withJobLease(name, async handle => {
+      handle.assertOwned();
+      started();
+      await gate;
+      handle.assertOwned();
+      return true;
+    }, { leaseMs: 5000 });
+    try {
+      await entered;
+      const competing = await withJobLease(name, () => { throw new Error('overlap'); }, { leaseMs: 5000 });
+      expect(competing).toEqual({ skipped: true, reason: 'LEASE_HELD' });
+      release();
+      expect(await work).toMatchObject({ skipped: false, result: true, lost: false });
+      expect(await withJobLease(name, () => 'next', { leaseMs: 5000 })).toMatchObject({ skipped: false, result: 'next', lost: false });
+    } finally {
+      release();
+      await work.catch(() => {});
+      await JobLease.deleteOne({ name });
     }
   });
 

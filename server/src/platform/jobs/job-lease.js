@@ -128,6 +128,7 @@ export async function withJobLease(name, callback, options = {}) {
   let renewTimer = null;
   let renewCount = 0;
   let pendingRenewal = null;
+  let expiresAt = new Date(lease.leaseUntil).getTime();
 
   const stopRenewal = () => {
     if (renewTimer) {
@@ -160,6 +161,7 @@ export async function withJobLease(name, callback, options = {}) {
         if (!renewed) {
           markLost('JOB_LEASE_RENEWAL_REJECTED');
         } else {
+          expiresAt = new Date(renewed.leaseUntil).getTime();
           renewCount += 1;
         }
       } catch {
@@ -170,16 +172,20 @@ export async function withJobLease(name, callback, options = {}) {
     renewTimer.unref?.();
   }
 
+  const isValid = () => {
+    if (!Number.isFinite(expiresAt) || Date.now() >= expiresAt) markLost('JOB_LEASE_EXPIRED');
+    return !lost && !controller.signal.aborted;
+  };
   const leaseHandle = {
     name,
     ownerId: lease.ownerId,
     acquisitionId: lease.acquisitionId,
     fencingToken: lease.fencingToken,
     signal: controller.signal,
-    isValid: () => !lost && !controller.signal.aborted,
+    isValid,
     getRenewCount: () => renewCount,
     assertOwned: () => {
-      if (lost || controller.signal.aborted) {
+      if (!isValid()) {
         const err = new Error(`Job lease lost for ${name}`);
         err.code = 'JOB_LEASE_LOST';
         throw err;
@@ -191,11 +197,12 @@ export async function withJobLease(name, callback, options = {}) {
     const result = await callback(leaseHandle);
     stopRenewal();
     if (pendingRenewal) await pendingRenewal;
+    isValid();
     return { skipped: false, result, renewCount, lost };
   } finally {
     stopRenewal();
     if (pendingRenewal) await pendingRenewal;
-    if (!lost) {
+    if (isValid()) {
       await releaseJobLease(name, {
         ownerId: lease.ownerId,
         acquisitionId: lease.acquisitionId,
