@@ -47,7 +47,7 @@ export function wireProtectedTransport(config, { client, axiosModule, legacy = f
   const originalAdapter = axiosModule.getAdapter(config.adapter ?? client.defaults.adapter);
   const epoch = getOperationPrincipalEpoch();
   const prefix = legacy ? "/v1" : "";
-  if (legacy && !/^\/?(?:api\/)?v1\//.test(String(config.url))) config.url = prefix + command.pathname;
+  if (legacy && !/^\/?(?:api\/)?v1\//.test(String(config.url))) config.url = prefix + command.pathname + (String(config.url).match(/\?.*$/)?.[0] || "");
   const audience = command.audience;
   if (audience !== "employee") {
     config.skipAdminAuth = true;
@@ -82,6 +82,7 @@ export function wireProtectedTransport(config, { client, axiosModule, legacy = f
       let response;
       try { response = await originalAdapter(request); }
       catch (error) {
+        if (typeof error?.response?.data === "string") error.response.data = parseBody(error.response.data) ?? error.response.data;
         const normalized = normalizeApiError(error);
         if (shared && normalized.status >= 400 && normalized.status < 500 &&
           !["OPERATION_SLOT_OCCUPIED", "IDEMPOTENCY_KEY_REUSED", "OPERATION_IN_PROGRESS", "UNKNOWN_OPERATION_OUTCOME", "OPERATION_OWNERSHIP_LOST"].includes(normalized.code)) {

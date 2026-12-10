@@ -101,7 +101,7 @@ export function idempotentAsyncHandler(scope, handler, options = {}) {
       const trustedPrincipal = Boolean(req.auth?.actorId || req.publicOrder?.order?._id ||
         req.guestSession?._id || req.tableGuest?.session?._id || req.tableGuestSession?._id);
       const coordinationSlot = trustedPrincipal && req.get('x-operation-intent-mode') === 'shared-v1'
-        ? hashCanonicalRequest(req.validated?.params ?? req.params ?? {})
+        ? hashCanonicalRequest(req.publicOrder?.order?._id ? { orderId: String(req.publicOrder.order._id) } : (req.validated?.params ?? req.params ?? {}))
         : null;
       leaseOwner = createLeaseOwner(scope);
       const started = await beginOperation(

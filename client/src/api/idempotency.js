@@ -323,7 +323,7 @@ export async function runTrackedOperation(scope, intentId, execute, options = {}
     if (getOperationStorageMode() === "localStorage") hydrateFromStorage(principal);
     const prior = attempts.get(resolveLogicalId(scope, intentId));
     const legacy = [...attempts.values()].find((entry) => entry.scope !== scope &&
-      canonicalRecoveryScope(entry.scope) === scope && !TERMINAL_STATES.has(entry.state));
+      canonicalRecoveryScope(entry.scope) === scope && entry.key !== options.key && !TERMINAL_STATES.has(entry.state));
     if (legacy) throw operationError("UNKNOWN_OPERATION_OUTCOME", "توجد عملية سابقة معلقة من النسخة القديمة؛ تحقق منها أولاً", true);
     if (prior && [OPERATION_STATES.SUBMITTING, OPERATION_STATES.PROCESSING, OPERATION_STATES.UNKNOWN_OUTCOME].includes(prior.state)) {
       throw operationError("UNKNOWN_OPERATION_OUTCOME", "راجع نتيجة العملية السابقة قبل إعادة التنفيذ", true);
@@ -572,7 +572,8 @@ export async function runAdminCommand(scope, resource, body, suppliedKey, execut
         resolveLogicalId(activeScope, intentId) === entry.logicalId;
     }));
   if (owned) return execute(suppliedKey);
-  const key = await versionedOperationKey(scope, resource, body);
+  const prepared = [...attempts.values()].find(entry => entry.key === suppliedKey && entry.state === OPERATION_STATES.PREPARED && canonicalRecoveryScope(entry.scope) === scope);
+  const key = prepared?.key || await versionedOperationKey(scope, resource, body);
   if (epoch !== principalEpoch) throw operationError("SESSION_CHANGED", "تغيرت الجلسة");
   return runTrackedOperation(scope, resource, execute, { key, resourceRef: resource === "new" ? null : resource });
 }
@@ -604,4 +605,41 @@ export function releasePublicPendingByKey(scope, key, filter = () => true) {
     if (entry.key === key && !activeIntents.has(entry.slot) &&
       JSON.parse(globalThis.localStorage.getItem(entry.slot) || "null")?.key === key) globalThis.localStorage.removeItem(entry.slot);
   }
+}
+
+export async function listSharedAdminOperations(client) {
+  const epoch = principalEpoch;
+  const local = reloadPersistedOperations();
+  const envelope = await client.get("/operations/pending");
+  if (epoch !== principalEpoch || envelope?.ok !== true || !Array.isArray(envelope.data?.entries)) throw operationError("SESSION_CHANGED", "تعذر جلب العمليات المعلقة");
+  const combined = new Map(local.map(entry => [canonicalRecoveryScope(entry.scope) + ":" + entry.key, entry]));
+  for (const entry of envelope.data.entries) {
+    const id = entry.scope + ":" + entry.key;
+    if (!combined.has(id)) combined.set(id, entry);
+  }
+  return [...combined.values()];
+}
+export async function verifySharedAdminOperation(client, entry, acknowledge = false) {
+  const epoch = principalEpoch;
+  const principal = activePrincipalId;
+  const verify = async () => {
+    if (principal === "anonymous" || epoch !== principalEpoch || activeIntents.size) throw operationError("OPERATION_IN_PROGRESS", "تعذر التحقق أثناء تنفيذ عملية أخرى");
+    const scope = canonicalRecoveryScope(entry.scope);
+    const envelope = await fetchOperationRecoveryStatus(client, { scope, key: entry.key });
+    const data = envelope?.ok === true && envelope.data;
+    if (epoch !== principalEpoch || data?.scope !== scope || data?.key !== entry.key) throw operationError("INVALID_API_ENVELOPE", "لم يتم تأكيد هوية العملية");
+    const terminal = (data.status === "COMPLETED" && data.classification === "CONFIRMED_COMPLETED") || (data.status === "FAILED" && data.classification === "CONFIRMED_ROLLED_BACK");
+    if (terminal && acknowledge) {
+      const ack = await client.post("/operations/acknowledge", {scope, key: entry.key});
+      if (epoch !== principalEpoch || ack?.ok !== true || ack.data?.scope !== scope || ack.data?.key !== entry.key || ack.data?.status !== data.status) throw operationError("INVALID_API_ENVELOPE", "تعذر تأكيد النتيجة");
+      reloadPersistedOperations();
+      releaseFailedOperationKey(entry.key, {expectedEpoch: epoch});
+    }
+    return {...data, terminal, cleared: terminal && acknowledge};
+  };
+  const locks = globalThis.navigator?.locks;
+  return typeof locks?.request === "function" ? locks.request("caffee_404_intent_principal:" + principal, {ifAvailable:true}, lock => {
+    if (!lock) throw operationError("OPERATION_IN_PROGRESS", "عملية قيد التنفيذ");
+    return verify();
+  }) : verify();
 }
