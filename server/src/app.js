@@ -46,12 +46,10 @@ export function createApp({ config, healthProbe, buildInfo, authDependencies, li
   app.use(requestIdMiddleware);
   app.use(requestPerformance({ slowMs: 500 }));
   app.use(responseTimeout(config.http.requestTimeoutMs));
+  app.use(createHealthRouter({ healthProbe, buildInfo, lifecycle }));
+  if (lifecycle) app.use(createLifecycleGate(lifecycle));
   app.use(express.json({ limit: '256kb', strict: true }));
   app.use(express.urlencoded({ extended: false, limit: '32kb' }));
-  app.use(createHealthRouter({ healthProbe, buildInfo, lifecycle }));
-  if (lifecycle) {
-    app.use(config.apiBasePath, createLifecycleGate(lifecycle));
-  }
   app.use(config.apiBasePath, createV1Router({ config }));
   app.use(config.apiBasePath, createBackupRouter({ config, authDependencies }));
   const staticRoot = process.env.STATIC_ROOT;

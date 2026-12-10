@@ -8,8 +8,6 @@ export const LIFECYCLE_STATES = Object.freeze({
   STOPPED: 'STOPPED'
 });
 
-const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
-
 export function createRuntimeLifecycle(initialState = LIFECYCLE_STATES.STARTING) {
   let state = initialState;
   let lastChangedAt = new Date().toISOString();
@@ -26,7 +24,7 @@ export function createRuntimeLifecycle(initialState = LIFECYCLE_STATES.STARTING)
       return state === LIFECYCLE_STATES.DRAINING || state === LIFECYCLE_STATES.STOPPED;
     },
     transitionToReady() {
-      if (state === LIFECYCLE_STATES.DRAINING || state === LIFECYCLE_STATES.STOPPED) {
+      if (state !== LIFECYCLE_STATES.STARTING && state !== LIFECYCLE_STATES.READY) {
         return false;
       }
       state = LIFECYCLE_STATES.READY;
@@ -38,7 +36,7 @@ export function createRuntimeLifecycle(initialState = LIFECYCLE_STATES.STARTING)
       // Prevent startup completion or failure from overriding an active shutdown
       if (
         (state === LIFECYCLE_STATES.DRAINING || state === LIFECYCLE_STATES.STOPPED) &&
-        (nextState === LIFECYCLE_STATES.READY || nextState === LIFECYCLE_STATES.STARTING)
+        (nextState === LIFECYCLE_STATES.READY || nextState === LIFECYCLE_STATES.STARTING || nextState === LIFECYCLE_STATES.FAILED)
       ) {
         return state;
       }
@@ -62,37 +60,13 @@ export function createLifecycleGate(lifecycle) {
     const state = lifecycle.getState();
     if (state === LIFECYCLE_STATES.READY) return next();
 
-    const method = String(req.method || 'GET').toUpperCase();
-    const isRead = READ_METHODS.has(method);
-
-    if (state === LIFECYCLE_STATES.DRAINING || state === LIFECYCLE_STATES.STOPPED) {
-      if (!isRead) {
-        return next(
-          new ApiError({
-            code: 'SERVICE_DRAINING',
-            status: 503,
-            messageAr: 'الخادم قيد إعادة التشغيل الآمن، حاول مرة أخرى بعد لحظات',
-            retryable: true,
-            details: { lifecycleState: state }
-          })
-        );
-      }
-      return next();
-    }
-
-    if (state === LIFECYCLE_STATES.STARTING || state === LIFECYCLE_STATES.FAILED) {
-      if (!isRead) {
-        return next(
-          new ApiError({
-            code: 'SERVICE_NOT_READY',
-            status: 503,
-            messageAr: 'الخادم في وضع التشغيل المبدئي، حاول مرة أخرى بعد لحظات',
-            retryable: true,
-            details: { lifecycleState: state }
-          })
-        );
-      }
-    }
-    return next();
+    const draining = state === LIFECYCLE_STATES.DRAINING || state === LIFECYCLE_STATES.STOPPED;
+    return next(new ApiError({
+      code: draining ? 'SERVICE_DRAINING' : 'SERVICE_NOT_READY',
+      status: 503,
+      messageAr: draining ? 'الخادم قيد الإغلاق الآمن' : 'الخدمة غير جاهزة',
+      retryable: true,
+      details: { lifecycleState: state }
+    }));
   };
 }

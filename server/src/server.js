@@ -1,68 +1,44 @@
 import http from 'node:http';
+import { createStartupQueue } from './platform/runtime/startup-queue.js';
+import { createRuntimeLifecycle, LIFECYCLE_STATES } from './platform/runtime/lifecycle.js';
 
 // Bind the port IMMEDIATELY so Hostinger's ~3s startup deadline is met.
 // Heavy modules are loaded dynamically afterwards, while incoming requests are
 // queued briefly (~1-2s) and replayed once Express + Socket.IO are mounted so
 // cold starts never surface 503 errors to users.
 const port = Number(process.env.PORT) || 5000;
-const pendingRequests = [];
-const STARTUP_QUEUE_TIMEOUT_MS = 15_000;
-const MAX_STARTUP_QUEUE = 100;
-const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
-
-function sendStarting503(res) {
-  if (res.writableEnded || res.headersSent) return;
-  res.statusCode = 503;
-  res.setHeader('Content-Type', 'application/json');
-  res.setHeader('Retry-After', '2');
-  res.end(
-    JSON.stringify({
-      ok: false,
-      status: 'starting',
-      error: {
-        code: 'SERVICE_NOT_READY',
-        messageAr: 'الخادم في وضع التشغيل المبدئي، حاول مرة أخرى بعد لحظات',
-        retryable: true
-      }
-    })
-  );
-}
-
-const startingHandler = (req, res) => {
-  const method = String(req.method || 'GET').toUpperCase();
-  // Never queue mutating requests during startup or exceed bounded queue capacity
-  if (!READ_METHODS.has(method) || pendingRequests.length >= MAX_STARTUP_QUEUE) {
-    sendStarting503(res);
-    return;
-  }
-  const entry = { req, res, settled: false, timer: null };
-  const finishWith503 = () => {
-    if (entry.settled || res.writableEnded || res.headersSent) return;
-    entry.settled = true;
-    sendStarting503(res);
-  };
-  entry.timer = setTimeout(finishWith503, STARTUP_QUEUE_TIMEOUT_MS);
-  entry.timer.unref?.();
-  res.once('close', () => {
-    entry.settled = true;
-    clearTimeout(entry.timer);
-  });
-  pendingRequests.push(entry);
-};
-
-const flushPendingRequests = (serverInstance, ok) => {
-  while (pendingRequests.length > 0) {
-    const entry = pendingRequests.shift();
-    clearTimeout(entry.timer);
-    if (entry.settled || entry.res.writableEnded || entry.res.headersSent) continue;
-    entry.settled = true;
-    if (ok) {
-      serverInstance.emit('request', entry.req, entry.res);
-    } else {
-      sendStarting503(entry.res);
+const lifecycle = createRuntimeLifecycle();
+const startupQueue = createStartupQueue();
+const startingHandler = startupQueue.handler;
+let stopping = false;
+let runtime = null;
+let shutdownRuntime = null;
+let startupTask;
+async function stop(signal) {
+  if (stopping) return;
+  stopping = true;
+  lifecycle.setState(LIFECYCLE_STATES.DRAINING, { reason: signal });
+  startupQueue.flush('DRAINING');
+  const forceTimer = setTimeout(() => process.exit(1), 20000);
+  forceTimer.unref?.();
+  try {
+    if (!runtime) {
+      server.close(() => {});
+      await startupTask;
     }
+    if (runtime && shutdownRuntime) {
+      const result = await shutdownRuntime(runtime, signal);
+      process.exitCode = result.clean ? 0 : 1;
+    }
+  } catch (error) {
+    console.error(error);
+    process.exitCode = 1;
+  } finally {
+    clearTimeout(forceTimer);
   }
-};
+}
+process.once('SIGTERM', () => void stop('SIGTERM'));
+process.once('SIGINT', () => void stop('SIGINT'));
 
 const server = http.createServer(startingHandler);
 server.listen(port, () => {
@@ -75,6 +51,7 @@ async function startApplication() {
   assertProductionReadiness(process.env);
 
   const { bootstrap, shutdown } = await import('./bootstrap.js');
+  shutdownRuntime = shutdown;
   const { startWorkers } = await import('./jobs/worker-runner.js');
   const { tickOutbox } = await import('./jobs/outbox.job.js');
   const { tickShiftWarnings } = await import('./jobs/shift-warnings.job.js');
@@ -83,24 +60,17 @@ async function startApplication() {
   const { tickHourlyBackup } = await import('./platform/backup/backup.job.js');
 
   console.log('API startup: runtime modules loaded');
-  const runtime = await bootstrap({ server, startupHandler: startingHandler });
-  console.log('API startup: routes registered');
-  flushPendingRequests(runtime.server, true);
-
-  let stopping = false;
-  const stop = async (signal) => {
-    if (stopping) return;
-    stopping = true;
-    try {
-      await shutdown(runtime, signal);
-      process.exitCode = 0;
-    } catch (error) {
-      console.error(error);
-      process.exitCode = 1;
-    }
-  };
-  process.once('SIGTERM', () => void stop('SIGTERM'));
-  process.once('SIGINT', () => void stop('SIGINT'));
+  if (stopping) return;
+  runtime = await bootstrap({ server, startupHandler: startingHandler, lifecycle });
+  const isReady = await runtime.readyPromise;
+  if (stopping) return;
+  if (!isReady) {
+    startupQueue.flush('FAILED');
+    await shutdown(runtime, 'BOOTSTRAP_NOT_READY');
+    process.exitCode = 1;
+    return;
+  }
+  startupQueue.flush('READY', (req, res) => runtime.server.emit('request', req, res));
 
   let failing = false;
   const failFast = (source) => (error) => {
@@ -120,17 +90,6 @@ async function startApplication() {
   };
   process.on('unhandledRejection', failFast('REJECTION'));
   process.on('uncaughtException', failFast('EXCEPTION'));
-
-  // Wait for database readiness and transaction capability verification BEFORE
-  // signaling PM2 readiness or starting background workers.
-  const isReady = await runtime.readyPromise;
-  if (!isReady) {
-    console.error({
-      code: 'BOOTSTRAP_NOT_READY',
-      message: 'Database connection or transaction topology verification failed during startup'
-    });
-    return;
-  }
 
   if (runtime.config.workersEnabled && !stopping) {
     runtime.workers = startWorkers([
@@ -158,8 +117,9 @@ async function startApplication() {
   }
 }
 
-startApplication().catch((error) => {
+startupTask = startApplication().catch((error) => {
   console.error({ code: 'BOOTSTRAP_FAILED', message: error?.message ?? String(error) });
-  flushPendingRequests(server, false);
-  server.close(() => process.exit(1));
+  startupQueue.flush(stopping ? 'DRAINING' : 'FAILED');
+  process.exitCode = 1;
+  if (server.listening) server.close(() => {});
 });

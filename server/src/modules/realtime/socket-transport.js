@@ -74,7 +74,9 @@ export function attachSocketTransport(server, d = {}, ioFactory) {
   const io = createIo(server);
   io.use(async (socket, next) => {
     try {
+      if (d.lifecycle && !d.lifecycle.isReady()) return next(new Error('SERVICE_NOT_READY'));
       socket.data.identity = await resolveSocketIdentity(socket.handshake, d);
+      if (d.lifecycle && !d.lifecycle.isReady()) return next(new Error('SERVICE_NOT_READY'));
       // For backward compatibility with any employee handlers checking socket.data.auth
       if (socket.data.identity.kind === 'employee') {
         socket.data.auth = {
@@ -90,6 +92,10 @@ export function attachSocketTransport(server, d = {}, ioFactory) {
   });
   io.on('connection', (socket) => {
     socket.on('subscribe', (rooms, ack) => {
+      if (d.lifecycle && !d.lifecycle.isReady()) {
+        if (typeof ack === 'function') ack({ rooms: [], error: 'SERVICE_DRAINING' });
+        return;
+      }
       const wanted = (Array.isArray(rooms) ? rooms : []).slice(0, MAX_SUBSCRIBE_ROOMS);
       const identity = socket.data.identity;
       const allowed = wanted.filter(

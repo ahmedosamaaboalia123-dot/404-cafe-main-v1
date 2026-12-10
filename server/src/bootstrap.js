@@ -21,14 +21,16 @@ export async function bootstrap({
   verifyReadiness = null,
   readinessVerifier = verifyDatabaseReadiness,
   server = null,
-  startupHandler = null
+  startupHandler = null,
+  lifecycle: suppliedLifecycle = null,
+  startupDependencies = {}
 } = {}) {
   const config = loadEnv(env);
   const businessConfig = loadBusinessConfig(config);
   const requireTransactions = config.environment === 'production';
   const shouldVerifyReadiness =
     verifyReadiness !== null ? Boolean(verifyReadiness) : config.environment === 'production';
-  const lifecycle = createRuntimeLifecycle(
+  const lifecycle = suppliedLifecycle ?? createRuntimeLifecycle(
     connectDatabase ? LIFECYCLE_STATES.STARTING : LIFECYCLE_STATES.READY
   );
 
@@ -37,11 +39,12 @@ export async function bootstrap({
   if (connectDatabase) {
     readyPromise = (async () => {
       try {
-        await connectMongo({
+        await (startupDependencies.connectMongo ?? connectMongo)({
           ...config.mongo,
           queryMaxTimeMs: Math.max(100, config.http.requestTimeoutMs - 100),
           requireTransactions
         });
+        if (lifecycle.isDraining()) return false;
         if (shouldVerifyReadiness) {
           lastReadinessCheck = await readinessVerifier();
           if (!lastReadinessCheck.ok) {
@@ -57,7 +60,8 @@ export async function bootstrap({
             return false;
           }
         }
-        await ensureSystemRoles();
+        if (lifecycle.isDraining()) return false;
+        await (startupDependencies.ensureSystemRoles ?? ensureSystemRoles)();
         const transitioned = lifecycle.transitionToReady();
         return transitioned;
       } catch (error) {
@@ -99,15 +103,21 @@ export async function bootstrap({
     resolvedServer.listen(config.port, () => {
       console.log(`404 Coffee API listening on port ${config.port}`);
     });
-  } else if (!resolvedServer.listening) {
+  } else if (!resolvedServer.listening && !lifecycle.isDraining()) {
     resolvedServer.listen(config.port, () => {
       console.log(`404 Coffee API listening on port ${config.port}`);
     });
   }
-  // Remove the temporary startup response before Socket.IO captures request listeners.
-  if (startupHandler) resolvedServer.removeListener('request', startupHandler);
-  resolvedServer.on('request', app);
-  const { io, detach } = attachSocketTransport(resolvedServer, { config });
+  // Do not expose the business API or socket transport until readiness completes.
+  const ready = await readyPromise;
+  if (!ready && !server) {
+    resolvedServer.on('request', app);
+  }
+  if (ready && startupHandler) resolvedServer.removeListener('request', startupHandler);
+  if (ready) resolvedServer.on('request', app);
+  const { io, detach } = ready
+    ? (startupDependencies.attachSocketTransport ?? attachSocketTransport)(resolvedServer, { config, lifecycle })
+    : { io: null, detach: async () => {} };
   return {
     app,
     server: resolvedServer,
