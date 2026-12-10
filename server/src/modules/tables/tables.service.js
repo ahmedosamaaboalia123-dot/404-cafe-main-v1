@@ -5,6 +5,7 @@ import { runInTransaction, executeWithOCCRetry } from '../../platform/database/t
 import { writeAudit } from '../../platform/audit/audit-writer.js';
 import { enqueueDomainEvent } from '../../platform/events/outbox-writer.js';
 import { ApiError } from '../../platform/http/api-error.js';
+import { getRequestContext } from '../../platform/context/request-context.js';
 import { OutboxEvent } from '../../platform/events/outbox-event.model.js';
 import {
   appendOrderItems,
@@ -78,20 +79,7 @@ async function record(kind, sessionId, payload, context) {
     },
     context
   );
-  const realtimeEmitter = context.realtime?.emit ?? context.io?.emit ?? context.eventBus?.publish;
-  if (typeof realtimeEmitter === 'function') {
-    try {
-      realtimeEmitter.call(context.realtime ?? context.io ?? context.eventBus, kind, {
-        aggregateType: 'TableSession',
-        aggregateId: String(sessionId),
-        eventType: kind,
-        payload,
-        occurredAt: new Date()
-      });
-    } catch {
-      // Non-blocking in-memory fanout
-    }
-  }
+  // The durable outbox is the sole publication path. Never emit uncommitted data.
 }
 
 async function recordTableEvent(kind, tableId, payload, context) {
@@ -128,20 +116,7 @@ async function recordTableEvent(kind, tableId, payload, context) {
     },
     context
   );
-  const realtimeEmitter = context.realtime?.emit ?? context.io?.emit ?? context.eventBus?.publish;
-  if (typeof realtimeEmitter === 'function') {
-    try {
-      realtimeEmitter.call(context.realtime ?? context.io ?? context.eventBus, kind, {
-        aggregateType: 'Table',
-        aggregateId: String(tableId),
-        eventType: kind,
-        payload,
-        occurredAt: new Date()
-      });
-    } catch {
-      // Non-blocking in-memory fanout
-    }
-  }
+  // The durable outbox is the sole publication path. Never emit uncommitted data.
 }
 
 export async function ensureDefaultTables(context = {}) {
@@ -181,7 +156,7 @@ export async function ensureDefaultTables(context = {}) {
           return { ensured: targetCount, created: result.upsertedCount ?? 0 };
         },
         context,
-        { ...context.transactionOptions, retryDuplicateKeys: true, retryOnOCC: true }
+        { ...context.transactionOptions, retryDuplicateKeys: true, retryableDuplicateIndexes: ['tableNumber_1'], retryOnOCC: true }
       );
     },
     { maxRetries: 3, initialDelayMs: 40 }
@@ -446,8 +421,10 @@ export async function openTableOrder(tableId, input, context = {}) {
 }
 
 export async function addSessionItems(sessionId, input, context = {}) {
+  const explicitVersion = input.expectedSessionVersion !== undefined || input.expectedOrderVersion !== undefined;
+  const inheritedSession = context.session ?? getRequestContext().session;
   return runWithOccRetry(
-    async (attempt) => {
+    async () => {
       return runInTransaction(
         async (tx) => {
           const models = context.tablesModels ?? defaults;
@@ -455,7 +432,7 @@ export async function addSessionItems(sessionId, input, context = {}) {
             _id: sessionId,
             status: { $in: ['OPEN', 'CLOSING'] }
           };
-          if (input.expectedSessionVersion !== undefined && attempt === 0) {
+          if (input.expectedSessionVersion !== undefined) {
             query.version = input.expectedSessionVersion;
           }
           const session = await models.TableSession.findOne(query).session(tx.session);
@@ -471,7 +448,7 @@ export async function addSessionItems(sessionId, input, context = {}) {
             session.activeOrderId,
             {
               items: input.items,
-              expectedVersion: attempt === 0 ? input.expectedOrderVersion : undefined,
+              expectedVersion: input.expectedOrderVersion,
               roundNumber: input.roundNumber
             },
             { ...context, ...tx }
@@ -495,7 +472,7 @@ export async function addSessionItems(sessionId, input, context = {}) {
         { ...context.transactionOptions, retryOnOCC: true }
       );
     },
-    { maxRetries: context.maxOccRetries ?? 3 }
+    { maxRetries: explicitVersion || inheritedSession ? 0 : (context.maxOccRetries ?? 3) }
   );
 }
 

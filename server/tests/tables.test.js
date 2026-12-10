@@ -223,6 +223,22 @@ describe('tables and sessions', () => {
       )
     ).rejects.toMatchObject({ code: 'SESSION_ITEMS_CONFLICT' });
   });
+  it('does not discard either explicit version after a retryable table item conflict', async () => {
+    const session = sessionDoc();
+    const lookup = vi.fn((filter) => chain(filter.version === 0 ? null : session));
+    const append = vi.fn();
+    await expect(addSessionItems(session._id, {
+      items: [{ productId: String(id()), productSizeId: String(id()), quantity: 1 }],
+      expectedSessionVersion: 0, expectedOrderVersion: 0
+    }, {
+      ...infrastructure(),
+      tablesModels: tablesModels({}, { findOne: lookup }),
+      tablesOrderModule: { append }
+    })).rejects.toMatchObject({ code: 'SESSION_ITEMS_CONFLICT' });
+    expect(lookup).toHaveBeenCalledTimes(1);
+    expect(lookup.mock.calls[0][0].version).toBe(0);
+    expect(append).not.toHaveBeenCalled();
+  });
   it('closes a ready session with cash collection and a final invoice', async () => {
     const session = sessionDoc();
     const order = dineInOrder({ _id: session.activeOrderId, balanceDue: money('120') });

@@ -115,8 +115,10 @@ export async function emitProductOutboxEvent(eventName, payload, context = {}, t
       { ...context, ...tx, requireTransaction: false }
     );
   }
+  // Transactional catalog mutations already publish through the outbox after commit.
+  // Do not emit a second, uncommitted notification inside a retried callback.
   const realtimeEmitter = context.realtime?.emit ?? context.io?.emit;
-  if (typeof realtimeEmitter === 'function') {
+  if (!(tx.session ?? context.session) && typeof realtimeEmitter === 'function') {
     realtimeEmitter.call(context.realtime ?? context.io, eventName, eventRecord);
   }
 }

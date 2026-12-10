@@ -157,7 +157,7 @@ const MODELS = [
   Migration
 ];
 
-const OPTION_KEYS = ['unique', 'sparse', 'expireAfterSeconds', 'partialFilterExpression'];
+const OPTION_KEYS = ['name', 'unique', 'sparse', 'expireAfterSeconds', 'partialFilterExpression'];
 
 export function readModelIndexes(models = MODELS) {
   const manifest = [];

@@ -195,7 +195,7 @@ describe('Sprint 77 (SP-77) Table Services, Outbox & OCC Resiliency Suite', () =
     expect(mappedSession.transferHistory[0].reason).toBe('طلب الزبون');
   });
 
-  it('TBL-S12: record and recordTableEvent trigger immediate in-memory realtime fanout', async () => {
+  it('TBL-S12: recordTableEvent uses transactional outbox instead of uncommitted realtime fanout', async () => {
     const tableId = new mongoose.Types.ObjectId();
     const realtimeEmit = vi.fn();
     const mockTable = {
@@ -238,13 +238,15 @@ describe('Sprint 77 (SP-77) Table Services, Outbox & OCC Resiliency Suite', () =
       context
     );
 
-    expect(realtimeEmit).toHaveBeenCalledWith(
-      'table.reserved',
-      expect.objectContaining({
+    expect(realtimeEmit).not.toHaveBeenCalled();
+    expect(context.outboxModel.create).toHaveBeenCalledWith(
+      [expect.objectContaining({
         aggregateType: 'Table',
         aggregateId: String(tableId),
-        eventType: 'table.reserved'
-      })
+        eventType: 'table.reserved',
+        status: 'PENDING'
+      })],
+      expect.objectContaining({ session: context.session })
     );
   });
 

@@ -85,6 +85,20 @@ describe('index drift gate', () => {
     expect(diff.extra).toHaveLength(1);
     expect(diff.ok).toBe(false);
   });
+  it('keeps a named partial index separate from a full index with the same keys', () => {
+    const keys = { status: 1, createdAt: 1, _id: 1 };
+    const filter = { status: { $in: ['CONFIRMED', 'PREPARING', 'READY'] } };
+    const full = { collection: 'orders', keys, options: {} };
+    const partial = { collection: 'orders', keys, options: { name: 'idx_active', partialFilterExpression: filter } };
+    const onlyFull = { name: 'status_1_createdAt_1__id_1', keys };
+    expect(calculateIndexDiff([full, partial], { orders: [onlyFull] }).missing).toEqual([partial]);
+    expect(calculateIndexDiff([full, partial], { orders: [onlyFull, { name: 'idx_active', keys, partialFilterExpression: filter }] }).ok).toBe(true);
+  });
+  it('detects numeric TTL drift including zero', () => {
+    const manifest = [{ collection: 'ops', keys: { expiresAt: 1 }, options: { expireAfterSeconds: 0 } }];
+    const diff = calculateIndexDiff(manifest, { ops: [{ name: 'expiresAt_1', keys: { expiresAt: 1 }, expireAfterSeconds: 60 }] });
+    expect(diff.mismatched).toHaveLength(1);
+  });
   it('passes clean manifests', () => {
     const manifest = [{ collection: 'c', keys: { a: 1 }, options: { unique: true } }];
     const diff = calculateIndexDiff(manifest, {

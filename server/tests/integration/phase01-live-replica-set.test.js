@@ -44,7 +44,8 @@ describe.skipIf(!isSafeTestUri)('Phase 01.1 — Live MongoDB Replica Set Integra
 
     // The documented deployment runs additive index application after migrations.
     // Do not allow automatic Mongoose index creation to race historical migrations.
-    await checkIndexes({ apply: true, connection: mongoose.connection.db });
+    const indexResult = await checkIndexes({ apply: true, connection: mongoose.connection.db });
+    expect(indexResult.ok, JSON.stringify({ missing: indexResult.missing, mismatched: indexResult.mismatched })).toBe(true);
     const readiness = await verifyDatabaseReadiness({
       migrationsDir: MIGRATIONS_DIR,
       db: mongoose.connection.db

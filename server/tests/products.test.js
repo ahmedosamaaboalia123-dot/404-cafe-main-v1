@@ -1131,7 +1131,7 @@ describe('SP-66: Addon BOM Recipes, Multi-Supplier Lock Freedom, POS Expiry Warn
     });
   });
 
-  it('PRD-F04, PRD-F23, PRD-C12 & PRD-C13: allows multi-supplier updates on locked materials, restores voided recipe allocations, and emits realtime socket events', async () => {
+  it('PRD-F04, PRD-F23, PRD-C12 & PRD-C13: allows multi-supplier updates on locked materials, restores voided recipe allocations, and stages realtime events for committed delivery', async () => {
     const matId = id(),
       oldSupplierId = id(),
       newSupplierId = id(),
@@ -1183,6 +1183,7 @@ describe('SP-66: Addon BOM Recipes, Multi-Supplier Lock Freedom, POS Expiry Warn
     ]);
 
     const socketEvents = [];
+    const stagedEvents = [];
     await bulkUpdateProducts(
       { productIds: [String(id())], status: 'ACTIVE' },
       {
@@ -1190,13 +1191,15 @@ describe('SP-66: Addon BOM Recipes, Multi-Supplier Lock Freedom, POS Expiry Warn
         realtime: {
           emit: (eventName, payload) => socketEvents.push({ eventName, payload })
         },
+        outboxPort: { enqueue: async (event) => stagedEvents.push(event) },
         productModels: {
           Product: { updateMany: async () => {} }
         }
       }
     );
-    expect(socketEvents).toHaveLength(1);
-    expect(socketEvents[0].eventName).toBe('products.bulk.updated');
+    expect(socketEvents).toHaveLength(0);
+    expect(stagedEvents).toHaveLength(1);
+    expect(stagedEvents[0].eventName).toBe('products.bulk.updated');
 
     expect(typeof idempotentProductHandler('products.test', async () => {})).toBe('function');
   });
