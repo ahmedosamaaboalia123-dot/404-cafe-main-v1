@@ -8,7 +8,7 @@ const BASE_RETRY_DELAY_MS = 5_000;
 const MAX_RETRY_DELAY_MS = 300_000;
 
 export function createWorkerId(prefix = 'outbox-worker') {
-  return `${prefix}:${os.hostname()}:${process.pid}:${crypto.randomUUID().slice(0, 8)}`;
+  return `${prefix}:${os.hostname()}:${process.pid}:${crypto.randomUUID()}`;
 }
 
 export function computeRetryDelayMs(attempts = 1, { baseMs = BASE_RETRY_DELAY_MS, maxMs = MAX_RETRY_DELAY_MS, jitterMs = 1_000 } = {}) {
@@ -38,7 +38,8 @@ export async function claimOutboxBatch({ workerId, limit = 10, leaseMs = 30_000 
   const model = context.outboxModel ?? OutboxEvent;
   const effectiveWorkerId = workerId || createWorkerId('outbox-worker');
   const now = context.now ?? new Date();
-  const safeLimit = Math.min(Math.max(1, Number(limit) || 10), 50);
+  const safeLimit = Math.min(Math.max(1, Math.floor(Number(limit) || 10)), 50);
+  leaseMs = Number.isFinite(leaseMs) && leaseMs >= 100 ? leaseMs : 30_000;
   const eligibilityFilter = {
     status: { $in: ['PENDING', 'PROCESSING'] },
     nextAttemptAt: { $lte: now },

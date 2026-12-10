@@ -76,12 +76,17 @@ const mediaContext = (overrides = {}) => ({
 // The upload flip runs its own transaction; stub the session starter so tests
 // never touch a real connection.
 const localSessionOptions = () => ({
-  startSession: async () => ({
-    withTransaction: async (fn) => {
-      await fn();
-    },
-    endSession: async () => {}
-  })
+  startSession: async () => {
+    let active = false;
+    return {
+      inTransaction: () => active,
+      withTransaction: async (fn) => {
+        active = true;
+        try { await fn(); } finally { active = false; }
+      },
+      endSession: async () => {}
+    };
+  }
 });
 
 describe('media assets', () => {
@@ -580,8 +585,9 @@ describe('socket transport', () => {
       createdAt: new Date(),
       payloadSafe: { orderId: 'abc' }
     });
-    expect(io.emitted.length).toBeGreaterThan(0);
-    expect(io.emitted.every((entry) => entry.event === 'event')).toBe(true);
+    expect(io.emitted).toHaveLength(1);
+    expect(io.emitted[0].room).toEqual(expect.arrayContaining(['order:abc', 'admin:orders']));
+    expect(io.emitted[0].event).toBe('event');
     clearRealtimeSubscribers();
   });
 });

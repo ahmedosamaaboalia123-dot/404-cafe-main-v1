@@ -52,3 +52,30 @@ describe('G04 event delivery retries', () => {
     expect(result.ownershipLost).toBe(1);
   });
 });
+
+describe('G04 lease heartbeat', () => {
+  it('does not continue to realtime after a long publish loses its lease', async () => {
+    vi.useFakeTimers();
+    try {
+      let finish;
+      const started = new Promise((resolve) => { finish = resolve; });
+      const fanout = vi.fn();
+      const mark = vi.fn();
+      const renew = vi.fn(async () => null);
+      const work = tickOutbox({ leaseMs: 300, outboxJobsPort: {
+        claim: async () => [{ _id: 'e1', leaseOwner: 'w1', fencingToken: 2 }],
+        publish: () => started, fanout, mark, renew
+      } });
+      await vi.advanceTimersByTimeAsync(100);
+      expect(renew).toHaveBeenCalled();
+      finish();
+      const result = await work;
+      expect(result.ownershipLost).toBe(1);
+      expect(fanout).not.toHaveBeenCalled();
+      expect(mark).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

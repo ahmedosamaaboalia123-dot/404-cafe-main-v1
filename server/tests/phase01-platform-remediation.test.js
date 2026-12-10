@@ -207,7 +207,7 @@ describe('Phase 01 — WP-A: Transaction Integrity', () => {
 
   it('propagates session into nextSequence', async () => {
     const findOneAndUpdate = vi.fn(async () => ({ value: 42 }));
-    const fakeSession = { id: 'sess-1' };
+    const fakeSession = { id: 'sess-1', inTransaction: () => true };
     const value = await nextSequence('order', {
       session: fakeSession,
       sequenceModel: { findOneAndUpdate }
