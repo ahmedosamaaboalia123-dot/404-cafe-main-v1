@@ -21,6 +21,7 @@ const employeeSchema = new mongoose.Schema(
     timezone: { type: String, default: 'Africa/Cairo' },
     graceMinutes: { type: Number, min: 0, max: 180, default: 0 },
     permissionsVersion: { type: Number, default: 1 },
+    eventSequence: { type: Number, default: 0, min: 0 },
     // EMP-F11: Failed login attempts counter and lockout timestamp
     failedLoginAttempts: { type: Number, default: 0, min: 0 },
     lockoutUntil: { type: Date, default: null },
@@ -57,7 +58,8 @@ const roleSchema = new mongoose.Schema(
     name: { type: String, required: true, unique: true, trim: true },
     level: { type: Number, required: true, min: 0 },
     description: String,
-    isSystem: { type: Boolean, default: false }
+    isSystem: { type: Boolean, default: false },
+    eventSequence: { type: Number, default: 0, min: 0 }
   },
   options
 );

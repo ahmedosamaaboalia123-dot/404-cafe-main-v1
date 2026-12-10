@@ -2,6 +2,7 @@ import { ApiError } from '../../platform/http/api-error.js';
 import { runInTransaction } from '../../platform/database/transaction.js';
 import { writeAudit } from '../../platform/audit/audit-writer.js';
 import { enqueueDomainEvent } from '../../platform/events/outbox-writer.js';
+import { nextEmployeeEventSequence } from './employee-event-sequence.js';
 import {
   Employee,
   EmployeePageAccess,
@@ -218,6 +219,7 @@ async function replacePermissionMatrixInTransaction(input, context = {}) {
       { session: context.session }
     );
   employee.roleId = role._id;
+  employee.eventSequence = nextEmployeeEventSequence(employee);
   employee.permissionsVersion += 1;
   await employee.save({ session: context.session });
   // EMP-C08: Immediate cache eviction for updated employee permissions
@@ -252,7 +254,7 @@ async function replacePermissionMatrixInTransaction(input, context = {}) {
         employeeId: String(employee._id),
         permissionsVersion: employee.permissionsVersion
       },
-      sequence: employee.permissionsVersion
+      sequence: employee.eventSequence
     },
     context
   );

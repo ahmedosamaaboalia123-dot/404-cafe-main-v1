@@ -6,6 +6,7 @@ import { writeAudit } from '../../platform/audit/audit-writer.js';
 import { normalizeArabicName, normalizeName } from '../../shared/utils/normalize-name.js';
 import { AuthSession, Employee, EmployeeDevice, Role } from './employee.models.js';
 import { OutboxEvent } from '../../platform/events/outbox-event.model.js';
+import { nextEmployeeEventSequence } from './employee-event-sequence.js';
 import { hasOpenShiftForEmployee, hasActiveDrawerSession } from '../drawer/drawer.public-service.js';
 import { PhoneNumberVO } from '../../shared/domain/phone-number.vo.js';
 import { WorkScheduleVO } from '../../shared/domain/work-schedule.vo.js';
@@ -73,6 +74,7 @@ export async function createEmployee(input, context = {}) {
             phone: cleanPhone,
             normalizedName: normalized,
             createdBy: context.actorId,
+            eventSequence: 1,
             financialIntegrityHash: computeFinancialIntegrityHash(input)
           }
         ],
@@ -90,7 +92,7 @@ export async function createEmployee(input, context = {}) {
           aggregateId: String(employee._id),
           eventType: 'employee.created',
           payload: { employeeId: String(employee._id), status: employee.status },
-          sequence: (employee.__v ?? employee.version ?? 0) + 1
+          sequence: 1
         },
         { ...tx, ...context }
       );
@@ -231,6 +233,7 @@ export async function updateEmployee(employeeId, input, context = {}) {
       }
 
       employee.updatedBy = context.actorId;
+      employee.eventSequence = nextEmployeeEventSequence(employee);
       await employee.save({ session: tx.session });
 
       await writeAudit(auditBase(context, 'UPDATED', { type: 'Employee', id: employee._id }), {
@@ -244,7 +247,7 @@ export async function updateEmployee(employeeId, input, context = {}) {
           aggregateId: String(employee._id),
           eventType: 'employee.updated',
           payload: { employeeId: String(employee._id), status: employee.status },
-          sequence: (employee.__v ?? employee.version ?? 0) + 1
+          sequence: employee.eventSequence
         },
         { ...tx, ...context }
       );
@@ -324,6 +327,24 @@ export async function deleteEmployee(employeeId, input = {}, context = {}) {
       // EMP-D03: Strict Soft Delete with archival suffix on normalizedName
       const snapshot = { name: employee.name, position: employee.position, status: employee.status };
       const archivedNormalizedName = `${employee.normalizedName || ''}__deleted_${Date.now()}`;
+      // EMP-D06: Monotonic outbox sequence continuing after any previous aggregate events
+      const outboxFinder = models.OutboxEvent ?? context.outboxModel ?? OutboxEvent;
+      let lastSequence = null;
+      if (typeof outboxFinder?.findOne === 'function') {
+        const lastEvent = await outboxFinder
+          .findOne({
+            aggregateType: 'Employee',
+            aggregateId: String(employee._id)
+          })
+          .sort({ sequence: -1 })
+          .select('sequence')
+          .session(tx.session);
+        if (lastEvent?.sequence != null) {
+          lastSequence = Number(lastEvent.sequence);
+        }
+      }
+      const sequence = nextEmployeeEventSequence(employee, lastSequence ?? 0);
+
       if (typeof models.Employee.deleteOne === 'function' && !models.Employee.schema) {
         await models.Employee.deleteOne({ _id: employee._id }, { session: tx.session });
       } else {
@@ -335,7 +356,8 @@ export async function deleteEmployee(employeeId, input = {}, context = {}) {
               status: 'INACTIVE',
               deletedAt: new Date(),
               deletedBy: context.actorId,
-              normalizedName: archivedNormalizedName
+              normalizedName: archivedNormalizedName,
+              eventSequence: sequence
             },
             $inc: { __v: 1 }
           },
@@ -364,23 +386,6 @@ export async function deleteEmployee(employeeId, input = {}, context = {}) {
         );
       }
 
-      // EMP-D06: Monotonic outbox sequence continuing after any previous aggregate events
-      const outboxFinder = models.OutboxEvent ?? context.outboxModel ?? OutboxEvent;
-      let lastSequence = null;
-      if (typeof outboxFinder?.findOne === 'function') {
-        const lastEvent = await outboxFinder
-          .findOne({
-            aggregateType: 'Employee',
-            aggregateId: String(employee._id)
-          })
-          .sort({ sequence: -1 })
-          .select('sequence')
-          .session(tx.session);
-        if (lastEvent?.sequence != null) {
-          lastSequence = Number(lastEvent.sequence);
-        }
-      }
-      const sequence = Number(lastSequence ?? employee.__v ?? employee.version ?? 0) + 1;
 
       await writeAudit(
         {

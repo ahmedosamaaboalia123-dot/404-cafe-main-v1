@@ -71,6 +71,7 @@ export async function tickOutbox(context = {}) {
       leaseMs
     };
     const heartbeat = startLeaseHeartbeat(event, fencedContext);
+    let deliveryComplete = Boolean(event.busDeliveredAt && event.realtimeDeliveredAt);
     try {
       const port = context.outboxJobsPort;
       const checkpoint = port?.checkpoint ?? (!port?.publish && !port?.fanout ? checkpointOutboxDelivery : null);
@@ -100,6 +101,9 @@ export async function tickOutbox(context = {}) {
           continue;
         }
       }
+      // A failure to finalize an already delivered event is a persistence
+      // failure, not an exhausted delivery. Retry finalization without replay.
+      deliveryComplete = true;
       await heartbeat.stop();
       heartbeat.assertOwned();
       const mark = context.outboxJobsPort?.mark ?? markPublished;
@@ -121,7 +125,7 @@ export async function tickOutbox(context = {}) {
         result.ownershipLost += 1;
         continue;
       }
-      if ((event.attempts ?? 0) >= retryPolicy.maxAttempts) {
+      if (!deliveryComplete && (event.attempts ?? 0) >= retryPolicy.maxAttempts) {
         const bury = context.outboxJobsPort?.bury ?? moveToDeadLetter;
         const buried = await bury(event._id, error, fencedContext);
         if (buried === null) {

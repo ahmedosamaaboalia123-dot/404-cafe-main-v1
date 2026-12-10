@@ -3,6 +3,7 @@ import { createEventBus } from '../src/platform/events/event-bus.js';
 import { tickOutbox } from '../src/jobs/outbox.job.js';
 import { computeRetryDelayMs, resolveOutboxRetryPolicy, scheduleRetry } from '../src/platform/events/outbox-publisher.js';
 import { loadEnv } from '../src/config/env.js';
+import { nextEmployeeEventSequence } from '../src/modules/employees/employee-event-sequence.js';
 
 describe('G04 event delivery retries', () => {
   it('calls each handler once per event, retries failed handlers only', async () => {
@@ -110,5 +111,38 @@ describe('G04 retry policy', () => {
     const context = { now, attempts: 3, leaseOwner: 'w1', fencingToken: 2, outboxModel: { findOneAndUpdate }, retryPolicy: { baseMs: 200, maxMs: 500, jitterMs: 0 } };
     await scheduleRetry('e1', new Error('temporary'), context);
     expect(findOneAndUpdate).toHaveBeenCalledWith(expect.objectContaining({ leaseUntil: { $gt: now }, fencingToken: 2 }), { $set: expect.objectContaining({ nextAttemptAt: new Date(now.getTime() + 500) }) }, { new: true });
+  });
+});
+
+describe('G04 completion update and shared entity sequences', () => {
+  it('reclaims a delivered event after mark failure without republishing or dead-lettering', async () => {
+    let row = { _id: 'e1', attempts: 10, leaseOwner: 'w1', fencingToken: 1 };
+    const publish = vi.fn();
+    const fanout = vi.fn();
+    const bury = vi.fn();
+    const retry = vi.fn(async () => ({}));
+    const mark = vi.fn().mockRejectedValueOnce(new Error('mark unavailable')).mockResolvedValueOnce({});
+    const checkpoint = vi.fn(async (_id, phase) => {
+      row = { ...row, [phase === 'bus' ? 'busDeliveredAt' : 'realtimeDeliveredAt']: new Date() };
+      return row;
+    });
+    const ports = { claim: async () => [row], publish, fanout, checkpoint, mark, retry, bury };
+    expect((await tickOutbox({ outboxJobsPort: ports })).retried).toBe(1);
+    row = { ...row, attempts: 11, fencingToken: 2, leaseOwner: 'w2' };
+    expect((await tickOutbox({ outboxJobsPort: ports })).published).toBe(1);
+    expect(publish).toHaveBeenCalledTimes(1);
+    expect(fanout).toHaveBeenCalledTimes(1);
+    expect(mark).toHaveBeenCalledTimes(2);
+    expect(bury).not.toHaveBeenCalled();
+  });
+  it('allocates a monotonic sequence across employee permissions and updates', () => {
+    const employee = { eventSequence: 5, permissionsVersion: 8, __v: 2 };
+    employee.eventSequence = nextEmployeeEventSequence(employee);
+    expect(employee.eventSequence).toBe(9);
+    employee.permissionsVersion += 1;
+    employee.eventSequence = nextEmployeeEventSequence(employee);
+    expect(employee.eventSequence).toBe(10);
+    expect(nextEmployeeEventSequence(employee, 20)).toBe(21);
+    expect(() => nextEmployeeEventSequence({ eventSequence: NaN })).toThrow('Invalid employee event sequence');
   });
 });

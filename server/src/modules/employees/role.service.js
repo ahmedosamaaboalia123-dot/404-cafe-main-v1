@@ -2,6 +2,7 @@ import { runInTransaction } from '../../platform/database/transaction.js';
 import { ApiError } from '../../platform/http/api-error.js';
 import { writeAudit } from '../../platform/audit/audit-writer.js';
 import { enqueueDomainEvent } from '../../platform/events/outbox-writer.js';
+import { nextEmployeeEventSequence } from './employee-event-sequence.js';
 import { AuthSession, Employee, Permission, Role, RolePermission } from './employee.models.js';
 import { clearPermissionCache } from './permission.service.js';
 import { invalidateRolesQueryCache } from './employee.queries.js';
@@ -54,7 +55,7 @@ async function recordRoleChange(role, action, context) {
       aggregateId: String(role._id),
       eventType: `role.${action.toLowerCase()}`,
       payload: { roleId: String(role._id) },
-      sequence: (role.version ?? 0) + 1
+      sequence: action === 'CREATED' ? 1 : role.eventSequence
     },
     context
   );
@@ -84,7 +85,7 @@ export async function createRole(input, context = {}) {
           messageAr: 'لا يمكن إنشاء دور جديد بصلاحيات قسم الموظفين'
         });
       const [role] = await models.Role.create(
-        [{ name: input.name, level: input.level, description: input.description, isSystem: false }],
+        [{ name: input.name, level: input.level, description: input.description, isSystem: false, eventSequence: 1 }],
         { session: tx.session }
       );
       if (permissions.length)
@@ -122,6 +123,7 @@ export async function replaceRolePermissions(roleId, input, context = {}) {
           permissions.map((permission) => ({ roleId, permissionId: permission._id })),
           { session: tx.session }
         );
+      role.eventSequence = nextEmployeeEventSequence(role);
       await role.save({ session: tx.session });
       const employees = await models.Employee.find({ roleId })
         .select('_id permissionsVersion')
@@ -174,6 +176,7 @@ export async function updateRole(roleId, input, context = {}) {
         });
       for (const key of ['name', 'level', 'description'])
         if (input[key] !== undefined) role[key] = input[key];
+      role.eventSequence = nextEmployeeEventSequence(role);
       await role.save({ session: tx.session });
       await recordRoleChange(role, 'UPDATED', { ...context, ...tx });
       invalidateRolesQueryCache();

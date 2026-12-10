@@ -102,6 +102,20 @@ describe('realtime rooms and sync', () => {
     expect(seen).toHaveLength(1);
     clearRealtimeSubscribers();
   });
+  it('G04: retries only failed realtime subscribers for the same stable event ID', async () => {
+    clearRealtimeSubscribers();
+    const seen = [];
+    let calls = 0;
+    subscribeRealtime(async ({ envelope }) => { seen.push(envelope.eventId); });
+    subscribeRealtime(async () => { if (++calls === 1) throw new Error('temporary failure'); });
+    const event = outboxDoc({ payloadSafe: { orderId: 'o1' } });
+    try {
+      await expect(publishRealtimeEvent(event)).rejects.toThrow('temporary failure');
+      await publishRealtimeEvent(event);
+      expect(seen).toHaveLength(1);
+      expect(calls).toBe(2);
+    } finally { clearRealtimeSubscribers(); }
+  });
   it('returns only requested and allowed rooms after the cursor', async () => {
     const wanted = String(id());
     const other = String(id());
