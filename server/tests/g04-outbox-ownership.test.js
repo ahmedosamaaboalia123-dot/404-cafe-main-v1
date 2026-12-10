@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { enqueueDomainEvent } from '../src/platform/events/outbox-writer.js';
 import { markPublished, moveToDeadLetter, publishClaimedEvent, renewOutboxLease, scheduleRetry } from '../src/platform/events/outbox-publisher.js';
 
 describe('G04 outbox ownership', () => {
@@ -24,5 +25,21 @@ describe('G04 outbox ownership', () => {
     });
     await expect(markPublished('e1', ctx)).resolves.toBeNull();
     expect(findOneAndUpdate.mock.calls[1][0].leaseUntil).toEqual({ $gt: now });
+  });
+});
+
+describe('G04 outbox sequence contract', () => {
+  it.each([undefined, null, 0, -1, 1.5, '1', NaN, Infinity])('rejects invalid sequence %s before persistence', async (sequence) => {
+    const create = vi.fn();
+    await expect(enqueueDomainEvent({
+      aggregateType: 'Order', aggregateId: 'o1', eventType: 'order.updated', payload: {}, sequence
+    }, { session: {}, outboxModel: { create } })).rejects.toMatchObject({ code: 'OUTBOX_SEQUENCE_INVALID' });
+    expect(create).not.toHaveBeenCalled();
+  });
+  it('persists valid sequence on the provided session', async () => {
+    const session = {};
+    const create = vi.fn(async (rows) => rows);
+    await enqueueDomainEvent({ aggregateType: 'Order', aggregateId: 'o1', eventType: 'order.updated', payload: {}, sequence: 2 }, { session, outboxModel: { create } });
+    expect(create).toHaveBeenCalledWith([expect.objectContaining({ sequence: 2 })], { session });
   });
 });

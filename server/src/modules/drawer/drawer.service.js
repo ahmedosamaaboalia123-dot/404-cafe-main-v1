@@ -29,16 +29,12 @@ async function nextShiftEventSequence(shiftId, fallbackSequence, context = {}) {
   ) {
     return (fallbackSequence ?? 0) + 1;
   }
-  try {
-    const last = await model
-      .findOne({ aggregateType: 'CashDrawerShift', aggregateId: String(shiftId) })
-      .sort({ sequence: -1 })
-      .session(context.session)
-      .lean();
-    return Math.max(fallbackSequence ?? 0, last?.sequence ?? 0) + 1;
-  } catch {
-    return (fallbackSequence ?? 0) + 1;
-  }
+  const last = await model
+    .findOne({ aggregateType: 'CashDrawerShift', aggregateId: String(shiftId) })
+    .sort({ sequence: -1 })
+    .session(context.session)
+    .lean();
+  return Math.max(fallbackSequence ?? 0, last?.sequence ?? 0) + 1;
 }
 
 async function emitDrawerEvent(event, context = {}) {

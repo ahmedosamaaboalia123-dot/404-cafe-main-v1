@@ -4,7 +4,6 @@ import { runInTransaction } from '../../platform/database/transaction.js';
 import { toApiString } from '../../platform/database/decimal.js';
 import { writeAudit } from '../../platform/audit/audit-writer.js';
 import { enqueueDomainEvent } from '../../platform/events/outbox-writer.js';
-import { OutboxEvent } from '../../platform/events/outbox-event.model.js';
 import { ApiError } from '../../platform/http/api-error.js';
 import { TableServiceRequest, TableServiceStatusEvent } from './table-services.models.js';
 
@@ -43,23 +42,7 @@ function buildOrderSnapshot(proposal) {
 }
 
 async function nextServiceSequence(requestId, context) {
-  try {
-    return await nextSequence(`table-service-request:${requestId}`, context);
-  } catch {
-    const model = context.outboxModel ?? OutboxEvent;
-    if (typeof model.find !== 'function') return 1;
-    try {
-      const query = model
-        .find({ aggregateType: 'TableServiceRequest', aggregateId: String(requestId) })
-        .sort({ sequence: -1 })
-        .limit(1);
-      const scoped = context.session && typeof query.session === 'function' ? query.session(context.session) : query;
-      const last = await scoped.lean();
-      return (last[0]?.sequence ?? 0) + 1;
-    } catch {
-      return 1;
-    }
-  }
+  return nextSequence(`table-service-request:${requestId}`, context);
 }
 
 async function record(kind, requestId, payload, context) {

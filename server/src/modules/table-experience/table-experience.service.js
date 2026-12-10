@@ -26,11 +26,7 @@ const ZERO = '0';
 const GUEST_SESSION_HOURS = 12;
 
 async function nextProposalSequence(entityId, context) {
-  try {
-    return await nextSequence(`table-order-proposal:${entityId}`, context);
-  } catch {
-    return 1;
-  }
+  return nextSequence(`table-order-proposal:${entityId}`, context);
 }
 
 async function record(kind, entityId, payload, context) {

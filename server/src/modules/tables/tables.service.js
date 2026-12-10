@@ -83,14 +83,7 @@ async function record(kind, sessionId, payload, context) {
 }
 
 async function recordTableEvent(kind, tableId, payload, context) {
-  let sequence = payload.sequence;
-  if (sequence == null) {
-    try {
-      sequence = await nextSequence(`table-event:${tableId}`, context);
-    } catch {
-      sequence = 1;
-    }
-  }
+  const sequence = payload.sequence ?? (await nextSequence(`table-event:${tableId}`, context));
   await writeAudit(
     {
       eventType: kind.toUpperCase().replaceAll('.', '_').replaceAll('-', '_'),
