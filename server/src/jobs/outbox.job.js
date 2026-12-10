@@ -4,6 +4,7 @@ import {
   markPublished,
   moveToDeadLetter,
   publishClaimedEvent,
+  renewOutboxLease,
   scheduleRetry
 } from '../platform/events/outbox-publisher.js';
 import { publishRealtimeEvent } from '../modules/realtime/realtime.publisher.js';
@@ -27,6 +28,13 @@ export async function tickOutbox(context = {}) {
       const publish = context.outboxJobsPort?.publish ?? publishClaimedEvent;
       await publish(event, fencedContext);
       const fanout = context.outboxJobsPort?.fanout ?? publishRealtimeEvent;
+      if (!context.outboxJobsPort?.fanout) {
+        const renewed = await renewOutboxLease(event._id, fencedContext, fencedContext);
+        if (!renewed) {
+          result.ownershipLost += 1;
+          continue;
+        }
+      }
       await fanout(event.toObject ? event.toObject() : event, fencedContext);
       const mark = context.outboxJobsPort?.mark ?? markPublished;
       const marked = await mark(event._id, fencedContext);
@@ -36,6 +44,10 @@ export async function tickOutbox(context = {}) {
         result.published += 1;
       }
     } catch (error) {
+      if (error?.code === 'OUTBOX_OWNERSHIP_LOST' || error?.code === 'OUTBOX_OWNERSHIP_REQUIRED') {
+        result.ownershipLost += 1;
+        continue;
+      }
       if ((event.attempts ?? 0) >= MAX_ATTEMPTS) {
         const bury = context.outboxJobsPort?.bury ?? moveToDeadLetter;
         const buried = await bury(event._id, error, fencedContext);

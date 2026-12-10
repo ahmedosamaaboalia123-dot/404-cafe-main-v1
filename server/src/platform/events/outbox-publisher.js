@@ -19,12 +19,19 @@ export function computeRetryDelayMs(attempts = 1, { baseMs = BASE_RETRY_DELAY_MS
 }
 
 function buildOwnershipFilter(eventId, context = {}) {
-  const filter = { _id: eventId, status: 'PROCESSING' };
-  if (context.leaseOwner) filter.leaseOwner = context.leaseOwner;
-  if (context.fencingToken !== undefined && context.fencingToken !== null) {
-    filter.fencingToken = context.fencingToken;
+  if (typeof context.leaseOwner !== 'string' || !context.leaseOwner.trim() ||
+      !Number.isSafeInteger(context.fencingToken) || context.fencingToken < 1) {
+    throw Object.assign(new Error('Outbox lease ownership is required'), {
+      code: 'OUTBOX_OWNERSHIP_REQUIRED'
+    });
   }
-  return filter;
+  return {
+    _id: eventId,
+    status: 'PROCESSING',
+    leaseOwner: context.leaseOwner,
+    fencingToken: context.fencingToken,
+    leaseUntil: { $gt: context.now ?? new Date() }
+  };
 }
 
 export async function claimOutboxBatch({ workerId, limit = 10, leaseMs = 30_000 }, context = {}) {
@@ -73,7 +80,7 @@ export async function renewOutboxLease(
   const model = context.outboxModel ?? OutboxEvent;
   const now = context.now ?? new Date();
   return model.findOneAndUpdate(
-    buildOwnershipFilter(eventId, { leaseOwner, fencingToken }),
+    buildOwnershipFilter(eventId, { leaseOwner, fencingToken, now }),
     {
       $set: {
         leaseUntil: new Date(now.getTime() + leaseMs)
@@ -84,6 +91,12 @@ export async function renewOutboxLease(
 }
 
 export async function publishClaimedEvent(event, context = {}) {
+  const renewed = await renewOutboxLease(event._id, context, context);
+  if (!renewed) {
+    throw Object.assign(new Error('Outbox lease ownership lost before publishing'), {
+      code: 'OUTBOX_OWNERSHIP_LOST'
+    });
+  }
   const bus = context.eventBus ?? eventBus;
   await bus.publish(event.toObject ? event.toObject() : event);
 }

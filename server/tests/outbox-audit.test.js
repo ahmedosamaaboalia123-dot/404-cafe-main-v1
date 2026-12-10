@@ -52,7 +52,10 @@ describe('audit and transactional outbox', () => {
     );
     const bus = createEventBus();
     bus.subscribe('SUPPLIER_CREATED', vi.fn().mockRejectedValue(new Error('socket unavailable')));
-    await expect(publishClaimedEvent(event, { eventBus: bus })).rejects.toThrow(
+    await expect(publishClaimedEvent(event, {
+      eventBus: bus, leaseOwner: 'worker-1', fencingToken: 1,
+      outboxModel: { findOneAndUpdate: async () => ({ ...event, status: 'PROCESSING' }) }
+    })).rejects.toThrow(
       'socket unavailable'
     );
     expect(rows).toHaveLength(1);
