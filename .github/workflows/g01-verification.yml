@@ -22,10 +22,10 @@ jobs:
           node-version: '22'
       - name: Install locked backend dependencies
         run: npm ci
-      - name: Targeted G01 and Phase 01 regressions
-        run: npx --no-install vitest run tests/g01-transaction-hardening.test.js tests/phase01-platform-remediation.test.js tests/phase01-1-finalization.test.js tests/drawer.test.js tests/drawer-v2.test.js tests/platform-core.test.js
       - name: Prepare non-secret local client environment for repository hygiene tests
         run: cp ../client/.env.example ../client/.env
+      - name: Targeted G01 and G02 platform regressions
+        run: npx --no-install vitest run tests/g01-transaction-hardening.test.js tests/phase01-platform-remediation.test.js tests/phase01-1-finalization.test.js tests/drawer.test.js tests/drawer-v2.test.js tests/platform-core.test.js
       - name: Full backend regression
         if: ${{ !cancelled() }}
         run: npm test

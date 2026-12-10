@@ -9,7 +9,7 @@ import { createCashTransaction } from '../../src/modules/drawer/drawer.service.j
 import { CashDrawerShift, CashDrawerTransaction } from '../../src/modules/drawer/drawer.models.js';
 import { OutboxEvent } from '../../src/platform/events/outbox-event.model.js';
 import { OperationRequest } from '../../src/platform/idempotency/operation-request.model.js';
-import { beginOperation, completeOperation, failOperation, releaseOperationKey, compactExpiredReplayPayloads } from '../../src/platform/idempotency/idempotency.service.js';
+import { assertOperationOwnershipInTransaction, beginOperation, completeOperation, failOperation, releaseOperationKey, compactExpiredReplayPayloads } from '../../src/platform/idempotency/idempotency.service.js';
 import { inspectOperationOutcome } from '../../src/platform/idempotency/operation-reconciliation.js';
 import { up as preserveIdentities } from '../../src/migrations/006-g02-preserve-operation-identities.mjs';
 import { idempotentAsyncHandler } from '../../src/platform/http/idempotent-handler.js';
@@ -144,10 +144,13 @@ describe.skipIf(!enabled)('G01 real replica-set financial transaction integratio
     const input = { actorId: String(actorId), scope: 'g02.test', key: randomUUID(), requestHash: 'original', leaseMs: 1000 };
     const reserved = await beginOperation(input);
     const ctx = { leaseOwner: reserved.leaseOwner, fencingToken: reserved.operation.fencingToken };
-    const competing = await beginOperation({ ...input, allowExpiredLeaseReclaim: true }, { now: new Date(Date.now() + 5000) });
-    expect(competing.state).toBe('UNKNOWN_OUTCOME');
-    expect(competing.operation.status).toBe('PROCESSING');
-    await completeOperation(reserved.operation._id, { status: 200, payload: { ok: true } }, ctx);
+    await runInTransaction(async ({ session }) => {
+      await assertOperationOwnershipInTransaction(reserved.operation._id, { ...ctx, session });
+      const competing = await beginOperation({ ...input, allowExpiredLeaseReclaim: true }, { now: new Date(Date.now() + 5000) });
+      expect(competing.state).toBe('UNKNOWN_OUTCOME');
+      expect(competing.operation.status).toBe('PROCESSING');
+      await completeOperation(reserved.operation._id, { status: 200, payload: { ok: true } }, { ...ctx, session });
+    }, {}, { protectedMutation: true });
     expect((await beginOperation(input)).state).toBe('COMPLETED');
   });
 
@@ -179,6 +182,26 @@ describe.skipIf(!enabled)('G01 real replica-set financial transaction integratio
     expect((await beginOperation(input)).state).toBe('UNKNOWN_OUTCOME');
     expect(await OperationRequest.countDocuments({ _id: first.operation._id })).toBe(1);
   });
+
+  it('G02 records uncertain external effects without permitting repeat execution', async () => {
+    const app = express();
+    let executions = 0;
+    app.use(express.json());
+    app.use((req, _res, next) => { req.auth = { actorId: String(actorId) }; next(); });
+    app.post('/external', idempotentAsyncHandler('g02.external', async () => {
+      executions += 1;
+      throw new Error('Provider response lost');
+    }, { executionClass: 'EXTERNAL_EFFECT_STAGED', allowRetryOnFailed: true }));
+    app.use(errorHandler);
+    const key = randomUUID();
+    const send = () => request(app).post('/external').set('Idempotency-Key', key).send({ intent: 'same' });
+    expect((await send()).body.error.code).toBe('UNKNOWN_OPERATION_OUTCOME');
+    expect((await send()).body.error.code).toBe('UNKNOWN_OPERATION_OUTCOME');
+    expect(executions).toBe(1);
+    const op = await OperationRequest.findOne({ actorId: String(actorId), scope: 'g02.external', key });
+    expect(op.status).toBe('UNKNOWN_OUTCOME');
+    expect(op.expiresAt).toBeNull();
+  }, 20000);
 
   it('G02 compacts expired responses without losing request identity', async () => {
     const input = { actorId: String(actorId), scope: 'g02.compact', key: randomUUID(), requestHash: 'original' };

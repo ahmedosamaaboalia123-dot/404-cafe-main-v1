@@ -277,7 +277,7 @@ describe('Phase 01 — WP-B: Idempotency Persistence, Fencing & Atomic Completio
     });
   });
 
-  it('reports an expired lease as uncertain without changing the active owner's record', async () => {
+  it('reports an expired lease as uncertain without changing the active owner record', async () => {
     const reqHash = hashCanonicalRequest({ amount: 100 });
     const expiredDoc = {
       _id: 'op-expired',
