@@ -256,7 +256,7 @@ describe('Phase 01.1 — RC01–RC10 & P01-F15: Authoritative Reconciliation & R
     });
     expect(inconsistentRes.classification).toBe(RECOVERY_CLASS.INCONSISTENT_RECORDS);
 
-    // Payment + Drawer verified -> CONFIRMED_COMPLETED with reconstructed response
+    // Payment + drawer records alone cannot prove full historical completion
     const confirmedRes = await inspectOperationOutcome(baseOp, {
       models: {
         OrderPayment: {
@@ -267,8 +267,8 @@ describe('Phase 01.1 — RC01–RC10 & P01-F15: Authoritative Reconciliation & R
         CashDrawerTransaction: { findById: () => ({ lean: async () => ({ _id: 'd1' }) }) }
       }
     });
-    expect(confirmedRes.classification).toBe(RECOVERY_CLASS.CONFIRMED_COMPLETED);
-    expect(confirmedRes.reconstructedResponse.reconstructed).toBe(true);
+    expect(confirmedRes.classification).toBe(RECOVERY_CLASS.MANUAL_REVIEW_REQUIRED);
+    expect(confirmedRes.reconstructedResponse).toBeNull();
 
     // Unregistered legacy scope -> MANUAL_REVIEW_REQUIRED
     const legacyRes = await inspectOperationOutcome({ _id: 'op-legacy', scope: 'legacy.unknown', status: 'UNKNOWN_OUTCOME' });

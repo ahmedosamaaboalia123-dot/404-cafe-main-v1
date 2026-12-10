@@ -277,7 +277,7 @@ describe('Phase 01 — WP-B: Idempotency Persistence, Fencing & Atomic Completio
     });
   });
 
-  it('transitions expired PROCESSING lease to UNKNOWN_OUTCOME instead of blindly reclaiming', async () => {
+  it('reports an expired lease as uncertain without changing the active owner's record', async () => {
     const reqHash = hashCanonicalRequest({ amount: 100 });
     const expiredDoc = {
       _id: 'op-expired',
@@ -305,13 +305,9 @@ describe('Phase 01 — WP-B: Idempotency Persistence, Fencing & Atomic Completio
     );
     expect(result).toMatchObject({
       state: 'UNKNOWN_OUTCOME',
-      operation: expect.objectContaining({ status: 'UNKNOWN_OUTCOME' })
+      operation: expect.objectContaining({ status: 'PROCESSING' })
     });
-    expect(findOneAndUpdate).toHaveBeenCalledWith(
-      expect.objectContaining({ _id: 'op-expired', status: 'PROCESSING', fencingToken: 2 }),
-      expect.objectContaining({ $set: expect.objectContaining({ status: 'UNKNOWN_OUTCOME' }) }),
-      expect.anything()
-    );
+    expect(findOneAndUpdate).not.toHaveBeenCalled();
   });
 
   it('enforces ownership/fencing on completeOperation and throws 409 OPERATION_OWNERSHIP_LOST when lost', async () => {

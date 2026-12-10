@@ -22,12 +22,12 @@ const schema = new mongoose.Schema(
     permanentDeduplication: { type: Boolean, default: true },
     resourceRefs: { type: mongoose.Schema.Types.Mixed, default: null },
     errorSnapshot: mongoose.Schema.Types.Mixed,
+    failureProof: { type: String, enum: ['NOT_STARTED', 'TRANSACTION_ABORTED'], default: null },
     leaseUntil: { type: Date, required: true },
     completedAt: Date,
     failedAt: Date,
     unknownOutcomeAt: Date,
-    // Set ONLY on non-permanent terminal records (e.g. FAILED or explicitly non-permanent COMPLETED)
-    // so PROCESSING, UNKNOWN_OUTCOME, and permanent financial COMPLETED records NEVER expire via TTL.
+    // Legacy partial TTL compatibility. New operation identities never expire.
     expiresAt: { type: Date, default: null }
   },
   { timestamps: true, versionKey: false }

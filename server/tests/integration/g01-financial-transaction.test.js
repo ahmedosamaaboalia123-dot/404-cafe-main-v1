@@ -9,6 +9,9 @@ import { createCashTransaction } from '../../src/modules/drawer/drawer.service.j
 import { CashDrawerShift, CashDrawerTransaction } from '../../src/modules/drawer/drawer.models.js';
 import { OutboxEvent } from '../../src/platform/events/outbox-event.model.js';
 import { OperationRequest } from '../../src/platform/idempotency/operation-request.model.js';
+import { beginOperation, completeOperation, failOperation, releaseOperationKey, compactExpiredReplayPayloads } from '../../src/platform/idempotency/idempotency.service.js';
+import { inspectOperationOutcome } from '../../src/platform/idempotency/operation-reconciliation.js';
+import { up as preserveIdentities } from '../../src/migrations/006-g02-preserve-operation-identities.mjs';
 import { idempotentAsyncHandler } from '../../src/platform/http/idempotent-handler.js';
 import { errorHandler } from '../../src/platform/http/error-handler.js';
 import { responseTimeout } from '../../src/platform/http/response-timeout.js';
@@ -132,8 +135,64 @@ describe.skipIf(!enabled)('G01 real replica-set financial transaction integratio
     await request(app).post('/cash').set('Idempotency-Key', key).send({ intent: 'rollback' }).expect(500);
     const op = await OperationRequest.findOne({ actorId: String(actorId), scope: 'g01.drawer.cash', key });
     expect(op.status).toBe('FAILED');
+    expect(op.failureProof).toBe('TRANSACTION_ABORTED');
+    expect(op.expiresAt).toBeNull();
     await assertState(shift, 500, 0);
   }, 20000);
+
+  it('G02 preserves a live owner after expiration even when a competitor requests reclaim', async () => {
+    const input = { actorId: String(actorId), scope: 'g02.test', key: randomUUID(), requestHash: 'original', leaseMs: 1000 };
+    const reserved = await beginOperation(input);
+    const ctx = { leaseOwner: reserved.leaseOwner, fencingToken: reserved.operation.fencingToken };
+    const competing = await beginOperation({ ...input, allowExpiredLeaseReclaim: true }, { now: new Date(Date.now() + 5000) });
+    expect(competing.state).toBe('UNKNOWN_OUTCOME');
+    expect(competing.operation.status).toBe('PROCESSING');
+    await completeOperation(reserved.operation._id, { status: 200, payload: { ok: true } }, ctx);
+    expect((await beginOperation(input)).state).toBe('COMPLETED');
+  });
+
+  it('G02 retains legacy failed identities and blocks retries without proof', async () => {
+    const input = { actorId: String(actorId), scope: 'g02.legacy', key: randomUUID(), requestHash: 'original' };
+    const reserved = await beginOperation(input);
+    await OperationRequest.updateOne({ _id: reserved.operation._id }, {
+      $set: { status: 'FAILED', permanentDeduplication: false, expiresAt: new Date(Date.now() + 86400000), errorSnapshot: { retryable: true } }
+    });
+    await preserveIdentities({ connection: mongoose.connection });
+    const result = await beginOperation({ ...input, allowRetryOnFailed: true });
+    expect(result.state).toBe('UNKNOWN_OUTCOME');
+    expect(result.operation.permanentDeduplication).toBe(true);
+    expect(result.operation.expiresAt).toBeNull();
+    expect((await inspectOperationOutcome(result.operation)).classification).toBe('MANUAL_REVIEW_REQUIRED');
+    await expect(beginOperation({ ...input, requestHash: 'changed' })).rejects.toMatchObject({ code: 'IDEMPOTENCY_KEY_REUSED' });
+  });
+
+  it('G02 permits explicit retry only after proven rollback and fences the previous owner', async () => {
+    const input = { actorId: String(actorId), scope: 'g02.retry', key: randomUUID(), requestHash: 'original' };
+    const first = await beginOperation(input);
+    const ctx = { leaseOwner: first.leaseOwner, fencingToken: first.operation.fencingToken };
+    await failOperation(first.operation._id, { retryable: true }, { ...ctx, failureProof: 'TRANSACTION_ABORTED' });
+    const next = await beginOperation({ ...input, allowRetryOnFailed: true });
+    expect(next.state).toBe('NEW');
+    expect(next.operation.fencingToken).toBeGreaterThan(ctx.fencingToken);
+    await expect(completeOperation(first.operation._id, { status: 200, payload: {} }, ctx)).rejects.toMatchObject({ code: 'OPERATION_OWNERSHIP_LOST' });
+    await releaseOperationKey(next.operation._id, { leaseOwner: next.leaseOwner, fencingToken: next.operation.fencingToken });
+    expect((await beginOperation(input)).state).toBe('UNKNOWN_OUTCOME');
+    expect(await OperationRequest.countDocuments({ _id: first.operation._id })).toBe(1);
+  });
+
+  it('G02 compacts expired responses without losing request identity', async () => {
+    const input = { actorId: String(actorId), scope: 'g02.compact', key: randomUUID(), requestHash: 'original' };
+    const first = await beginOperation(input);
+    await completeOperation(first.operation._id, { status: 200, payload: { ok: true } }, {
+      leaseOwner: first.leaseOwner, fencingToken: first.operation.fencingToken, completedRetentionMs: 1, permanentDeduplication: false
+    });
+    await compactExpiredReplayPayloads({ now: new Date(Date.now() + 5000) });
+    const result = await beginOperation(input);
+    expect(result.state).toBe('COMPLETED');
+    expect(result.operation.responsePayloadCompacted).toBe(true);
+    expect(result.operation.expiresAt).toBeNull();
+    await expect(beginOperation({ ...input, requestHash: 'changed' })).rejects.toMatchObject({ code: 'IDEMPOTENCY_KEY_REUSED' });
+  });
 
   it('aborts before commit when the deadline expires after real financial writes', async () => {
     const shift = await fixture();

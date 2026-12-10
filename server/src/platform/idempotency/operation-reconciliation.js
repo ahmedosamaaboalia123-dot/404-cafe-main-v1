@@ -1,6 +1,5 @@
 import { OperationRequest } from './operation-request.model.js';
-import { applyAdministrativeReconciliation } from './idempotency.service.js';
-import { writeAudit } from '../audit/audit-writer.js';
+import { isConfirmedFailureProof } from './idempotency.service.js';
 
 export const RECOVERY_CLASS = Object.freeze({
   CONFIRMED_COMPLETED: 'CONFIRMED_COMPLETED',
@@ -220,7 +219,7 @@ registerReconciliationAdapter('media.', async (operation, context = {}) => {
   const models = context.models ?? {};
   const MediaAsset =
     models.MediaAsset ??
-    (await import('../../modules/media/media.model.js')).MediaAsset;
+    (await import('../../modules/media/media.models.js')).MediaAsset;
   const asset = await MediaAsset.findOne({ operationRequestId: operation._id }).lean();
   if (!asset) {
     return {
@@ -295,10 +294,10 @@ export async function inspectOperationOutcome(operation, context = {}) {
     };
   }
 
-  if (operation.status === 'FAILED') {
+  if (operation.status === 'FAILED' && isConfirmedFailureProof(operation.failureProof)) {
     return {
       classification: RECOVERY_CLASS.CONFIRMED_ROLLED_BACK,
-      reason: 'DURABLE_FAILED_OPERATION_RECORD',
+      reason: operation.failureProof,
       evidence: {
         operationId: String(operation._id),
         failedAt: operation.failedAt ?? null
@@ -334,7 +333,18 @@ export async function inspectOperationOutcome(operation, context = {}) {
     };
   }
 
-  return adapter(operation, context);
+  const result = await adapter(operation, context);
+  // A domain record is a clue, not proof of the complete historical transaction.
+  // No adapter may synthesize a success or authorize a repeat from partial evidence.
+  if ([RECOVERY_CLASS.CONFIRMED_COMPLETED, RECOVERY_CLASS.CONFIRMED_ROLLED_BACK].includes(result.classification)) {
+    return {
+      classification: RECOVERY_CLASS.MANUAL_REVIEW_REQUIRED,
+      reason: 'PARTIAL_DOMAIN_EVIDENCE_REQUIRES_REVIEW',
+      evidence: result.evidence ?? null,
+      reconstructedResponse: null
+    };
+  }
+  return { ...result, reconstructedResponse: null, resourceRefs: null };
 }
 
 /**
@@ -349,50 +359,9 @@ export async function repairOperationFromEvidence(operation, context = {}) {
     });
   }
   const inspection = await inspectOperationOutcome(operation, context);
-  if (
-    inspection.classification !== RECOVERY_CLASS.CONFIRMED_COMPLETED ||
-    operation.status === 'COMPLETED'
-  ) {
-    return { repaired: false, inspection };
-  }
-
-  const updated = await applyAdministrativeReconciliation(
-    operation._id,
-    {
-      expectedStatus: operation.status,
-      expectedFencingToken: operation.fencingToken ?? 1,
-      nextStatus: 'COMPLETED',
-      responseStatus: inspection.reconstructedResponse?.status ?? 200,
-      responsePayload: inspection.reconstructedResponse?.payload ?? null,
-      resourceRefs: inspection.resourceRefs ?? null,
-      note: inspection.reason
-    },
-    context
-  );
-
-  if (context.auditModel || context.session) {
-    await writeAudit(
-      {
-        eventType: 'OPERATION_RECONCILED_COMPLETED',
-        category: 'SYSTEM',
-        module: 'idempotency',
-        action: 'operation.reconcile',
-        actor: { type: context.actorType ?? 'SYSTEM', id: context.actorId ?? 'reconciliation' },
-        entity: { type: 'OperationRequest', id: String(operation._id) },
-        result: 'SUCCESS',
-        severity: 'INFO',
-        metadataSafe: {
-          scope: operation.scope,
-          classification: inspection.classification,
-          reason: inspection.reason
-        },
-        requestId: context.requestId ?? null
-      },
-      { ...context, requireTransaction: false }
-    ).catch(() => null);
-  }
-
-  return { repaired: true, operation: updated, inspection };
+  // Automatic state repair is deliberately disabled until complete per-domain
+  // transactional evidence is available. Keep the original record for review.
+  return { repaired: false, inspection };
 }
 
 /**
@@ -408,6 +377,7 @@ export async function inspectStaleOperations({
   const query = {
     $or: [
       { status: 'UNKNOWN_OUTCOME' },
+      { status: 'FAILED', failureProof: { $nin: ['NOT_STARTED', 'TRANSACTION_ABORTED'] } },
       { status: 'PROCESSING', leaseUntil: { $lte: now } }
     ]
   };

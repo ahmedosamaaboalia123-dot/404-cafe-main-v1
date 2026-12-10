@@ -5,7 +5,7 @@ import { OperationRequest } from './operation-request.model.js';
 
 const MAX_RESERVE_ATTEMPTS = 5;
 const DEFAULT_COMPLETED_RETENTION_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
-const DEFAULT_FAILED_RETENTION_MS = 24 * 60 * 60 * 1000; // 24 hours
+export const isConfirmedFailureProof = (proof) => ['NOT_STARTED', 'TRANSACTION_ABORTED'].includes(proof);
 
 function canonicalize(value) {
   if (Array.isArray(value)) return value.map(canonicalize);
@@ -99,72 +99,24 @@ export async function beginOperation(input, context = {}) {
           return { state: 'PROCESSING', operation: existing };
         }
 
-        // Lease expiration alone is NOT proof of rollback; only reclaim if explicitly authorized
-        // by a verified recovery caller; otherwise transition to UNKNOWN_OUTCOME safely.
-        const currentToken = existing.fencingToken ?? 1;
-        if (input.allowExpiredLeaseReclaim === true) {
-          const reclaimed = await model.findOneAndUpdate(
-            {
-              _id: existing._id,
-              status: 'PROCESSING',
-              requestHash: input.requestHash,
-              leaseUntil: { $lte: now },
-              ...(existing.fencingToken != null ? { fencingToken: currentToken } : {})
-            },
-            {
-              $set: {
-                leaseOwner,
-                leaseUntil: new Date(now.getTime() + leaseMs),
-                lastProgressAt: now
-              },
-              $inc: { fencingToken: 1, attemptCount: 1 }
-            },
-            { new: true, session: context.session }
-          );
-          if (reclaimed) {
-            return { state: 'NEW', operation: reclaimed, leaseOwner };
-          }
-          // Conditional reclaim lost race: reload authoritative record
-          const latest = await model.findOne(filter, null, { session: context.session });
-          if (latest) return { state: latest.status, operation: latest };
-          continue;
-        }
-
-        const markedUnknown = await model.findOneAndUpdate(
-          {
-            _id: existing._id,
-            status: 'PROCESSING',
-            leaseUntil: { $lte: now },
-            ...(existing.fencingToken != null ? { fencingToken: currentToken } : {})
-          },
-          {
-            $set: {
-              status: 'UNKNOWN_OUTCOME',
-              unknownOutcomeAt: now,
-              expiresAt: null
-            }
-          },
-          { new: true, session: context.session }
-        );
-        if (markedUnknown) {
-          return { state: 'UNKNOWN_OUTCOME', operation: markedUnknown };
-        }
-        const latest = await model.findOne(filter, null, { session: context.session });
-        if (latest) return { state: latest.status, operation: latest };
-        continue;
+        // Expiration is observational only. A live owner may still commit.
+        // Never reclaim or mutate the record on a competing HTTP request.
+        return { state: 'UNKNOWN_OUTCOME', operation: existing };
       }
 
       if (existing.status === 'FAILED') {
         const canReclaimFailed =
-          input.allowRetryOnFailed === true && existing.errorSnapshot?.retryable !== false;
+          input.allowRetryOnFailed === true && isConfirmedFailureProof(existing.failureProof) && existing.errorSnapshot?.retryable === true;
         if (!canReclaimFailed) {
-          return { state: 'FAILED', operation: existing };
+          return { state: isConfirmedFailureProof(existing.failureProof) ? 'FAILED' : 'UNKNOWN_OUTCOME', operation: existing };
         }
         const currentToken = existing.fencingToken ?? 1;
         const reclaimed = await model.findOneAndUpdate(
           {
             _id: existing._id,
             status: 'FAILED',
+            failureProof: existing.failureProof,
+            'errorSnapshot.retryable': true,
             requestHash: input.requestHash,
             ...(existing.fencingToken != null ? { fencingToken: currentToken } : {})
           },
@@ -175,6 +127,8 @@ export async function beginOperation(input, context = {}) {
               leaseUntil: new Date(now.getTime() + leaseMs),
               lastProgressAt: now,
               failedAt: null,
+              failureProof: null,
+              permanentDeduplication: true,
               errorSnapshot: null,
               expiresAt: null
             },
@@ -186,7 +140,9 @@ export async function beginOperation(input, context = {}) {
           return { state: 'NEW', operation: reclaimed, leaseOwner };
         }
         const latest = await model.findOne(filter, null, { session: context.session });
-        if (latest) return { state: latest.status, operation: latest };
+        if (latest && latest.requestHash !== input.requestHash) {
+          throw new ApiError({ code: 'IDEMPOTENCY_KEY_REUSED', status: 409, messageAr: 'مفتاح العملية مستخدم لطلب مختلف' });
+        }
         continue;
       }
 
@@ -283,7 +239,7 @@ export async function completeOperation(operationId, responseSnapshot, context =
   const now = context.now ?? new Date();
   const filter = requireOwnershipFilter(operationId, context);
   const replayRetentionMs = context.completedRetentionMs ?? DEFAULT_COMPLETED_RETENTION_MS;
-  const permanentDeduplication = context.permanentDeduplication !== false;
+  const permanentDeduplication = true;
   const sanitizedPayload = redactSensitive(responseSnapshot.payload);
   const updated = await model.findOneAndUpdate(
     filter,
@@ -298,8 +254,8 @@ export async function completeOperation(operationId, responseSnapshot, context =
         ...(responseSnapshot.resourceRefs ? { resourceRefs: responseSnapshot.resourceRefs } : {}),
         completedAt: now,
         lastProgressAt: now,
-        // Permanent financial operations NEVER expire via TTL; only explicitly non-permanent ones do.
-        expiresAt: permanentDeduplication ? null : new Date(now.getTime() + replayRetentionMs)
+        // Compact the response separately; never expire the operation identity.
+        expiresAt: null
       }
     },
     { new: true, session: context.session }
@@ -319,17 +275,20 @@ export async function failOperation(operationId, errorSnapshot, context = {}) {
   const model = context.operationModel ?? OperationRequest;
   const now = context.now ?? new Date();
   const filter = requireOwnershipFilter(operationId, context);
-  const retentionMs = context.failedRetentionMs ?? DEFAULT_FAILED_RETENTION_MS;
+  if (!isConfirmedFailureProof(context.failureProof)) {
+    return markOperationUnknownOutcome(operationId, errorSnapshot, context);
+  }
   const updated = await model.findOneAndUpdate(
     filter,
     {
       $set: {
         status: 'FAILED',
-        permanentDeduplication: false,
+        permanentDeduplication: true,
+        failureProof: context.failureProof,
         errorSnapshot: redactSensitive(errorSnapshot),
         failedAt: now,
         lastProgressAt: now,
-        expiresAt: new Date(now.getTime() + retentionMs)
+        expiresAt: null
       }
     },
     { new: true, session: context.session }
@@ -354,6 +313,7 @@ export async function markOperationUnknownOutcome(operationId, errorSnapshot, co
     {
       $set: {
         status: 'UNKNOWN_OUTCOME',
+        failureProof: null,
         permanentDeduplication: true,
         errorSnapshot: redactSensitive(errorSnapshot),
         unknownOutcomeAt: now,
@@ -394,10 +354,11 @@ export async function compactExpiredReplayPayloads({
   if (candidates.length === 0) return { compacted: 0 };
   const ids = candidates.map((c) => c._id);
   const res = await operationModel.updateMany(
-    { _id: { $in: ids }, status: 'COMPLETED', permanentDeduplication: true },
+    { _id: { $in: ids }, status: 'COMPLETED', permanentDeduplication: true,
+      responsePayloadCompacted: { $ne: true }, replayExpiresAt: { $lte: now } },
     { $set: { responsePayload: null, responsePayloadCompacted: true } }
   );
-  return { compacted: res?.modifiedCount ?? ids.length };
+  return { compacted: res?.modifiedCount ?? 0 };
 }
 
 export async function applyAdministrativeReconciliation(
@@ -413,7 +374,10 @@ export async function applyAdministrativeReconciliation(
       retryable: false
     });
   }
-  if (!operationId || !expectedStatus || !Number.isInteger(expectedFencingToken)) {
+  if (!operationId || expectedStatus !== 'UNKNOWN_OUTCOME' || nextStatus !== 'COMPLETED' ||
+      !Number.isInteger(expectedFencingToken) || expectedFencingToken < 1 ||
+      context.recoveryEvidenceVerified !== true || context.session?.inTransaction?.() !== true ||
+      !Number.isInteger(responseStatus) || responseStatus < 200 || responseStatus >= 300 || responsePayload == null) {
     throw new ApiError({
       code: 'INVALID_RECONCILIATION_TRANSITION',
       status: 400,
@@ -433,12 +397,11 @@ export async function applyAdministrativeReconciliation(
     setFields.completedAt = now;
     setFields.permanentDeduplication = true;
     setFields.expiresAt = null;
+    setFields.failureProof = null;
+    setFields.responsePayloadCompacted = false;
+    setFields.replayExpiresAt = new Date(now.getTime() + DEFAULT_COMPLETED_RETENTION_MS);
     if (responseStatus !== undefined) setFields.responseStatus = responseStatus;
     if (responsePayload !== undefined) setFields.responsePayload = redactSensitive(responsePayload);
-  } else if (nextStatus === 'FAILED') {
-    setFields.failedAt = now;
-    setFields.permanentDeduplication = false;
-    setFields.expiresAt = new Date(now.getTime() + DEFAULT_FAILED_RETENTION_MS);
   }
 
   const updated = await model.findOneAndUpdate(
@@ -463,16 +426,6 @@ export async function getOperationResult(filter, context = {}) {
 }
 
 export async function releaseOperationKey(operationId, context = {}) {
-  const model = context.operationModel ?? OperationRequest;
-  const filter = requireOwnershipFilter(operationId, context);
-  const result = await model.deleteOne(filter, { session: context.session });
-  if (!result || result.deletedCount !== 1) {
-    throw new ApiError({
-      code: 'OPERATION_OWNERSHIP_LOST',
-      status: 409,
-      messageAr: 'تعذّر تحرير مفتاح العملية لفقدان ملكية التنفيذ',
-      retryable: false
-    });
-  }
-  return result;
+  // Release is a fenced state transition, never deletion of the original intent.
+  return failOperation(operationId, { code: 'OPERATION_RELEASED', retryable: true }, context);
 }

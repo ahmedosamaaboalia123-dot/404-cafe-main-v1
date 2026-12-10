@@ -87,6 +87,9 @@ export function idempotentAsyncHandler(scope, handler, options = {}) {
     let leaseOwner = null;
     let fencingToken = null;
     let completed = false;
+    let businessStarted = false;
+    let callbackReturned = false;
+    let transactional = false;
     try {
       if (res.writableEnded || res.destroyed || req.signal?.aborted) return undefined;
       const key = readIdempotencyKey(req);
@@ -191,13 +194,17 @@ export function idempotentAsyncHandler(scope, handler, options = {}) {
           ? EXECUTION_CLASS.EXPLICIT_NON_TRANSACTIONAL
           : EXECUTION_CLASS.TRANSACTIONAL_MUTATION);
 
-      const shouldWrapInTransaction =
-        executionClass === EXECUTION_CLASS.TRANSACTIONAL_MUTATION;
+      if (!Object.values(EXECUTION_CLASS).includes(executionClass)) {
+        throw new Error('INVALID_OPERATION_EXECUTION_CLASS');
+      }
+      const shouldWrapInTransaction = executionClass === EXECUTION_CLASS.TRANSACTIONAL_MUTATION;
+      transactional = shouldWrapInTransaction;
 
       let captured;
       if (shouldWrapInTransaction) {
         captured = await runInTransaction(
           async (tx) => {
+            callbackReturned = false;
             // Acquire a transactional write fence on OperationRequest inside the active transaction
             await assertOperationOwnershipInTransaction(operation._id, {
               ...ownershipContext,
@@ -214,6 +221,7 @@ export function idempotentAsyncHandler(scope, handler, options = {}) {
                 isProtectedMutation: true
               },
               async () => {
+                businessStarted = true;
                 await handler(req, innerCaptured);
               }
             );
@@ -233,6 +241,7 @@ export function idempotentAsyncHandler(scope, handler, options = {}) {
               },
               { ...ownershipContext, session: tx.session }
             );
+            callbackReturned = true;
             return innerCaptured;
           },
           {
@@ -257,6 +266,7 @@ export function idempotentAsyncHandler(scope, handler, options = {}) {
             executionClass
           },
           async () => {
+            businessStarted = true;
             await handler(req, captured);
           }
         );
@@ -282,19 +292,21 @@ export function idempotentAsyncHandler(scope, handler, options = {}) {
       for (const [name, value] of captured.headers) res.set(name, value);
       return res.status(captured.statusCode).json(captured.payload);
     } catch (error) {
+      const ambiguous = isUnknownOutcomeError(error) ||
+        (businessStarted && (!transactional || callbackReturned));
       if (ownsOperation && !completed && operation?._id) {
         const ownershipContext = {
           operationModel: options.operationModel,
           leaseOwner,
           fencingToken
         };
-        if (isUnknownOutcomeError(error)) {
+        if (ambiguous && error?.code !== 'OPERATION_OWNERSHIP_LOST') {
           await markOperationUnknownOutcome(
             operation._id,
             {
               code: error.code ?? 'UNKNOWN_OPERATION_OUTCOME',
               status: error.status ?? 503,
-              message: error.message
+              message: 'Operation outcome requires reconciliation'
             },
             ownershipContext
           ).catch((recordErr) => {
@@ -308,13 +320,18 @@ export function idempotentAsyncHandler(scope, handler, options = {}) {
               status: error.status ?? 500,
               retryable: Boolean(error.retryable)
             },
-            ownershipContext
+            { ...ownershipContext, failureProof: businessStarted ? 'TRANSACTION_ABORTED' : 'NOT_STARTED' }
           ).catch((recordErr) => {
             console.error('[IDEMPOTENCY] Failed to mark FAILED:', recordErr?.message);
           });
         }
       }
       if (res.headersSent || res.writableEnded || res.destroyed) return undefined;
+      if (ownsOperation && !completed && ambiguous && !isUnknownOutcomeError(error)) {
+        return next(new ApiError({ code: 'UNKNOWN_OPERATION_OUTCOME', status: 503,
+          messageAr: 'نتيجة العملية غير مؤكدة، راجع حالتها قبل إعادة التنفيذ', retryable: false,
+          details: { unknownOutcome: true } }));
+      }
       return next(error);
     }
   };
