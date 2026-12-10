@@ -1,6 +1,6 @@
 import {afterEach,beforeEach,describe,expect,it,vi} from "vitest";
 import {wireProtectedTransport,resolveProtectedCommand} from "@/api/protectedTransport";
-import {setOperationPrincipal,clearAllOperations,getPendingOperations,versionedOperationKey,verifySharedAdminOperation,listSharedAdminOperations} from "@/api/idempotency";
+import {setOperationPrincipal,clearAllOperations,getPendingOperations,versionedOperationKey,verifySharedAdminOperation,listSharedAdminOperations,checkoutRecoveryCode,importCheckoutRecoveryCode,runPublicTrackedOperation} from "@/api/idempotency";
 beforeEach(()=>{setOperationPrincipal("shared-transport-test");clearAllOperations();});
 afterEach(()=>{clearAllOperations();setOperationPrincipal("anonymous");});
 function transport(adapter,acknowledge) {
@@ -57,4 +57,18 @@ describe("G03 shared transport",()=>{
     expect(await verifySharedAdminOperation(client,entry,true)).toMatchObject({cleared:true});
     expect(client.post).toHaveBeenCalledWith("/operations/acknowledge",{scope:entry.scope,key:entry.key});
   });
+});
+
+it("imports a possession recovery code without allowing a second checkout or overwriting it",async()=>{
+  const slot="caffee_404_public_op:"+encodeURIComponent(JSON.stringify(["public-orders.create","checkout"]));
+  localStorage.removeItem(slot);
+  try {
+    const key="00000000-0000-4000-8000-000000000001";
+    importCheckoutRecoveryCode(key);
+    expect(checkoutRecoveryCode()).toBe(key);
+    expect(()=>importCheckoutRecoveryCode("00000000-0000-4000-8000-000000000002")).toThrow();
+    const send=vi.fn();
+    await expect(runPublicTrackedOperation("public-orders.create","checkout",send)).rejects.toMatchObject({unknownOutcome:true});
+    expect(send).not.toHaveBeenCalled();
+  }finally{localStorage.removeItem(slot);}
 });

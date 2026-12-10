@@ -3,7 +3,7 @@ import { Bike, MapPin, PackageCheck, Phone, UserRound, X } from "lucide-react";
 import { z } from "zod";
 import { ORDER_FULFILLMENT } from "../services/orderGateway";
 import { getCustomerProfile, saveCustomerProfile } from "../services/checkoutCustomerService";
-import { hasPendingPublicOperation, verifyPublicTrackedOperation } from "@/api/idempotency";
+import { hasPendingPublicOperation, verifyPublicTrackedOperation, checkoutRecoveryCode, importCheckoutRecoveryCode } from "@/api/idempotency";
 import { customerOrdersApi } from "@/modules/customer/api/customerOrders.api";
 import { customerStorage } from "../../services/customerStorage";
 import "../styles/Checkout.css";
@@ -49,6 +49,9 @@ export default function OrderCheckoutModal({ isOpen, items = [], onClose, onSubm
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
   const [recoveredOrder, setRecoveredOrder] = useState(null);
+  const [recoveryOpen,setRecoveryOpen]=useState(false);
+  const [recoveryInput,setRecoveryInput]=useState("");
+  const restoreCheckout=async()=>{try{importCheckoutRecoveryCode(recoveryInput);await checkPreviousCheckout(false);}catch(error){setSubmitError(error.message || "تعذر استعادة الطلب");}};
   const checkPreviousCheckout = async (acknowledgeCompleted = false) => {
     if (!/^01\d{9}$/.test(customer.phone.trim())) {
       setSubmitError("أدخل رقم الهاتف المستخدم في الطلب السابق");
@@ -205,6 +208,11 @@ export default function OrderCheckoutModal({ isOpen, items = [], onClose, onSubm
           {!addToExistingOrder && hasPendingPublicOperation("public-orders.create", "checkout") && (
             <button type="button" disabled={isSubmitting} onClick={() => checkPreviousCheckout(false)} style={{ minHeight: 44 }}>تحقق من حالة الطلب السابق</button>
           )}
+          {!addToExistingOrder && <div><button type="button" onClick={()=>setRecoveryOpen(x=>!x)}>استعادة طلب من جهاز آخر</button>
+            {recoveryOpen && <div><p>استخدم رقم الهاتف الأصلي ورمز الاستعادة الخاص بطلبك. لا تشارك الرمز مع الآخرين.</p>
+              {checkoutRecoveryCode() ? <label>رمز الاستعادة الحالي<input readOnly value={checkoutRecoveryCode()} /></label> : <><label>رمز الاستعادة<input value={recoveryInput} onChange={event=>setRecoveryInput(event.target.value)} autoComplete="off" /></label><button type="button" disabled={isSubmitting} onClick={restoreCheckout}>تحقق من الرمز</button></>}
+            </div>}
+          </div>}
           {!addToExistingOrder && recoveredOrder && (
             <button type="button" disabled={isSubmitting} onClick={() => checkPreviousCheckout(true)} style={{ minHeight: 44 }}>أقر بأن الطلب السابق تم تنفيذه، وأريد بدء طلب مختلف</button>
           )}
