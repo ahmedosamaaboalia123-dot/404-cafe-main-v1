@@ -1,0 +1,81 @@
+name: G01 isolated integration verification
+on:
+  push:
+    branches:
+      - remediation/master
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install locked backend dependencies
+        run: npm ci
+      - name: Targeted G01 and Phase 01 regressions
+        run: npx --no-install vitest run tests/g01-transaction-hardening.test.js tests/phase01-platform-remediation.test.js tests/phase01-1-finalization.test.js tests/drawer.test.js tests/drawer-v2.test.js tests/platform-core.test.js
+      - name: Full backend regression
+        if: ${{ !cancelled() }}
+        run: npm test
+      - name: Backend lint
+        if: ${{ !cancelled() }}
+        run: npm run lint
+      - name: Start disposable loopback MongoDB replica set
+        if: ${{ !cancelled() }}
+        run: |
+          set -eu
+          docker run -d --name g01-mongo -p 127.0.0.1:27017:27017 mongo:7.0 --replSet rs0 --bind_ip_all
+          for i in $(seq 1 60); do
+            if docker exec g01-mongo mongosh --quiet --eval 'db.adminCommand({ping:1}).ok' 2>/dev/null | grep -qx 1; then break; fi
+            sleep 2
+          done
+          docker exec g01-mongo mongosh --quiet --eval 'rs.initiate({_id:"rs0",members:[{_id:0,host:"127.0.0.1:27017"}]})'
+          for i in $(seq 1 60); do
+            if docker exec g01-mongo mongosh --quiet --eval 'db.hello().isWritablePrimary' 2>/dev/null | grep -qx true; then exit 0; fi
+            sleep 2
+          done
+          exit 1
+      - name: Real financial transaction tests
+        if: ${{ !cancelled() }}
+        env:
+          G01_LIVE_TEST: '1'
+        run: npx --no-install vitest run tests/integration/g01-financial-transaction.test.js
+      - name: Existing replica set migration and index integration tests
+        if: ${{ !cancelled() }}
+        env:
+          MONGODB_TEST_URI: mongodb://127.0.0.1:27017/phase01_ci_test?replicaSet=rs0
+        run: npx --no-install vitest run tests/integration/phase01-live-replica-set.test.js
+      - name: Dispose test database container
+        if: always()
+        run: docker rm -f g01-mongo || true
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npm run test:run
+      - if: ${{ !cancelled() }}
+        run: npm run lint
+      - if: ${{ !cancelled() }}
+        run: npm run test:contract
+      - if: ${{ !cancelled() }}
+        run: npm run build
