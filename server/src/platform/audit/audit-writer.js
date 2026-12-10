@@ -1,5 +1,6 @@
 import { redactSensitive } from '../observability/redact.js';
 import { nextSequence } from '../database/sequence.js';
+import { resolvePersistenceContext } from '../database/persistence-context.js';
 import { AuditEvent } from './audit-event.model.js';
 import { getRequestContext } from '../context/request-context.js';
 import { getCorrelationId } from '../observability/correlation-context.js';
@@ -32,10 +33,9 @@ export function buildEntityContext(entity, snapshot = {}) {
  * AUD-S13: Distributed Trace Correlation ID Propagation
  */
 export async function writeAudit(event, context = {}) {
-  // AUD-C01: Standalone & Transactional flexibility; only enforce transaction if explicitly demanded
-  if (context.requireTransaction === true && !context.session) {
-    throw new Error('Audit event must be written inside the business transaction');
-  }
+  context = resolvePersistenceContext(context, { required: context.requireTransaction === true });
+  // Transactional audit failures must abort the business transaction, never buffer.
+  const nonBlocking = context.nonBlocking === true && context.session == null;
 
   let safeEventForBuffer = null;
 
@@ -96,7 +96,7 @@ export async function writeAudit(event, context = {}) {
       return created;
     };
 
-    if (context.nonBlocking) {
+    if (nonBlocking) {
       return await breaker.execute(writeOp, (err) => {
         console.warn('[AUDIT_CIRCUIT_FALLBACK]: Diverted to buffer:', err?.message || err);
         bufferAuditRecord(safeEvent);
@@ -106,7 +106,7 @@ export async function writeAudit(event, context = {}) {
 
     return await writeOp();
   } catch (error) {
-    if (context.nonBlocking) {
+    if (nonBlocking) {
       console.error('[AUDIT_INGESTION_ERROR_NON_BLOCKING]:', error?.message || error);
       if (safeEventForBuffer) {
         bufferAuditRecord(safeEventForBuffer);
@@ -122,7 +122,11 @@ export async function writeAudit(event, context = {}) {
  * Ensures zero POS checkout latency overhead.
  */
 export function writeAuditNonBlocking(event, context = {}) {
-  const mergedContext = { ...context, nonBlocking: true, requireTransaction: false };
+  const resolved = resolvePersistenceContext(context);
+  if (resolved.session != null || resolved.protectedMutation) {
+    throw new Error('Transactional audit must be awaited via writeAudit');
+  }
+  const mergedContext = { ...resolved, nonBlocking: true, requireTransaction: false };
   setImmediate(() => {
     writeAudit(event, mergedContext).catch((err) => {
       console.error('[writeAuditNonBlocking_FAILED]:', err.message);

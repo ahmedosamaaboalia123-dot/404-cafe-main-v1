@@ -1,4 +1,5 @@
 import { writeAudit } from '../../platform/audit/audit-writer.js';
+import { resolvePersistenceContext } from '../../platform/database/persistence-context.js';
 import { sanitizeAuditPayload } from '../../platform/audit/audit-domain.core.js';
 
 /**
@@ -16,6 +17,7 @@ import { sanitizeAuditPayload } from '../../platform/audit/audit-domain.core.js'
  * @returns {Promise<Object|null>} The saved audit event or null on failure in nonBlocking mode.
  */
 export async function recordAuditEvent(payload = {}, context = {}) {
+  context = resolvePersistenceContext(context, { required: context.requireTransaction === true });
   try {
     const sanitizedMetadata = sanitizeAuditPayload(payload.metadataSafe || {});
     const sanitizedChanges = sanitizeAuditPayload(payload.changesSafe || null);
@@ -40,7 +42,7 @@ export async function recordAuditEvent(payload = {}, context = {}) {
     });
   } catch (err) {
     console.error('Audit service non-blocking error caught:', err.message);
-    if (context.throwOnError === true) {
+    if (context.throwOnError === true || context.session != null || context.protectedMutation) {
       throw err;
     }
     return null;

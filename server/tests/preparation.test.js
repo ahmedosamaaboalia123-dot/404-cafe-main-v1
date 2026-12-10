@@ -1448,7 +1448,7 @@ describe('preparation screens', () => {
           Order: {
             create: vi.fn(async ([doc]) => {
               fakeCreated.push(doc);
-              return [{ ...doc, _id: id(), version: 1, save: async () => {} }];
+              return [{ eventSequence: 0, ...doc, _id: id(), version: 1, save: async () => {} }];
             }),
             save: vi.fn()
           },

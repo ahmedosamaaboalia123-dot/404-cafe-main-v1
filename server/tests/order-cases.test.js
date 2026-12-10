@@ -117,6 +117,7 @@ describe('order cases', () => {
       _id: id(),
       version: 0,
       status: 'READY',
+      eventSequence: 0,
       paidAmount: money('0'),
       refundedAmount: money('0'),
       total: money('0'),

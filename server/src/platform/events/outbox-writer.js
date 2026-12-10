@@ -1,10 +1,9 @@
 import { redactSensitive } from '../observability/redact.js';
 import { OutboxEvent } from './outbox-event.model.js';
+import { resolvePersistenceContext } from '../database/persistence-context.js';
 
 export async function enqueueDomainEvent(event, context = {}) {
-  if (!context.session && context.requireTransaction !== false) {
-    throw new Error('Outbox event must be written inside the business transaction');
-  }
+  context = resolvePersistenceContext(context, { required: context.requireTransaction !== false });
   if (!Number.isSafeInteger(event.sequence) || event.sequence < 1) {
     throw Object.assign(new Error('Outbox event sequence must be a positive safe integer'), {
       code: 'OUTBOX_SEQUENCE_INVALID'
