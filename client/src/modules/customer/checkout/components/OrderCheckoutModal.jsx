@@ -51,7 +51,7 @@ export default function OrderCheckoutModal({ isOpen, items = [], onClose, onSubm
   const [recoveredOrder, setRecoveredOrder] = useState(null);
   const [recoveryOpen,setRecoveryOpen]=useState(false);
   const [recoveryInput,setRecoveryInput]=useState("");
-  const restoreCheckout=async()=>{try{importCheckoutRecoveryCode(recoveryInput);await checkPreviousCheckout(false);}catch(error){setSubmitError(error.message || "تعذر استعادة الطلب");}};
+  const restoreCheckout=async()=>{try{await importCheckoutRecoveryCode(recoveryInput);await checkPreviousCheckout(false);}catch(error){setSubmitError(error.message || "تعذر استعادة الطلب");}};
   const checkPreviousCheckout = async (acknowledgeCompleted = false) => {
     if (!/^01\d{9}$/.test(customer.phone.trim())) {
       setSubmitError("أدخل رقم الهاتف المستخدم في الطلب السابق");

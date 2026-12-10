@@ -1,3 +1,8 @@
+import { installMockWebLocks } from "@/test/mockWebLocks";
+import { beforeEach as beforeLockTest, afterEach as afterLockTest } from "vitest";
+let restoreWebLocks;
+beforeLockTest(()=>{restoreWebLocks=installMockWebLocks();});
+afterLockTest(()=>restoreWebLocks?.());
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { clearAllOperations, setOperationPrincipal, getPendingOperations, runTrackedOperation, reloadPersistedOperations, verifyPendingOperation, runPublicTrackedOperation, verifyPublicTrackedOperation } from "@/api/idempotency";
 

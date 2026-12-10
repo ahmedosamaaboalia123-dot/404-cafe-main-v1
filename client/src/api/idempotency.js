@@ -492,6 +492,9 @@ export async function runPublicTrackedOperation(scope, intentId, execute) {
         return perform();
       });
     }
+    // Anonymous checkout has no authenticated server slot. Never silently
+    // degrade to a non-atomic localStorage claim across tabs.
+    if (scope === "public-orders.create") throw operationError("OPERATION_STORAGE_UNAVAILABLE", "متصفحك لا يدعم الحماية الآمنة للطلب؛ استخدم متصفحًا حديثًا واتصال HTTPS");
     return await perform();
   } finally { activeIntents.delete(slot); }
 }
@@ -667,13 +670,18 @@ export async function verifySharedPublicOperation(entry, inspect, acknowledge, f
 export function checkoutRecoveryCode() {
   return listPublicPendingOperations((scope,intent)=>scope==="public-orders.create" && intent==="checkout")[0]?.key || "";
 }
-export function importCheckoutRecoveryCode(code) {
+export async function importCheckoutRecoveryCode(code) {
   const key=String(code || "").trim();
   if(!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(key)) throw operationError("INVALID_REQUEST","رمز الاستعادة غير صالح");
   const slot="caffee_404_public_op:"+encodeURIComponent(JSON.stringify(["public-orders.create","checkout"]));
   if(activeIntents.has(slot)) throw operationError("OPERATION_IN_PROGRESS","طلب قيد التنفيذ");
-  const old=checkoutRecoveryCode();
-  if(old && old!==key) throw operationError("UNKNOWN_OPERATION_OUTCOME","تحقق من الطلب المعلق الحالي أولاً",true);
-  globalThis.localStorage.setItem(slot,JSON.stringify({key,createdAt:Date.now()}));
-  if(checkoutRecoveryCode()!==key) throw operationError("OPERATION_STORAGE_UNAVAILABLE","تعذر حفظ الرمز");
+  const locks=globalThis.navigator?.locks;
+  if(typeof locks?.request!=="function") throw operationError("OPERATION_STORAGE_UNAVAILABLE","استخدم متصفحًا يدعم الحماية الآمنة للطلب");
+  return locks.request(slot,{ifAvailable:true},lock=>{
+    if(!lock) throw operationError("OPERATION_IN_PROGRESS","طلب قيد التنفيذ");
+    const old=checkoutRecoveryCode();
+    if(old && old!==key) throw operationError("UNKNOWN_OPERATION_OUTCOME","تحقق من الطلب المعلق الحالي أولاً",true);
+    globalThis.localStorage.setItem(slot,JSON.stringify({key,createdAt:Date.now()}));
+    if(checkoutRecoveryCode()!==key) throw operationError("OPERATION_STORAGE_UNAVAILABLE","تعذر حفظ الرمز");
+  });
 }

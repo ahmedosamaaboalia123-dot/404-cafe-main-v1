@@ -1,3 +1,8 @@
+import { installMockWebLocks } from "@/test/mockWebLocks";
+import { beforeEach as beforeLockTest, afterEach as afterLockTest } from "vitest";
+let restoreWebLocks;
+beforeLockTest(()=>{restoreWebLocks=installMockWebLocks();});
+afterLockTest(()=>restoreWebLocks?.());
 import {afterEach,beforeEach,describe,expect,it,vi} from "vitest";
 import {wireProtectedTransport,resolveProtectedCommand} from "@/api/protectedTransport";
 import {setOperationPrincipal,clearAllOperations,getPendingOperations,versionedOperationKey,verifySharedAdminOperation,listSharedAdminOperations,checkoutRecoveryCode,importCheckoutRecoveryCode,runPublicTrackedOperation} from "@/api/idempotency";
@@ -64,11 +69,21 @@ it("imports a possession recovery code without allowing a second checkout or ove
   localStorage.removeItem(slot);
   try {
     const key="00000000-0000-4000-8000-000000000001";
-    importCheckoutRecoveryCode(key);
+    await importCheckoutRecoveryCode(key);
     expect(checkoutRecoveryCode()).toBe(key);
-    expect(()=>importCheckoutRecoveryCode("00000000-0000-4000-8000-000000000002")).toThrow();
+    await expect(importCheckoutRecoveryCode("00000000-0000-4000-8000-000000000002")).rejects.toMatchObject({unknownOutcome:true});
     const send=vi.fn();
     await expect(runPublicTrackedOperation("public-orders.create","checkout",send)).rejects.toMatchObject({unknownOutcome:true});
     expect(send).not.toHaveBeenCalled();
   }finally{localStorage.removeItem(slot);}
+});
+
+it("does not dispatch anonymous checkout without an atomic browser lock",async()=>{
+  const previous=Object.getOwnPropertyDescriptor(navigator,"locks");
+  Object.defineProperty(navigator,"locks",{configurable:true,value:undefined});
+  const send=vi.fn();
+  try {
+    await expect(runPublicTrackedOperation("public-orders.create","checkout",send)).rejects.toMatchObject({code:"OPERATION_STORAGE_UNAVAILABLE"});
+    expect(send).not.toHaveBeenCalled();
+  } finally {Object.defineProperty(navigator,"locks",previous);}
 });

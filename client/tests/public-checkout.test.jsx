@@ -1,3 +1,8 @@
+import { installMockWebLocks } from "@/test/mockWebLocks";
+import { beforeEach as beforeLockTest, afterEach as afterLockTest } from "vitest";
+let restoreWebLocks;
+beforeLockTest(()=>{restoreWebLocks=installMockWebLocks();});
+afterLockTest(()=>restoreWebLocks?.());
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
