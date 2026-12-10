@@ -345,10 +345,10 @@ export async function runTrackedOperation(scope, intentId, execute, options = {}
       return result;
     } catch (error) {
       // G02 returns explicit uncertainty after possibly committed effects.
-      const code = error?.code || error?.response?.data?.error?.code;
+      const code = error?.response?.data?.error?.code || error?.code;
       const status = error?.status ?? error?.response?.status;
       // Only explicit pre-execution rejection or server-confirmed rollback releases an intent.
-      const definite = ["OPERATION_PREVIOUSLY_FAILED", "VALIDATION_ERROR", "INVALID_REQUEST"].includes(code);
+      const definite = ["OPERATION_PREVIOUSLY_FAILED", "VALIDATION_ERROR", "INVALID_REQUEST", "OPERATION_SLOT_OCCUPIED", "INVALID_IDEMPOTENCY_KEY"].includes(code) || error?.confirmedRollback === true;
       const uncertain = error?.unknownOutcome || !definite || !status || status >= 500;
       if (uncertain) markOperationUnknownOutcome(key, { expectedEpoch: epoch });
       else releaseFailedOperationKey(key, { expectedEpoch: epoch });
@@ -476,10 +476,10 @@ export async function runPublicTrackedOperation(scope, intentId, execute) {
       if (JSON.parse(store.getItem(slot) || "{}").key === key) store.removeItem(slot);
       return result;
     } catch (error) {
-      const code = error?.code || error?.response?.data?.error?.code;
+      const code = error?.response?.data?.error?.code || error?.code;
       const status = error?.status ?? error?.response?.status;
       const definite = !error?.unknownOutcome && status < 500 &&
-        ["OPERATION_PREVIOUSLY_FAILED", "VALIDATION_ERROR", "INVALID_REQUEST"].includes(code);
+        (["OPERATION_PREVIOUSLY_FAILED", "VALIDATION_ERROR", "INVALID_REQUEST", "OPERATION_SLOT_OCCUPIED", "INVALID_IDEMPOTENCY_KEY"].includes(code) || error?.confirmedRollback === true);
       if (definite && JSON.parse(store.getItem(slot) || "{}").key === key) store.removeItem(slot);
       throw error;
     }
@@ -562,6 +562,7 @@ export async function versionedOperationKey(scope, resource, body) {
 // A caller-supplied key is accepted only when it belongs to a currently
 // executing tracked operation; arbitrary ephemeral keys must not bypass tracking.
 export async function runAdminCommand(scope, resource, body, suppliedKey, execute) {
+  const epoch = principalEpoch;
   const owned = [...attempts.values()].find((entry) => entry.key === suppliedKey &&
     canonicalRecoveryScope(entry.scope) === scope && entry.state === OPERATION_STATES.SUBMITTING &&
     [...activeIntents].some((slot) => {
@@ -572,5 +573,35 @@ export async function runAdminCommand(scope, resource, body, suppliedKey, execut
     }));
   if (owned) return execute(suppliedKey);
   const key = await versionedOperationKey(scope, resource, body);
+  if (epoch !== principalEpoch) throw operationError("SESSION_CHANGED", "تغيرت الجلسة");
   return runTrackedOperation(scope, resource, execute, { key, resourceRef: resource === "new" ? null : resource });
+}
+
+
+export async function runPublicCommand(scope, intentId, suppliedKey, execute) {
+  const slot = "caffee_404_public_op:" + encodeURIComponent(JSON.stringify([scope, intentId]));
+  const saved = JSON.parse(globalThis.localStorage.getItem(slot) || "null");
+  if (saved?.key && saved.key === suppliedKey && activeIntents.has(slot)) return execute(suppliedKey);
+  return runPublicTrackedOperation(scope, intentId, execute);
+}
+
+export function listPublicPendingOperations(filter = () => true) {
+  const prefix = "caffee_404_public_op:";
+  const entries = [];
+  for (let i = 0; i < globalThis.localStorage.length; i += 1) {
+    const slot = globalThis.localStorage.key(i);
+    if (!slot?.startsWith(prefix)) continue;
+    try {
+      const [scope, intentId] = JSON.parse(decodeURIComponent(slot.slice(prefix.length)));
+      const saved = JSON.parse(globalThis.localStorage.getItem(slot) || "null");
+      if (saved?.key && filter(scope, intentId)) entries.push({ scope, intentId, key: saved.key, createdAt: saved.createdAt, slot });
+    } catch { /* corrupted metadata is not evidence of rollback */ }
+  }
+  return entries;
+}
+export function releasePublicPendingByKey(scope, key, filter = () => true) {
+  for (const entry of listPublicPendingOperations((entryScope, intentId) => entryScope === scope && filter(intentId))) {
+    if (entry.key === key && !activeIntents.has(entry.slot) &&
+      JSON.parse(globalThis.localStorage.getItem(entry.slot) || "null")?.key === key) globalThis.localStorage.removeItem(entry.slot);
+  }
 }

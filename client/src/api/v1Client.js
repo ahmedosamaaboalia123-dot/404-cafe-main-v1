@@ -2,6 +2,7 @@ import axios from "axios";
 import { appConfig } from "@/app/config";
 import { useAuthStore } from "@/store/authStore";
 import { normalizeApiError } from "./apiError";
+import { wireProtectedTransport, resolveProtectedCommand } from "./protectedTransport";
 import { assertEnvelope } from "./envelope";
 import { cancelAllPendingRequests } from "./requestCancellation";
 import {
@@ -184,7 +185,7 @@ export function createV1Client({
       if (!config.headers["X-Correlation-Id"]) config.headers["X-Correlation-Id"] = reqId;
     }
     // Keep skipAdminAuth on the config for every replay.
-    return config;
+    return wireProtectedTransport(config, { client, axiosModule });
   });
 
   client.interceptors.response.use(
@@ -213,7 +214,8 @@ export function createV1Client({
           !responseCode);
       const canSafeRetry =
         requestClass === "READ_ONLY" ||
-        (requestClass === "IDEMPOTENT_MUTATION" && responseCode === "SERVICE_NOT_READY");
+        (requestClass === "IDEMPOTENT_MUTATION" && !request?._g03TransportWired &&
+          resolveProtectedCommand(request?.method, request?.url) && responseCode === "SERVICE_NOT_READY");
       if (
         isRetryableStartup503 &&
         canSafeRetry &&

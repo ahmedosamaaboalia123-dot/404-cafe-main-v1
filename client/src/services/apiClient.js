@@ -4,7 +4,8 @@ import axios from "axios";
 import { appConfig } from "@/app/config";
 import { useAuthStore } from "@/store/authStore";
 import { refreshV1AccessTokenOnce } from "@/api/v1Client";
-import { getOperationPrincipalEpoch } from "@/api/idempotency";
+import { getOperationPrincipalEpoch, setOperationPrincipal } from "@/api/idempotency";
+import { wireProtectedTransport } from "@/api/protectedTransport";
 import { updateAdminSocketToken } from "@/services/realtime";
 
 
@@ -77,6 +78,8 @@ apiClient.interceptors.request.use(
 (config)=>{
 
 
+    const employee = useAuthStore.getState()?.employee;
+    if (employee?.id || employee?._id) setOperationPrincipal(String(employee.id || employee._id));
     const token =
     localStorage.getItem(
         appConfig.tokenKey
@@ -105,7 +108,7 @@ apiClient.interceptors.request.use(
 
 
 
-    return config;
+    return wireProtectedTransport(config, { client: apiClient, axiosModule: axios, legacy: true });
 
 
 },

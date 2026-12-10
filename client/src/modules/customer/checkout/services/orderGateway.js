@@ -67,12 +67,7 @@ export function buildPublicOrderPayload({ fulfillmentType, customer, items }) {
 }
 
 export async function createPublicOrder(input) {
-  return runPublicTrackedOperation("legacy-public-orders.create", "checkout", async (key) => {
-    const payload = await apiClient.post(endpoints.publicOrders.create, buildPublicOrderPayload(input), {
-      headers: { "Idempotency-Key": key },
-    });
-    return payload?.data ?? payload;
-  });
+  return createV1PublicOrder({ ...input, address: input.address || normalizeCustomerAddress(input.customer) });
 }
 export const isPublicOrdersApiEnabled = () => true;
 export async function getPublicOrderTracking(code, token) {
