@@ -51,6 +51,10 @@ const envSchema = z.object({
   CLOUDINARY_API_SECRET: z.string().trim().default(''),
   CLOUDINARY_FOLDER: z.string().trim().default('products'),
   ENABLE_WORKERS: booleanString.default('true'),
+  OUTBOX_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(100).default(10),
+  OUTBOX_RETRY_BASE_MS: z.coerce.number().int().min(100).max(86400000).default(5000),
+  OUTBOX_RETRY_MAX_MS: z.coerce.number().int().min(100).max(86400000).default(300000),
+  OUTBOX_RETRY_JITTER_MS: z.coerce.number().int().min(0).max(86400000).default(1000),
   AUTH_ACCESS_SECRET: z.string().min(32).default('development-access-secret-change-me-32'),
   AUTH_ACCESS_TTL_SECONDS: z.coerce.number().int().min(60).max(86400).default(3600),
   AUTH_REFRESH_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(30),
@@ -62,6 +66,10 @@ export function loadEnv(source = process.env) {
   if (!result.success) {
     const details = result.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`);
     throw new Error(`Invalid environment configuration: ${details.join('; ')}`);
+  }
+  if (result.data.OUTBOX_RETRY_MAX_MS < result.data.OUTBOX_RETRY_BASE_MS ||
+      result.data.OUTBOX_RETRY_JITTER_MS > result.data.OUTBOX_RETRY_MAX_MS) {
+    throw new Error('Invalid environment configuration: outbox retry cap must cover base delay and jitter');
   }
   // The localhost default is a development convenience. In production an
   // explicit origin list is required so the API is never exposed to the wrong
@@ -135,6 +143,12 @@ export function loadEnv(source = process.env) {
       refreshTtlDays: result.data.AUTH_REFRESH_TTL_DAYS,
       refreshTtlHours: result.data.AUTH_REFRESH_TTL_HOURS,
       refreshTtlMs: result.data.AUTH_REFRESH_TTL_HOURS * 3_600_000
+    }),
+    outboxRetry: Object.freeze({
+      maxAttempts: result.data.OUTBOX_MAX_ATTEMPTS,
+      baseMs: result.data.OUTBOX_RETRY_BASE_MS,
+      maxMs: result.data.OUTBOX_RETRY_MAX_MS,
+      jitterMs: result.data.OUTBOX_RETRY_JITTER_MS
     }),
     workersEnabled: result.data.ENABLE_WORKERS
   });

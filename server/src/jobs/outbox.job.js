@@ -6,12 +6,12 @@ import {
   moveToDeadLetter,
   publishClaimedEvent,
   renewOutboxLease,
+  resolveOutboxRetryPolicy,
   scheduleRetry
 } from '../platform/events/outbox-publisher.js';
 import { publishRealtimeEvent } from '../modules/realtime/realtime.publisher.js';
 
-const MAX_ATTEMPTS = 10;
-const PROCESS_WORKER_ID = createWorkerId('outbox-worker');
+ const PROCESS_WORKER_ID = createWorkerId('outbox-worker');
 const DEFAULT_LEASE_MS = 30_000;
 
 function startLeaseHeartbeat(event, context) {
@@ -43,6 +43,7 @@ function startLeaseHeartbeat(event, context) {
 }
 
 export async function tickOutbox(context = {}) {
+  const retryPolicy = resolveOutboxRetryPolicy(context.retryPolicy);
   const workerId = context.workerId ?? PROCESS_WORKER_ID;
   const claim = context.outboxJobsPort?.claim ?? claimOutboxBatch;
   const leaseMs = Number.isFinite(context.leaseMs) && context.leaseMs >= 100 ? context.leaseMs : DEFAULT_LEASE_MS;
@@ -66,6 +67,7 @@ export async function tickOutbox(context = {}) {
       leaseOwner: event.leaseOwner ?? workerId,
       fencingToken: event.fencingToken,
       attempts: event.attempts ?? 1,
+      retryPolicy,
       leaseMs
     };
     const heartbeat = startLeaseHeartbeat(event, fencedContext);
@@ -119,7 +121,7 @@ export async function tickOutbox(context = {}) {
         result.ownershipLost += 1;
         continue;
       }
-      if ((event.attempts ?? 0) >= MAX_ATTEMPTS) {
+      if ((event.attempts ?? 0) >= retryPolicy.maxAttempts) {
         const bury = context.outboxJobsPort?.bury ?? moveToDeadLetter;
         const buried = await bury(event._id, error, fencedContext);
         if (buried === null) {

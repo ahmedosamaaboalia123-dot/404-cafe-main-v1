@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createEventBus } from '../src/platform/events/event-bus.js';
 import { tickOutbox } from '../src/jobs/outbox.job.js';
+import { computeRetryDelayMs, resolveOutboxRetryPolicy, scheduleRetry } from '../src/platform/events/outbox-publisher.js';
+import { loadEnv } from '../src/config/env.js';
 
 describe('G04 event delivery retries', () => {
   it('calls each handler once per event, retries failed handlers only', async () => {
@@ -77,5 +79,36 @@ describe('G04 lease heartbeat', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('G04 retry policy', () => {
+  it('loads safe defaults and supports deployment-specific retry settings', () => {
+    const defaults = loadEnv({ MONGODB_URI: 'mongodb://localhost/test' });
+    expect(defaults.outboxRetry).toEqual(resolveOutboxRetryPolicy());
+    const config = loadEnv({ MONGODB_URI: 'mongodb://localhost/test', OUTBOX_MAX_ATTEMPTS: '3', OUTBOX_RETRY_BASE_MS: '200', OUTBOX_RETRY_MAX_MS: '1000', OUTBOX_RETRY_JITTER_MS: '0' });
+    expect(config.outboxRetry.maxAttempts).toBe(3);
+    expect(computeRetryDelayMs(1, config.outboxRetry)).toBe(200);
+    expect(computeRetryDelayMs(8, config.outboxRetry)).toBe(1000);
+    expect(() => loadEnv({ MONGODB_URI: 'mongodb://localhost/test', OUTBOX_RETRY_BASE_MS: '5000', OUTBOX_RETRY_MAX_MS: '1000' })).toThrow('outbox retry cap');
+  });
+  it('dead-letters at the configured attempt limit', async () => {
+    const bury = vi.fn(async () => ({}));
+    const retry = vi.fn();
+    const result = await tickOutbox({ retryPolicy: { maxAttempts: 2 }, outboxJobsPort: {
+      claim: async () => [{ _id: 'e1', attempts: 2, leaseOwner: 'w1', fencingToken: 2 }],
+      publish: async () => { throw new Error('unavailable'); },
+      fanout: vi.fn(), bury, retry
+    } });
+    expect(result.dead).toBe(1);
+    expect(bury).toHaveBeenCalledTimes(1);
+    expect(retry).not.toHaveBeenCalled();
+  });
+  it('schedules bounded retries on the same clock and fenced owner', async () => {
+    const now = new Date('2026-01-01T00:00:00Z');
+    const findOneAndUpdate = vi.fn(async () => ({}));
+    const context = { now, attempts: 3, leaseOwner: 'w1', fencingToken: 2, outboxModel: { findOneAndUpdate }, retryPolicy: { baseMs: 200, maxMs: 500, jitterMs: 0 } };
+    await scheduleRetry('e1', new Error('temporary'), context);
+    expect(findOneAndUpdate).toHaveBeenCalledWith(expect.objectContaining({ leaseUntil: { $gt: now }, fencingToken: 2 }), { $set: expect.objectContaining({ nextAttemptAt: new Date(now.getTime() + 500) }) }, { new: true });
   });
 });

@@ -135,7 +135,7 @@ async function startApplication() {
   if (runtime.config.workersEnabled && !stopping) {
     runtime.workers = startWorkers([
       { name: 'media-cleanup', intervalMs: 60000, run: () => processMediaCleanup({}) },
-      { name: 'outbox', intervalMs: 5000, run: () => tickOutbox({}) },
+      { name: 'outbox', intervalMs: 5000, run: () => tickOutbox({ retryPolicy: runtime.config.outboxRetry }) },
       {
         name: 'shift-warnings',
         intervalMs: 60000,

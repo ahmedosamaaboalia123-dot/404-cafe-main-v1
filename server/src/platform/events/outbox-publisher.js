@@ -4,15 +4,28 @@ import { redactSensitive } from '../observability/redact.js';
 import { OutboxEvent } from './outbox-event.model.js';
 import { eventBus } from './event-bus.js';
 
-const BASE_RETRY_DELAY_MS = 5_000;
-const MAX_RETRY_DELAY_MS = 300_000;
+export const DEFAULT_OUTBOX_RETRY_POLICY = Object.freeze({
+  maxAttempts: 10, baseMs: 5_000, maxMs: 300_000, jitterMs: 1_000
+});
+
+export function resolveOutboxRetryPolicy(overrides = {}) {
+  const policy = { ...DEFAULT_OUTBOX_RETRY_POLICY, ...overrides };
+  if (!Number.isSafeInteger(policy.maxAttempts) || policy.maxAttempts < 1 || policy.maxAttempts > 100 ||
+      !Number.isSafeInteger(policy.baseMs) || policy.baseMs < 100 ||
+      !Number.isSafeInteger(policy.maxMs) || policy.maxMs < policy.baseMs || policy.maxMs > 86_400_000 ||
+      !Number.isSafeInteger(policy.jitterMs) || policy.jitterMs < 0 || policy.jitterMs > policy.maxMs) {
+    throw Object.assign(new Error('Invalid outbox retry policy'), { code: 'OUTBOX_RETRY_POLICY_INVALID' });
+  }
+  return Object.freeze(policy);
+}
 
 export function createWorkerId(prefix = 'outbox-worker') {
   return `${prefix}:${os.hostname()}:${process.pid}:${crypto.randomUUID()}`;
 }
 
-export function computeRetryDelayMs(attempts = 1, { baseMs = BASE_RETRY_DELAY_MS, maxMs = MAX_RETRY_DELAY_MS, jitterMs = 1_000 } = {}) {
-  const safeAttempt = Math.max(1, Number(attempts) || 1);
+export function computeRetryDelayMs(attempts = 1, overrides = {}) {
+  const { baseMs, maxMs, jitterMs } = resolveOutboxRetryPolicy(overrides);
+  const safeAttempt = Math.max(1, Math.floor(Number(attempts) || 1));
   const exp = Math.min(baseMs * Math.pow(2, safeAttempt - 1), maxMs);
   const jitter = jitterMs > 0 ? Math.floor(Math.random() * jitterMs) : 0;
   return Math.min(exp + jitter, maxMs);
@@ -139,13 +152,16 @@ export async function scheduleRetry(eventId, error, context = {}) {
   const delayMs =
     context.delayMs !== undefined
       ? context.delayMs
-      : computeRetryDelayMs(context.attempts ?? 1);
+      : computeRetryDelayMs(context.attempts ?? 1, context.retryPolicy);
+  if (!Number.isSafeInteger(delayMs) || delayMs < 0 || delayMs > 86_400_000) {
+    throw Object.assign(new Error('Invalid outbox retry delay'), { code: 'OUTBOX_RETRY_POLICY_INVALID' });
+  }
   return model.findOneAndUpdate(
     buildOwnershipFilter(eventId, context),
     {
       $set: {
         status: 'PENDING',
-        nextAttemptAt: new Date(Date.now() + delayMs),
+        nextAttemptAt: new Date((context.now ?? new Date()).getTime() + delayMs),
         leaseOwner: null,
         leaseUntil: null,
         lastErrorSafe: redactSensitive({ message: error?.message, code: error?.code })
