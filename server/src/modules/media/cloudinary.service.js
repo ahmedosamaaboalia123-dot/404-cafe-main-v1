@@ -100,6 +100,8 @@ export async function uploadCloudinaryImage(buffer, input = {}, context = {}) {
       timeout: 60000,
       folder: text(input.folder) || config.folder,
       public_id: text(input.publicId) || undefined,
+      overwrite: false,
+      unique_filename: false,
       filename: filename
     });
   } catch (error) {

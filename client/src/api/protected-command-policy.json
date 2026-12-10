@@ -91,6 +91,12 @@
   },
   {
     "method": "POST",
+    "path": "/media/uploads",
+    "scope": "media.upload",
+    "audience": "employee"
+  },
+  {
+    "method": "POST",
     "path": "/order-cancellation-requests/:id/approve",
     "scope": "order-cases.approve",
     "audience": "employee"

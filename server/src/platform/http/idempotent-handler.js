@@ -114,7 +114,8 @@ export function idempotentAsyncHandler(scope, handler, options = {}) {
           requestHash: hashCanonicalRequest({
             params: req.params,
             query: req.query,
-            body: req.body
+            body: req.body,
+            ...(options.requestFingerprint ? { fingerprint: options.requestFingerprint(req) } : {})
           }),
           leaseMs: options.leaseMs ?? 30_000,
           allowRetryOnFailed: options.allowRetryOnFailed ?? false
@@ -265,6 +266,18 @@ export function idempotentAsyncHandler(scope, handler, options = {}) {
         );
       } else {
         captured = captureResponse(res);
+        let stagedCompletionPerformed = false;
+        if (options.stagedAtomicCompletion) {
+          if (executionClass !== EXECUTION_CLASS.EXTERNAL_EFFECT_STAGED) throw new Error('INVALID_STAGED_EXECUTION_CLASS');
+          req.completeStagedOperation = async (session) => {
+            if (!session?.inTransaction?.() || captured.payload === undefined) throw new Error('STAGED_COMPLETION_REQUIRES_TRANSACTION_AND_RESPONSE');
+            await completeOperation(operation._id, {
+              status: captured.statusCode, payload: captured.payload,
+              resourceRefs: options.extractResourceRefs?.(captured.payload, req) ?? null
+            }, { ...ownershipContext, session });
+            stagedCompletionPerformed = true;
+          };
+        }
         await runWithRequestContext(
           {
             ...getRequestContext(),
@@ -285,11 +298,15 @@ export function idempotentAsyncHandler(scope, handler, options = {}) {
           typeof options.extractResourceRefs === 'function'
             ? options.extractResourceRefs(captured.payload, req)
             : null;
-        await completeOperation(
-          operation._id,
-          { status: captured.statusCode, payload: captured.payload, resourceRefs },
-          ownershipContext
-        );
+        if (options.stagedAtomicCompletion) {
+          if (!stagedCompletionPerformed) throw new Error('STAGED_COMPLETION_NOT_PERFORMED');
+        } else {
+          await completeOperation(
+            operation._id,
+            { status: captured.statusCode, payload: captured.payload, resourceRefs },
+            ownershipContext
+          );
+        }
       }
 
       completed = true;

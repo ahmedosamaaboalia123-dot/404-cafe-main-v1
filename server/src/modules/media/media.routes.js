@@ -2,6 +2,9 @@ import { Router } from 'express';
 import { employeeAuth } from '../../platform/auth/employee-auth.middleware.js';
 import { requirePermission } from '../../platform/auth/permission.middleware.js';
 import { asyncHandler } from '../../platform/http/async-handler.js';
+import { idempotentAsyncHandler, EXECUTION_CLASS } from '../../platform/http/idempotent-handler.js';
+import { createHash } from 'node:crypto';
+import { prepareMediaUpload } from './media.service.js';
 import { validate } from '../../platform/http/validate.middleware.js';
 import { ApiError } from '../../platform/http/api-error.js';
 import { AUTH_PERMISSIONS } from '../../shared/constants/auth.constants.js';
@@ -44,8 +47,21 @@ export function createMediaRouter(d) {
     '/media/uploads',
     requirePermission(AUTH_PERMISSIONS.MEDIA_UPLOAD),
     handleMulterUpload,
+    (req, _res, next) => {
+      try {
+        prepareMediaUpload(req.file, { purpose: 'PRODUCT_IMAGE' }, d.serviceContext ?? {});
+        next();
+      } catch (error) { next(error); }
+    },
     validate({}),
-    asyncHandler(c.upload)
+    idempotentAsyncHandler('media.upload', c.upload, {
+      executionClass: EXECUTION_CLASS.EXTERNAL_EFFECT_STAGED,
+      stagedAtomicCompletion: true,
+      leaseMs: 120000,
+      requestFingerprint: req => ({ sha256: createHash('sha256').update(req.file.buffer).digest('hex'), size: req.file.buffer.length }),
+      extractResourceRefs: payload => ({ mediaAssetId: payload?.data?.asset?.id }),
+      operationModel: d.serviceContext?.operationModel
+    })
   );
   r.get(
     '/media',

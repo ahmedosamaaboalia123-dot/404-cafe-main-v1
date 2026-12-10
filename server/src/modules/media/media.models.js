@@ -34,7 +34,11 @@ const schema = new mongoose.Schema(
     },
     quarantineReason: String,
     referenceVersion: { type: Number, default: 0 },
-    cleanupStatus: { type: String, enum: ['PENDING', 'DONE'] },
+    uploadToken: String,
+    cleanupAlternatePublicId: String,
+    cleanupOwner: String,
+    cleanupFence: { type: Number, default: 0 },
+    cleanupStatus: { type: String, enum: ['PENDING', 'DONE', 'FAILED'] },
     cleanupNextAttemptAt: Date,
     cleanupLeaseUntil: Date,
     cleanupAttempts: { type: Number, default: 0 },
@@ -49,6 +53,7 @@ const schema = new mongoose.Schema(
 );
 schema.index({ purpose: 1, status: 1, uploadedAt: -1, _id: -1 });
 schema.index({ publicId: 1 }, { sparse: true });
+schema.index({ operationRequestId: 1 }, { name: 'idx_media_operation_unique', unique: true, partialFilterExpression: { operationRequestId: { $type: 'objectId' } } });
 schema.index({ cleanupStatus: 1, cleanupNextAttemptAt: 1, cleanupLeaseUntil: 1 });
 
 export const MediaAsset = mongoose.models.MediaAsset ?? mongoose.model('MediaAsset', schema);

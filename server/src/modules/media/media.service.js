@@ -1,4 +1,6 @@
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual, randomUUID } from 'node:crypto';
+import { getRequestContext } from '../../platform/context/request-context.js';
+import { assertOperationOwnershipInTransaction } from '../../platform/idempotency/idempotency.service.js';
 import { unlink } from 'node:fs/promises';
 import { resolve, relative, isAbsolute } from 'node:path';
 import { z } from 'zod';
@@ -46,8 +48,7 @@ export function mediaConfig(context = {}) {
   };
 }
 
-export async function uploadAsset(file, input = {}, context = {}) {
-  const models = context.mediaModels ?? { MediaAsset };
+export function prepareMediaUpload(file, input = {}, context = {}) {
   const config = mediaConfig(context);
   if (!file?.buffer || file.buffer.length === 0)
     throw new ApiError({ code: 'MEDIA_EMPTY_FILE', status: 422, messageAr: 'ملف الصورة فارغ' });
@@ -65,44 +66,69 @@ export async function uploadAsset(file, input = {}, context = {}) {
       messageAr: 'نوع الملف غير مدعوم (صور فقط)'
     });
   input = validateService(z.object({ purpose: z.literal('PRODUCT_IMAGE').optional(), folder: z.string().regex(/^[a-zA-Z0-9/_-]+$/).max(100).optional() }).strict(), input);
-  if (context.session) throw new ApiError({ code: 'MEDIA_UPLOAD_TRANSACTION_UNSUPPORTED', status: 409, messageAr: 'رفع الصورة يجب أن يكتمل قبل حفظ المنتج' });
-  const sequence = await nextSequence('media-asset', context);
-  const assetNo = `MED-${String(sequence).padStart(8, '0')}`;
-  const checksum = createHash('sha256').update(file.buffer).digest('hex');
-  const storageKey = `${assetNo}${detected.extension}`;
-  const base = {
-    assetNo,
-    purpose: input.purpose ?? 'PRODUCT_IMAGE',
-    mimeType: detected.mime,
-    sizeBytes: file.buffer.length,
-    checksum,
-    storageKey,
-    uploadedBy: context.actorId,
-    operationRequestId: context.operationRequestId
-  };
+  if (!isCloudinaryReady(context)) throw new ApiError({ code: 'MEDIA_CLOUD_NOT_CONFIGURED', status: 503, messageAr: 'تخزين الصور السحابي غير مُعد' });
+  return { detected, input, checksum: createHash('sha256').update(file.buffer).digest('hex') };
+}
 
-  if (!isCloudinaryReady(context))
-    throw new ApiError({
-      code: 'MEDIA_CLOUD_NOT_CONFIGURED',
-      status: 503,
-      messageAr: 'تخزين الصور السحابي غير مُعد'
-    });
-
+export async function uploadAsset(file, input = {}, context = {}) {
+  const models = context.mediaModels ?? { MediaAsset };
+  const prepared = prepareMediaUpload(file, input, context);
+  input = prepared.input;
+  const ambient = getRequestContext();
+  if (context.session || ambient.session) throw new ApiError({ code: 'MEDIA_UPLOAD_TRANSACTION_UNSUPPORTED', status: 409, messageAr: 'رفع الصورة يجب أن يكتمل قبل حفظ المنتج' });
+  const operationRequestId = context.operationRequestId ?? ambient.operationRequestId;
+  const ownership = context.operationOwnership ?? ambient.operationOwnership;
+  if ((operationRequestId || ambient.isProtectedMutation) && (!operationRequestId || !ownership || typeof context.finalizeUpload !== 'function')) {
+    throw new ApiError({ code: 'MEDIA_OPERATION_REQUIRED', status: 409, messageAr: 'يجب تسجيل عملية رفع الصورة وتثبيت نتيجتها ذرياً' });
+  }
   const now = context.now ?? new Date();
-  const folder = input.folder ?? cloudinaryConfig(context).folder;
-  const [pending] = await models.MediaAsset.create([{ ...base, status: 'UPLOADING', provider: 'CLOUDINARY', publicId: folder + '/' + assetNo, cleanupStatus: 'PENDING', cleanupNextAttemptAt: new Date(now.getTime() + 15 * 60000) }]);
+  const uploadToken = randomUUID();
+  const folder = (input.folder ?? cloudinaryConfig(context).folder).replace(/^\/+|\/+$/g, '');
+  const pending = await runInTransaction(async tx => {
+    if (operationRequestId) await assertOperationOwnershipInTransaction(operationRequestId, { ...context, ...ownership, session: tx.session });
+    const sequence = await nextSequence('media-asset', { ...context, ...tx });
+    const assetNo = 'MED-' + String(sequence).padStart(8, '0');
+    const [row] = await models.MediaAsset.create([{
+      assetNo, purpose: input.purpose ?? 'PRODUCT_IMAGE',
+      mimeType: prepared.detected.mime, sizeBytes: file.buffer.length, checksum: prepared.checksum,
+      storageKey: assetNo + prepared.detected.extension,
+      uploadedBy: context.actorId, operationRequestId,
+      status: 'UPLOADING', provider: 'CLOUDINARY', publicId: folder + '/' + assetNo,
+      uploadToken, cleanupStatus: 'PENDING', cleanupNextAttemptAt: new Date(now.getTime() + 15 * 60000)
+    }], { session: tx.session });
+    return row;
+  }, context, context.transactionOptions);
+  let remote;
   try {
-    const remote = await uploadCloudinaryImage(file.buffer, { publicId: assetNo, folder, filenameOverride: assetNo }, context);
+    remote = await uploadCloudinaryImage(file.buffer, { publicId: pending.assetNo, folder, filenameOverride: pending.assetNo }, context);
+    if (remote.publicId !== pending.publicId) {
+      throw new ApiError({ code: 'MEDIA_PROVIDER_ID_MISMATCH', status: 502, messageAr: 'معرف الصورة السحابية لا يطابق المعرف المحجوز' });
+    }
     return await runInTransaction(async (tx) => {
-      const asset = await models.MediaAsset.findOneAndUpdate({ _id: pending._id, status: 'UPLOADING' }, { $set: { ...remote, status: 'READY', cleanupStatus: 'DONE' }, $unset: { cleanupNextAttemptAt: '', cleanupErrorCode: '' } }, { new: true, session: tx.session });
+      if (operationRequestId) await assertOperationOwnershipInTransaction(operationRequestId, { ...context, ...ownership, session: tx.session });
+      const asset = await models.MediaAsset.findOneAndUpdate({ _id: pending._id, status: 'UPLOADING', uploadToken }, { $set: { ...remote, status: 'READY', cleanupStatus: 'DONE' }, $unset: { cleanupNextAttemptAt: '', cleanupErrorCode: '' } }, { new: true, session: tx.session });
       if (!asset) throw new ApiError({ code: 'MEDIA_UPLOAD_EXPIRED', status: 409, messageAr: 'انتهت مهلة رفع الصورة، أعد المحاولة' });
-      await recordMedia('MEDIA_UPLOADED', asset, { ...context, ...tx });
+      await recordMedia('MEDIA_UPLOADED', asset, { ...context, ...tx, operationRequestId });
+      if (context.finalizeUpload) await context.finalizeUpload(asset, tx.session);
       return asset;
     }, context, context.transactionOptions);
   } catch (error) {
-    // The staging row already records the deterministic provider ID, even if MongoDB is unavailable now.
-    await models.MediaAsset.updateOne({ _id: pending._id, status: 'UPLOADING' }, { $set: { status: 'DELETED', cleanupNextAttemptAt: now } }).catch(() => null);
-    await processMediaCleanup({ ...context, assetId: pending._id }).catch(() => null);
+    // Never compensate a READY row, including a commit whose acknowledgement was lost.
+    // A late successful upload must re-arm cleanup even if an earlier sweep finished.
+    // Unknown provider results retain the grace window before cleanup.
+    const due = remote ? new Date() : new Date(Math.max(Date.now(), new Date(pending.cleanupNextAttemptAt).getTime()));
+    try {
+      const marked = await models.MediaAsset.updateOne(
+        { _id: pending._id, uploadToken, status: { $in: ['UPLOADING', 'DELETED'] } },
+        { $set: { status: 'DELETED', cleanupStatus: 'PENDING', cleanupNextAttemptAt: due,
+          ...(remote && remote.publicId !== pending.publicId ? { cleanupAlternatePublicId: remote.publicId } : {}) },
+          $unset: { cleanupLeaseUntil: '', cleanupOwner: '' },
+          ...(remote ? { $inc: { cleanupFence: 1 } } : {}) }
+      );
+      if (marked?.matchedCount === 1 && remote) await processMediaCleanup({ ...context, assetId: pending._id });
+    } catch (cleanupError) {
+      logger.error('media.upload_compensation_deferred', { assetId: String(pending._id), code: cleanupError?.code ?? 'CLEANUP_FAILED' });
+    }
     throw error;
   }
 }

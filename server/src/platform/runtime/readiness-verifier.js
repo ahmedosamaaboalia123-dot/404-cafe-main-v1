@@ -40,6 +40,13 @@ export const CRITICAL_INDEX_SPECS = Object.freeze([
     key: { status: 1, priority: -1, nextAttemptAt: 1, leaseUntil: 1 }
   },
   {
+    collection: 'mediaassets',
+    label: 'media_operation_unique',
+    key: { operationRequestId: 1 },
+    unique: true,
+    expectedPartialFilter: { operationRequestId: { $type: 'objectId' } }
+  },
+  {
     collection: 'jobleases',
     label: 'job_lease_name_unique',
     key: { name: 1 },
