@@ -40,10 +40,10 @@ categorySchema.index(
   { normalizedName: 1 },
   { unique: true, partialFilterExpression: { isDeleted: false } }
 );
-// PRD-D09: Idempotency sparse index
+// PRD-D09: Idempotency partial index
 categorySchema.index(
   { operationRequestId: 1 },
-  { sparse: true, partialFilterExpression: { operationRequestId: { $type: 'string' } } }
+  { partialFilterExpression: { operationRequestId: { $type: 'string' } } }
 );
 
 const productSchema = new mongoose.Schema(
@@ -101,21 +101,21 @@ productSchema.index(
   { unique: true, partialFilterExpression: { isDeleted: false } }
 );
 productSchema.index({ normalizedName: 1, _id: 1 });
-// PRD-D09: Idempotency sparse index
+// PRD-D09: Idempotency partial index
 productSchema.index(
   { operationRequestId: 1 },
-  { sparse: true, partialFilterExpression: { operationRequestId: { $type: 'string' } } }
+  { partialFilterExpression: { operationRequestId: { $type: 'string' } } }
 );
 // PRD-D18: Chronological indexes for product scheduling and ordering
 productSchema.index({ status: 1, isDeleted: 1, createdAt: -1 });
 productSchema.index({ categoryId: 1, status: 1, isDeleted: 1, createdAt: -1 });
 productSchema.index(
   { barcode: 1 },
-  { sparse: true, partialFilterExpression: { isDeleted: false } }
+  { partialFilterExpression: { isDeleted: false, barcode: { $exists: true } } }
 );
 productSchema.index(
   { sku: 1 },
-  { sparse: true, partialFilterExpression: { isDeleted: false } }
+  { partialFilterExpression: { isDeleted: false, sku: { $exists: true } } }
 );
 
 const typeSchema = new mongoose.Schema(
@@ -136,10 +136,10 @@ typeSchema.index(
   { unique: true, partialFilterExpression: { isDeleted: false } }
 );
 typeSchema.index({ productId: 1, isActive: 1, sortOrder: 1 });
-// PRD-D09: Idempotency sparse index
+// PRD-D09: Idempotency partial index
 typeSchema.index(
   { operationRequestId: 1 },
-  { sparse: true, partialFilterExpression: { operationRequestId: { $type: 'string' } } }
+  { partialFilterExpression: { operationRequestId: { $type: 'string' } } }
 );
 
 const sizeSchema = new mongoose.Schema(
@@ -184,21 +184,21 @@ sizeSchema.index({ productId: 1, typeId: 1, isActive: 1, sortOrder: 1 });
 // PRD-D08: Covered compound sorting index for catalog queries preventing memory spill
 sizeSchema.index({ productId: 1, typeId: 1, isActive: 1, isDeleted: 1, sortOrder: 1, _id: 1 });
 sizeSchema.index({ productId: 1, isActive: 1, isDeleted: 1, sortOrder: 1, _id: 1 });
-// PRD-D09: Idempotency sparse index
+// PRD-D09: Idempotency partial index
 sizeSchema.index(
   { operationRequestId: 1 },
-  { sparse: true, partialFilterExpression: { operationRequestId: { $type: 'string' } } }
+  { partialFilterExpression: { operationRequestId: { $type: 'string' } } }
 );
 // PRD-D18: Chronological index
 sizeSchema.index({ productId: 1, isDeleted: 1, createdAt: -1 });
-// PRD-D07: Sparse + partial indexes on barcode and sku
+// PRD-D07: Partial indexes on present barcodes and SKUs
 sizeSchema.index(
   { barcode: 1 },
-  { sparse: true, partialFilterExpression: { isDeleted: false } }
+  { partialFilterExpression: { isDeleted: false, barcode: { $exists: true } } }
 );
 sizeSchema.index(
   { sku: 1 },
-  { sparse: true, partialFilterExpression: { isDeleted: false } }
+  { partialFilterExpression: { isDeleted: false, sku: { $exists: true } } }
 );
 
 const ingredientSchema = new mongoose.Schema(
@@ -285,10 +285,10 @@ addonSchema.index(
 );
 addonSchema.index({ productId: 1, isActive: 1, sortOrder: 1 });
 addonSchema.index({ scope: 1, categoryId: 1, isActive: 1, sortOrder: 1 });
-// PRD-D09: Idempotency sparse index
+// PRD-D09: Idempotency partial index
 addonSchema.index(
   { operationRequestId: 1 },
-  { sparse: true, partialFilterExpression: { operationRequestId: { $type: 'string' } } }
+  { partialFilterExpression: { operationRequestId: { $type: 'string' } } }
 );
 // PRD-D18: Chronological index
 addonSchema.index({ scope: 1, isDeleted: 1, createdAt: -1 });

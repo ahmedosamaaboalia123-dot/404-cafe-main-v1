@@ -57,6 +57,10 @@ describe('index drift gate', () => {
       )
     ).toBe(true);
   });
+  it('does not define MongoDB-incompatible sparse plus partial indexes', () => {
+    const invalid = readModelIndexes().filter(({ options }) => options.sparse && options.partialFilterExpression);
+    expect(invalid).toEqual([]);
+  });
   it('flags missing indexes and ignores the _id index', () => {
     const manifest = [
       { collection: 'orders', keys: { orderNumber: 1 }, options: { unique: true } },
