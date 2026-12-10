@@ -34,3 +34,14 @@ Added capability-based checkout status (original phone + UUID v4 key, fixed scop
 ### Verification of checkout continuation
 
 Run https://github.com/ahmedosamaaboalia123-dot/404-cafe-main-v1/actions/runs/48570087581: 688 ordinary backend tests, 14 explicit replica-set tests, 8 G03 frontend tests, 245 total frontend passes, 37 baseline frontend failures, 618 baseline backend lint errors. Frontend lint, contract, build passed. Added order-action status endpoint with current order action credential guard, restricted scope and no payload return; tracking UI can verify and acknowledge pending actions. Final verification pending for this follow-up.
+
+## Continuation verification (2026-12-10)
+
+Revision 5c55d643c983473add84ed7301e1f3972c17565d; https://github.com/ahmedosamaaboalia123-dot/404-cafe-main-v1/actions/runs/48571124119
+
+- Backend 689 passed, 14 live tests skipped in ordinary suite and all 14 passed in explicit replica-set steps (703 distinct backend tests).
+- G01/G02 targeted regressions 87 passed; G03 checkout and public action recovery 4 backend tests passed.
+- Frontend 247 passed, 37 failed, exact same failure names as original main baseline (237 passed, 37 failed); G03 identity 8 tests and public action API 1 test passed, as well as the customer action UI regression suite. Two intermediate component tests had expected the obsolete component-generated key argument; updated to test the actual API ownership and outbound key persistence without weakening behavioral assertions.
+- Frontend lint, contract and production build passed. Backend lint remains 618 existing errors (original main baseline 621).
+
+Verified within implemented scope, not fully closed. Public checkout and customer order actions can now be inspected without replaying sensitive tokens or reissuing mutations. The existing guest table gateway still generates new keys for direct calls; delivery commands lack backend idempotent handlers; other legacy direct callers require exhaustive audit. The same server actor/scope/key deduplicates across browsers, but separately generated intents on unrelated browsers cannot be safely inferred equivalent. Principal-wide Web Locks only apply within supporting browser profiles, not across devices or browsers lacking Web Locks. Full coverage requires explicit shared workflow intent identity and a cross-device coordination contract, and review of unprotected server endpoints. No production deployment or main merge.
