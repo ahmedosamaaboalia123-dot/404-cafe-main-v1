@@ -15,6 +15,8 @@ import { cloudinaryConfig, destroyCloudinaryImage, isCloudinaryReady, uploadClou
 import { MediaAsset } from './media.models.js';
 
 const MAX_BYTES = 2 * 1024 * 1024;
+export const MAX_MEDIA_CLEANUP_ATTEMPTS = 8;
+const CLEANUP_LEASE_MS = 5 * 60000;
 const ALLOWED = [
   { mime: 'image/jpeg', extension: '.jpg', magic: [0xff, 0xd8, 0xff] },
   { mime: 'image/png', extension: '.png', magic: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] },
@@ -123,7 +125,7 @@ export async function uploadAsset(file, input = {}, context = {}) {
         { $set: { status: 'DELETED', cleanupStatus: 'PENDING', cleanupNextAttemptAt: due,
           ...(remote && remote.publicId !== pending.publicId ? { cleanupAlternatePublicId: remote.publicId } : {}) },
           $unset: { cleanupLeaseUntil: '', cleanupOwner: '' },
-          ...(remote ? { $inc: { cleanupFence: 1 } } : {}) }
+          $inc: { cleanupFence: 1 } }
       );
       if (marked?.matchedCount === 1 && remote) await processMediaCleanup({ ...context, assetId: pending._id });
     } catch (cleanupError) {
@@ -169,7 +171,7 @@ async function markAssetForDeletion(assetId, input, context, unusedOnly) {
     const scope = { ...context, ...tx };
     const models = context.mediaModels ?? { MediaAsset };
     const asset = await models.MediaAsset.findOne({ _id: assetId, ...(unusedOnly ? {} : { version: input.expectedVersion }) }).session(tx.session);
-    if (!asset || asset.status === 'DELETED') {
+    if (!asset || !['READY', 'QUARANTINED'].includes(asset.status)) {
       if (unusedOnly) return null;
       throw new ApiError({ code: 'ASSET_VERSION_CONFLICT', status: 409, messageAr: 'الصورة غير موجودة أو تغيرت' });
     }
@@ -182,6 +184,7 @@ async function markAssetForDeletion(assetId, input, context, unusedOnly) {
     asset.deletedAt = context.now ?? new Date();
     asset.deleteReason = input.reason ?? (unusedOnly ? 'image-replaced' : 'admin-delete');
     asset.cleanupStatus = 'PENDING';
+    asset.cleanupAttempts = 0;
     asset.cleanupNextAttemptAt = context.now ?? new Date();
     await asset.save({ session: tx.session });
     await recordMedia(unusedOnly ? 'MEDIA_RELEASED' : 'MEDIA_DELETED', asset, scope);
@@ -192,48 +195,141 @@ async function markAssetForDeletion(assetId, input, context, unusedOnly) {
 export async function deleteAsset(assetId, input, context = {}) {
   input = validateService(z.object({ expectedVersion: z.number().int().min(0), reason: z.string().trim().max(500).optional() }).strict(), input);
   const asset = await markAssetForDeletion(assetId, input, context, false);
-  if (!context.session) await processMediaCleanup({ ...context, assetId }).catch((error) => logger.warn('media.cleanup-deferred', { code: error?.code ?? 'UNKNOWN' }));
+  if (!context.session && !getRequestContext().session) await processMediaCleanup({ ...context, assetId }).catch((error) => logger.warn('media.cleanup-deferred', { code: error?.code ?? 'UNKNOWN' }));
   return asset;
 }
 
 export async function releaseUnusedAsset(assetId, context = {}) {
   if (!assetId) return null;
   const asset = await markAssetForDeletion(assetId, {}, context, true);
-  if (asset && !context.session) await processMediaCleanup({ ...context, assetId }).catch((error) => logger.warn('media.cleanup-deferred', { code: error?.code ?? 'UNKNOWN' }));
+  if (asset && !context.session && !getRequestContext().session) await processMediaCleanup({ ...context, assetId }).catch((error) => logger.warn('media.cleanup-deferred', { code: error?.code ?? 'UNKNOWN' }));
   return asset;
 }
 
+// A cleanup result is meaningful only if the exact unexpired claim still owns
+// the database row. Provider deletes are idempotent; database failures are not success.
+function cleanupClock(context) { return context.now ?? new Date(); }
+
+function cleanupOwnership(asset, owner, context) {
+  return {
+    _id: asset._id, status: 'DELETED', cleanupStatus: 'PENDING',
+    cleanupOwner: owner, cleanupFence: asset.cleanupFence,
+    cleanupLeaseUntil: { $gt: cleanupClock(context) }
+  };
+}
+
+function cleanupWriteConfirmed(result) {
+  return result?.acknowledged !== false && result?.matchedCount === 1 && result?.modifiedCount === 1;
+}
+
 export async function processMediaCleanup(context = {}) {
-  if (context.session) throw new Error('Media cleanup must run after commit');
+  if (context.session || getRequestContext().session) throw new Error('Media cleanup must run after commit');
   const model = context.mediaModels?.MediaAsset ?? MediaAsset;
-  const now = context.now ?? new Date();
-  let processed = 0, failed = 0;
+  const result = { processed: 0, failed: 0, exhausted: 0, ownershipLost: 0 };
   for (let index = 0; index < (context.assetId ? 1 : 10); index += 1) {
     if (context.signal?.aborted) break;
     context.jobLease?.assertOwned();
-    const asset = await model.findOneAndUpdate({
+    const now = cleanupClock(context);
+    const eligible = {
       ...(context.assetId ? { _id: context.assetId } : {}),
-      status: { $in: ['DELETED', 'UPLOADING'] }, cleanupStatus: 'PENDING', cleanupNextAttemptAt: { $lte: now },
-      $or: [{ cleanupLeaseUntil: { $exists: false } }, { cleanupLeaseUntil: { $lte: now } }],
-    }, { $set: { status: 'DELETED', cleanupLeaseUntil: new Date(now.getTime() + 5 * 60000) }, $inc: { cleanupAttempts: 1 } }, { new: true, sort: { cleanupNextAttemptAt: 1, _id: 1 } });
+      status: { $in: ['DELETED', 'UPLOADING'] },
+      cleanupStatus: 'PENDING', cleanupNextAttemptAt: { $lte: now },
+      $or: [{ cleanupLeaseUntil: null }, { cleanupLeaseUntil: { $lte: now } }]
+    };
+    // A crashed final attempt is terminalized without another remote call.
+    const exhausted = await model.findOneAndUpdate({
+      ...eligible, cleanupAttempts: { $gte: MAX_MEDIA_CLEANUP_ATTEMPTS }
+    }, {
+      $set: { status: 'DELETED', cleanupStatus: 'FAILED', cleanupErrorCode: 'CLEANUP_ATTEMPTS_EXHAUSTED' },
+      $unset: { cleanupLeaseUntil: '', cleanupOwner: '', cleanupNextAttemptAt: '' }
+    }, { new: true, sort: { cleanupNextAttemptAt: 1, _id: 1 } });
+    if (exhausted) {
+      result.exhausted += 1;
+      result.failed += 1;
+      logger.error('media.cleanup_exhausted', { assetId: String(exhausted._id), attempts: exhausted.cleanupAttempts });
+      continue;
+    }
+    const owner = randomUUID();
+    const asset = await model.findOneAndUpdate({
+      ...eligible,
+      $and: [{ $or: [{ cleanupAttempts: { $lt: MAX_MEDIA_CLEANUP_ATTEMPTS } }, { cleanupAttempts: { $exists: false } }] }]
+    }, {
+      $set: { status: 'DELETED', cleanupOwner: owner, cleanupLeaseUntil: new Date(now.getTime() + CLEANUP_LEASE_MS) },
+      $inc: { cleanupAttempts: 1, cleanupFence: 1 }
+    }, { new: true, sort: { cleanupNextAttemptAt: 1, _id: 1 } });
     if (!asset) break;
+    if (asset.cleanupOwner !== owner || !Number.isSafeInteger(asset.cleanupFence) || !Number.isSafeInteger(asset.cleanupAttempts) || asset.cleanupAttempts < 1 || asset.cleanupAttempts > MAX_MEDIA_CLEANUP_ATTEMPTS) {
+      result.ownershipLost += 1;
+      result.failed += 1;
+      logger.error('media.cleanup_invalid_claim', { assetId: String(asset._id) });
+      continue;
+    }
+    const owned = () => cleanupOwnership(asset, owner, context);
+    const assertOwned = async () => {
+      context.jobLease?.assertOwned();
+      // Refresh the lease via a fenced write before each provider operation.
+      const renewed = await model.updateOne(owned(), {
+        $set: { cleanupLeaseUntil: new Date(cleanupClock(context).getTime() + CLEANUP_LEASE_MS) }
+      });
+      if (renewed?.acknowledged === false || renewed?.matchedCount !== 1) {
+        throw Object.assign(new Error('Media cleanup ownership lost'), { code: 'CLEANUP_OWNERSHIP_LOST' });
+      }
+    };
+    let failure = null;
     try {
-      if (asset.publicId) {
-        const result = await destroyCloudinaryImage(asset.publicId, context);
-        if (!['ok', 'not found'].includes(result?.result)) throw new Error('REMOTE_CLEANUP_UNCONFIRMED');
-      }
-      if (asset.provider === 'LOCAL' && asset.storageKey) {
+      if (asset.provider === 'CLOUDINARY') {
+        const targets = [...new Set([asset.publicId, asset.cleanupAlternatePublicId].filter(Boolean))];
+        if (!targets.length) throw Object.assign(new Error('Missing remote public ID'), { code: 'CLEANUP_PUBLIC_ID_MISSING' });
+        for (const target of targets) {
+          await assertOwned();
+          const remote = await destroyCloudinaryImage(target, context);
+          if (!['ok', 'not found'].includes(remote?.result)) throw Object.assign(new Error('Remote cleanup unconfirmed'), { code: 'REMOTE_CLEANUP_UNCONFIRMED' });
+        }
+      } else if (asset.provider === 'LOCAL' && asset.storageKey) {
+        await assertOwned();
         const directory = mediaConfig(context).storageDir, target = resolve(directory, asset.storageKey), offset = relative(directory, target);
-        if (!offset || offset.startsWith('..') || isAbsolute(offset)) throw new Error('MEDIA_PATH_OUTSIDE_STORAGE');
-        await unlink(target).catch((error) => { if (error.code !== 'ENOENT') throw error; });
+        if (!offset || offset.startsWith('..') || isAbsolute(offset)) throw Object.assign(new Error('Media path outside storage'), { code: 'MEDIA_PATH_OUTSIDE_STORAGE' });
+        await unlink(target).catch(error => { if (error.code !== 'ENOENT') throw error; });
+      } else {
+        throw Object.assign(new Error('Missing cleanup coordinates'), { code: 'CLEANUP_TARGET_MISSING' });
       }
-      await model.updateOne({ _id: asset._id, cleanupLeaseUntil: asset.cleanupLeaseUntil }, { $set: { cleanupStatus: 'DONE' }, $unset: { cleanupLeaseUntil: '', cleanupErrorCode: '', cleanupNextAttemptAt: '' } });
-      processed += 1;
+    } catch (error) { failure = error; }
+    if (failure?.code === 'CLEANUP_OWNERSHIP_LOST' || failure?.code === 'JOB_LEASE_LOST') {
+      result.failed += 1;
+      result.ownershipLost += 1;
+      continue;
+    }
+    const terminal = Boolean(failure && (asset.cleanupAttempts >= MAX_MEDIA_CLEANUP_ATTEMPTS ||
+      ['CLEANUP_PUBLIC_ID_MISSING', 'CLEANUP_TARGET_MISSING', 'MEDIA_PATH_OUTSIDE_STORAGE'].includes(failure.code)));
+    const delay = Math.min(24 * 60, 2 ** asset.cleanupAttempts) * 60000;
+    const update = failure
+      ? {
+          $set: { cleanupStatus: terminal ? 'FAILED' : 'PENDING', cleanupErrorCode: failure.code ?? 'CLEANUP_FAILED',
+            ...(!terminal ? { cleanupNextAttemptAt: new Date(cleanupClock(context).getTime() + delay) } : {}) },
+          $unset: { cleanupLeaseUntil: '', cleanupOwner: '', ...(terminal ? { cleanupNextAttemptAt: '' } : {}) }
+        }
+      : { $set: { cleanupStatus: 'DONE' }, $unset: { cleanupLeaseUntil: '', cleanupOwner: '', cleanupErrorCode: '', cleanupNextAttemptAt: '' } };
+    try {
+      context.jobLease?.assertOwned();
+      const persisted = await model.updateOne(owned(), update);
+      if (!cleanupWriteConfirmed(persisted)) {
+        result.failed += 1;
+        result.ownershipLost += 1;
+        logger.warn('media.cleanup_state_not_confirmed', { assetId: String(asset._id) });
+        continue;
+      }
+      if (failure) {
+        result.failed += 1;
+        if (terminal) {
+          result.exhausted += 1;
+          logger.error('media.cleanup_exhausted', { assetId: String(asset._id), code: failure.code ?? 'CLEANUP_FAILED', attempts: asset.cleanupAttempts });
+        }
+      } else result.processed += 1;
     } catch (error) {
-      failed += 1;
-      const delay = Math.min(24 * 60, 2 ** Math.min(asset.cleanupAttempts ?? 1, 10)) * 60000;
-      await model.updateOne({ _id: asset._id, cleanupLeaseUntil: asset.cleanupLeaseUntil }, { $set: { cleanupErrorCode: error.code ?? 'CLEANUP_FAILED', cleanupNextAttemptAt: new Date(now.getTime() + delay) }, $unset: { cleanupLeaseUntil: '' } });
+      // Leave the durable lease to expire and retry; never claim success on an unknown write.
+      result.failed += 1;
+      logger.error('media.cleanup_state_write_failed', { assetId: String(asset._id), code: error?.code ?? 'CLEANUP_FAILED' });
     }
   }
-  return { processed, failed };
+  return result;
 }

@@ -338,10 +338,10 @@ describe('media assets', () => {
       cloudinaryPort: cloud,
       mediaModels: {
         MediaAsset: {
-          findOneAndUpdate: async () => ({ ...asset, status: 'DELETED', cleanupStatus: 'PENDING', cleanupAttempts: 0 }),
+          findOneAndUpdate: async (filter, update) => filter.cleanupAttempts?.$gte ? null : ({ ...asset, ...update.$set, cleanupAttempts: 1, cleanupFence: 1 }),
           updateOne: async (filter, update) => {
             updated.push(update);
-            return {};
+            return { acknowledged: true, matchedCount: 1, modifiedCount: 1 };
           }
         }
       }
@@ -383,13 +383,13 @@ describe('media assets', () => {
       cloudinaryPort: cloud,
       mediaModels: {
         MediaAsset: {
-          findOneAndUpdate: async () => ({ ...asset, cleanupAttempts: 0 }),
-          updateOne: async () => ({})
+          findOneAndUpdate: async (filter, update) => filter.cleanupAttempts?.$gte ? null : ({ ...asset, ...update.$set, cleanupAttempts: 1, cleanupFence: 1 }),
+          updateOne: async () => ({ acknowledged: true, matchedCount: 1, modifiedCount: 1 })
         }
       }
     });
     expect(cloud.uploader.destroy).not.toHaveBeenCalled();
-    expect(result).toMatchObject({ processed: 1, failed: 0 });
+    expect(result).toMatchObject({ processed: 0, failed: 1, exhausted: 1 });
   });
   it('releases a replaced image only when nothing references it', async () => {
     const cloud = fakeCloudinary();
