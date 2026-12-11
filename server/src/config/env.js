@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import { isIP } from 'node:net';
 import { z } from 'zod';
 
 const booleanString = z.enum(['true', 'false']).transform((value) => value === 'true');
@@ -21,6 +22,17 @@ const corsOrigins = z
         });
     }
   });
+export function parseTrustedProxies(value = '') {
+  const entries=String(value).split(',').map(x=>x.trim()).filter(Boolean);
+  for(const entry of entries){
+    const [address,prefix,...extra]=entry.split('/');
+    const version=isIP(address);
+    if(!version||extra.length||(prefix!==undefined&&(!/^\d+$/.test(prefix)||Number(prefix)<1||Number(prefix)>(version===4?32:128)))){
+      throw new Error('HTTP_TRUSTED_PROXIES must contain explicit IP addresses or nonzero CIDR ranges');
+    }
+  }
+  return [...new Set(entries)];
+}
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().min(1).max(65535).default(5000),
@@ -33,6 +45,7 @@ const envSchema = z.object({
   HTTP_REQUEST_TIMEOUT_MS: z.coerce.number().int().min(500).max(60000).default(15000),
   HTTP_SHUTDOWN_GRACE_MS: z.coerce.number().int().min(1000).max(60000).default(10000),
   CORS_ORIGINS: corsOrigins,
+  HTTP_TRUSTED_PROXIES: z.string().default(''),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   BUSINESS_TIMEZONE: z.string().default('Africa/Cairo'),
   BUSINESS_CURRENCY: z.string().length(3).default('EGP'),
@@ -120,6 +133,7 @@ export function loadEnv(source = process.env) {
       connectTimeoutMs: result.data.MONGODB_CONNECT_TIMEOUT_MS
     }),
     http: Object.freeze({
+      trustedProxies: Object.freeze(parseTrustedProxies(result.data.HTTP_TRUSTED_PROXIES)),
       requestTimeoutMs: result.data.HTTP_REQUEST_TIMEOUT_MS,
       shutdownGraceMs: result.data.HTTP_SHUTDOWN_GRACE_MS,
       corsOrigins: result.data.CORS_ORIGINS.split(',')

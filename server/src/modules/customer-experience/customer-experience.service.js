@@ -164,7 +164,8 @@ export async function lookupPublicOrder(input, context = {}) {
     phoneDigits.startsWith('20') ? `0${phoneDigits.slice(2)}` : null,
     phoneDigits.startsWith('20') ? `+${phoneDigits}` : null
   ].filter(Boolean))];
-  limiter.check(`${context.clientIp ?? 'unknown'}:${input.orderNumber ?? normalizedPhone}`);
+  // Count every lookup by trusted client IP, not by attacker-selected order/phone.
+  await limiter.check(context.clientIp ?? 'unknown');
   const query = { customerPhone: { $in: phoneCandidates } };
   if (input.orderNumber)
     query.$or = [{ orderNumber: input.orderNumber }, { publicOrderNumber: input.orderNumber }];

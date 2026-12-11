@@ -1,4 +1,5 @@
 import { ApiError } from '../../platform/http/api-error.js';
+import { createDurableRateLimiter } from '../../platform/http/durable-rate-limit.js';
 import { hashToken } from '../../shared/utils/hash-token.js';
 import { Order } from '../orders/order.models.js';
 import { CustomerAccessSession, CustomerOrderCredential } from './customer-experience.models.js';
@@ -127,30 +128,8 @@ export function createPublicGuards(d = {}) {
   };
 }
 
-export function createLookupRateLimiter({
-  limit = 10,
-  windowMs = 10 * 60 * 1000,
-  now = () => new Date()
-} = {}) {
-  const buckets = new Map();
-  return {
-    check(key) {
-      const at = now().getTime();
-      const bucket = buckets.get(key);
-      if (!bucket || at >= bucket.resetAt) {
-        buckets.set(key, { count: 1, resetAt: at + windowMs });
-        return;
-      }
-      bucket.count += 1;
-      if (bucket.count > limit)
-        throw new ApiError({
-          code: 'LOOKUP_RATE_LIMITED',
-          status: 429,
-          messageAr: 'محاولات كثيرة، حاول بعد قليل',
-          retryable: true
-        });
-    }
-  };
+export function createLookupRateLimiter(options = {}) {
+  return createDurableRateLimiter({ ...options, scope: 'public-lookup' });
 }
-
 export const lookupRateLimiter = createLookupRateLimiter();
+export const checkoutStatusRateLimiter = createDurableRateLimiter({ scope: 'checkout-status' });

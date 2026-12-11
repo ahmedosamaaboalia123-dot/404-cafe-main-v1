@@ -15,6 +15,8 @@ import { createBackupRouter } from './platform/backup/backup.routes.js';
 export function createApp({ config, healthProbe, buildInfo, authDependencies, lifecycle = null }) {
   const app = express();
   app.disable('x-powered-by');
+  // Never trust forwarded addresses by default or by hop count.
+  app.set('trust proxy', config.http.trustedProxies?.length ? config.http.trustedProxies : false);
   // DEP-04: Strict production security headers via Helmet
   app.use(
     helmet({

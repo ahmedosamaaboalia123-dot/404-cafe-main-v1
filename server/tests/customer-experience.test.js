@@ -2,7 +2,6 @@ import mongoose from 'mongoose';
 import { describe, expect, it, vi } from 'vitest';
 import { checkoutBody } from '../src/modules/customer-experience/customer-experience.validation.js';
 import {
-  createLookupRateLimiter,
   resolveActionCredential,
   resolveReadCredential
 } from '../src/modules/customer-experience/customer-experience.middleware.js';
@@ -20,6 +19,8 @@ import { getPublicTracking } from '../src/modules/customer-experience/customer-e
 import { hashToken } from '../src/shared/utils/hash-token.js';
 import { toDecimal128 } from '../src/platform/database/decimal.js';
 
+// Explicit unit-only limiter; the production implementation is tested against MongoDB.
+const unitLimiter = (max = 100) => { let count = 0; return { check: async () => { if (++count > max) throw Object.assign(new Error('limited'), { code: 'LOOKUP_RATE_LIMITED' }); } }; };
 const id = () => new mongoose.Types.ObjectId(),
   chain = (value) => ({ session: async () => value });
 const infrastructure = () => ({
@@ -153,7 +154,7 @@ describe('public customer web', () => {
         })
       }
     };
-    const limiter = createLookupRateLimiter({ limit: 2, windowMs: 600000 });
+    const limiter = unitLimiter(2);
     const context = { ...infrastructure(), publicOrderModels: models, lookupLimiter: limiter };
     const first = await lookupPublicOrder(
       { orderNumber: 'ORD-00000007', phone: '01001234567' },
@@ -177,7 +178,7 @@ describe('public customer web', () => {
     await expect(
       lookupPublicOrder(
         { orderNumber: 'ORD-00000007', phone: '01112223333' },
-        { ...infrastructure(), publicOrderModels: models }
+        { ...infrastructure(), publicOrderModels: models, lookupLimiter: unitLimiter() }
       )
     ).rejects.toMatchObject({ code: 'ORDER_NOT_FOUND' });
   });
@@ -197,6 +198,7 @@ describe('public customer web', () => {
       { phone: '+20 100 123 4567' },
       {
         ...infrastructure(),
+        lookupLimiter: unitLimiter(),
         publicOrderModels: {
           Order: { findOne },
           OrderItem: { find: () => ({ lean: async () => [] }) }

@@ -6,7 +6,7 @@ import { idempotentAsyncHandler } from '../../platform/http/idempotent-handler.j
 import { validate } from '../../platform/http/validate.middleware.js';
 import { sendSuccess } from '../../platform/http/response.js';
 import { inspectCheckoutRecovery, inspectPublicOrderAction } from './checkout-recovery.js';
-import { lookupRateLimiter, createPublicGuards } from './customer-experience.middleware.js';
+import { checkoutStatusRateLimiter, createPublicGuards } from './customer-experience.middleware.js';
 import { createCustomerExperienceController } from './customer-experience.controller.js';
 import {
   accessSessionBody,
@@ -37,7 +37,7 @@ export function createCustomerExperienceRouter(d) {
   r.post('/public-orders/checkout-status',
     validate({ body: checkoutRecoveryBody }),
     asyncHandler(async (req, res) => {
-      lookupRateLimiter.check('checkout-status:' + (req.ip ?? 'unknown'));
+      await (d.serviceContext?.checkoutStatusLimiter ?? checkoutStatusRateLimiter).check(req.ip ?? 'unknown');
       res.set('Cache-Control', 'no-store');
       return sendSuccess(res, await inspectCheckoutRecovery(req.validated.body, d.serviceContext));
     })

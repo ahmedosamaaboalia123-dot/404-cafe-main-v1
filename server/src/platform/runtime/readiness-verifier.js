@@ -7,6 +7,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const DEFAULT_MIGRATIONS_DIR = join(here, '..', '..', 'migrations');
 
 export const CRITICAL_INDEX_SPECS = Object.freeze([
+  { collection: 'securityratebuckets', label: 'security_rate_bucket_expiry', key: { expiresAt: 1 }, expireAfterSeconds: 0 },
   {
     collection: 'operationrequests',
     label: 'operation_identity_unique',
