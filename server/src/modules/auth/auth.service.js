@@ -494,17 +494,19 @@ export async function logout({ refreshToken, allSessions = false }, context = {}
       const scope = { ...context, ...tx };
       const models = context.models ?? defaults;
       const current = await models.AuthSession.findOne({
-        refreshTokenHash: hashToken(refreshToken),
-        revokedAt: null
+        refreshTokenHash: hashToken(refreshToken)
       })
         .select('+refreshTokenHash')
         .session(tx.session);
 
-      if (!current) return { revoked: true };
-
-      const filter = allSessions
+      if (!current || current.expiresAt <= new Date() || (current.revokedAt && (current.revokeReason !== 'ROTATED' || !current.familyId))) return { revoked: true };
+      // An old rotated token may terminate its own family, but cannot use
+      // allSessions to revoke independent logins.
+      const filter = allSessions && !current.revokedAt
         ? { employeeId: current.employeeId, revokedAt: null }
-        : { _id: current._id, revokedAt: null };
+        : current.familyId
+          ? { employeeId: current.employeeId, deviceId: current.deviceId, familyId: current.familyId, revokedAt: null }
+          : { _id: current._id, revokedAt: null };
 
       await models.AuthSession.updateMany(
         filter,

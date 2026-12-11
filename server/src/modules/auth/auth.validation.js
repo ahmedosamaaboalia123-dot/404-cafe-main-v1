@@ -15,8 +15,8 @@ export const loginBody = z
   })
   .strict();
 
-export const refreshBody = z.object({ refreshToken: z.string().min(32).max(256) }).strict();
+export const refreshBody = z.object({ refreshToken: z.string().min(32).max(256).optional() }).strict();
 
 export const logoutBody = z
-  .object({ refreshToken: z.string().min(32).max(256), allSessions: z.boolean().default(false) })
+  .object({ refreshToken: z.string().min(32).max(256).optional(), allSessions: z.boolean().default(false) })
   .strict();

@@ -29,7 +29,11 @@ export function createApp({ config, healthProbe, buildInfo, authDependencies, li
       noSniff: true
     })
   );
-  app.use(cors({ origin: config.http.corsOrigins, credentials: false, maxAge: 600 }));
+  app.use(cors((req, callback) => callback(null, {
+    origin: config.http.corsOrigins,
+    credentials: req.path === config.apiBasePath + '/auth/login' || req.path === config.apiBasePath + '/auth/refresh' || req.path === config.apiBasePath + '/auth/logout',
+    maxAge: 600
+  })));
   app.use((req, res, next) => {
     const path = req.path;
     const isApiRequest = path === config.apiBasePath || path.startsWith(`${config.apiBasePath}/`);

@@ -56,6 +56,7 @@ const envSchema = z.object({
   OUTBOX_RETRY_MAX_MS: z.coerce.number().int().min(100).max(86400000).default(300000),
   OUTBOX_RETRY_JITTER_MS: z.coerce.number().int().min(0).max(86400000).default(1000),
   AUTH_ACCESS_SECRET: z.string().min(32).default('development-access-secret-change-me-32'),
+  AUTH_COOKIE_SAME_SITE: z.enum(['lax', 'strict', 'none']).default('lax'),
   AUTH_ACCESS_KEY_ID: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).default('2026-v1'),
   AUTH_PREVIOUS_ACCESS_KEY_ID: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).optional(),
   AUTH_PREVIOUS_ACCESS_SECRET: z.string().min(32).optional(),
@@ -75,6 +76,7 @@ export function loadEnv(source = process.env) {
       result.data.OUTBOX_RETRY_JITTER_MS > result.data.OUTBOX_RETRY_MAX_MS) {
     throw new Error('Invalid environment configuration: outbox retry cap must cover base delay and jitter');
   }
+  if (result.data.AUTH_COOKIE_SAME_SITE === 'none' && result.data.NODE_ENV !== 'production') throw new Error('AUTH_COOKIE_SAME_SITE=none requires production HTTPS');
   const rotation = [result.data.AUTH_PREVIOUS_ACCESS_KEY_ID, result.data.AUTH_PREVIOUS_ACCESS_SECRET, result.data.AUTH_PREVIOUS_ACCESS_UNTIL];
   if (rotation.some(Boolean) && (!rotation.every(Boolean) ||
       rotation[0] === result.data.AUTH_ACCESS_KEY_ID ||
@@ -152,6 +154,7 @@ export function loadEnv(source = process.env) {
     auth: Object.freeze({
       accessSecret: result.data.AUTH_ACCESS_SECRET,
       accessKeyId: result.data.AUTH_ACCESS_KEY_ID,
+      cookieSameSite: result.data.AUTH_COOKIE_SAME_SITE,
       previousAccessKeyId: result.data.AUTH_PREVIOUS_ACCESS_KEY_ID,
       previousAccessSecret: result.data.AUTH_PREVIOUS_ACCESS_SECRET,
       previousAccessUntil: result.data.AUTH_PREVIOUS_ACCESS_UNTIL ? Date.parse(result.data.AUTH_PREVIOUS_ACCESS_UNTIL) : null,
