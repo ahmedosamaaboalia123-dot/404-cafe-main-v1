@@ -11,7 +11,7 @@ const defaults = { AuthSession, Employee, Permission, Role, RolePermission };
 const EMPLOYEES_PAGE_KEY = 'employees';
 
 function isSystemAdminRole(role) {
-  return role?.name === 'Admin' || role?.isSystem === true || (role?.level ?? 0) >= 100;
+  return role?.name === 'Admin' && role?.isSystem === true;
 }
 
 function assertEmployeesModulePermissionsAreAdminOnly(role, permissions) {
@@ -77,6 +77,7 @@ export async function createRole(input, context = {}) {
   return runInTransaction(
     async (tx) => {
       const models = context.models ?? defaults;
+      if (input.level >= 100 || input.name.trim().toLowerCase() === 'admin') throw new ApiError({ code: 'RESERVED_ADMIN_ROLE', status: 403, messageAr: 'دور المدير محجوز للنظام' });
       const permissions = await resolveCatalog(input.permissionKeys, models, tx.session);
       if (permissions.some((permission) => permission.pageKey === EMPLOYEES_PAGE_KEY))
         throw new ApiError({
@@ -174,6 +175,7 @@ export async function updateRole(roleId, input, context = {}) {
           status: 409,
           messageAr: 'لا يمكن تغيير اسم الدور الأساسي'
         });
+      if ((input.level !== undefined && (role.isSystem ? input.level !== role.level : input.level >= 100)) || (!role.isSystem && input.name?.trim().toLowerCase() === 'admin')) throw new ApiError({ code: 'RESERVED_ADMIN_ROLE', status: 403, messageAr: 'لا يمكن تغيير امتيازات الدور الأساسي' });
       for (const key of ['name', 'level', 'description'])
         if (input[key] !== undefined) role[key] = input[key];
       role.eventSequence = nextEmployeeEventSequence(role);
