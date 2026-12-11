@@ -14,7 +14,7 @@ export function createBrowserSession(storage = globalThis.localStorage) {
   const matches=(id,status="active")=>!!id&&read()?.id===id&&read()?.status===status;
   return {
     marker:()=>bound,current:()=>matches(bound),matches,token:()=>matches(bound)?access:null,
-    begin(){const id=globalThis.crypto?.randomUUID?.();if(!UUID.test(id??""))throw unavailable();access=null;bound=null;write({id,status:"pending"});return id;},
+    begin(){const id=globalThis.crypto?.randomUUID?.();if(!UUID.test(id??""))throw unavailable();const previous=read()?.id;access=null;bound=null;write({id,status:"pending"});if(previous)storage.removeItem(pendingKey(previous));return id;},
     commit(id,token){if(!matches(id,"pending")||typeof token!=="string"||!token)throw sessionChanged();write({id,status:"active"});bound=id;access=token;},
     beginRefresh(id){
       if(!matches(id)||bound!==id||pending(id))throw sessionChanged();
@@ -32,4 +32,10 @@ export function createBrowserSession(storage = globalThis.localStorage) {
   };
 }
 export const browserSession=createBrowserSession();
-export async function withAuthLock(fn){const locks=globalThis.navigator?.locks;return typeof locks?.request==="function"?locks.request("cafe_browser_auth_v1",fn):fn();}
+export async function withAuthLock(fn){
+  const locks=globalThis.navigator?.locks;
+  if(typeof locks?.request!=="function")return fn();
+  let entered=false;
+  try{return await locks.request("cafe_browser_auth_v1",()=>{entered=true;return fn();});}
+  catch(error){if(entered)throw error;return fn();}
+}

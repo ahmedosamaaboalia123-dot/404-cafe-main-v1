@@ -163,6 +163,17 @@ describe("v1 client", () => {
     }finally{if(descriptor)Object.defineProperty(navigator,"locks",descriptor);else delete navigator.locks;}
   });
 
+  it("falls back when Web Locks is exposed but denied before callback",async()=>{
+    const descriptor=Object.getOwnPropertyDescriptor(navigator,"locks");
+    Object.defineProperty(navigator,"locks",{configurable:true,value:{request:async()=>{throw new Error("denied");}}});
+    try{
+      const fake=fakeAxios(ok("fresh")),{storage,session}=activeSession();
+      const api=createV1Client({storage,session,authStore:null,axiosModule:fake.module});
+      await expect(api.refreshAccessTokenOnce()).resolves.toBe("fresh");
+      expect(fake.module.post).toHaveBeenCalledTimes(1);
+    }finally{if(descriptor)Object.defineProperty(navigator,"locks",descriptor);else delete navigator.locks;}
+  });
+
   it("keeps public skipAdminAuth on retry and never attaches employee credentials",async()=>{
     const fake=fakeAxios(),{storage,session}=activeSession();
     createV1Client({storage,session,authStore:null,axiosModule:fake.module});

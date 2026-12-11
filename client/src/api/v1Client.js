@@ -108,7 +108,9 @@ export function createV1Client({
       const latest = session.token();
       if (failedAccessToken && latest && latest !== failedAccessToken) return latest;
       if (session.hasPendingRefresh(marker)) {
-        clearSession(marker,{uncertain:true});
+        // Could be a live refresh in another tab or a crash. Never re-send.
+        // Detach only this tab so a legitimate winner can finish.
+        clearSession(marker,{localOnly:true});
         throw sessionChanged();
       }
       const attempt = session.beginRefresh(marker);

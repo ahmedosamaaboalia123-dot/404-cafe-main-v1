@@ -523,7 +523,7 @@ describe.skipIf(!isSafeTestUri)('Phase 01.1 — Live MongoDB Replica Set Integra
     const actorId = new mongoose.Types.ObjectId();
     const name = 'G08-' + actorId;
     const role = await Role.create({ name, level: 1 });
-    const employee = await Employee.create({ _id: actorId, name, normalizedName: name.toLowerCase(),
+    const employee = await Employee.create({ _id: actorId, name, normalizedName: name,
       employeeCode: name, passwordHash: await hashPassword('g08-test-password'), position: 'Test',
       roleId: role._id, workStart: '09:00', workEnd: '17:00', status: 'ACTIVE', permissionsVersion: 1 });
     const devices = [];

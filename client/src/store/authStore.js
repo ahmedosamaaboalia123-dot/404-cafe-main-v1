@@ -28,6 +28,7 @@ export const useAuthStore = create((set) => ({
   setPendingDevice: (pendingDevice) => set({ pendingDevice }),
   setAuthChecking: (isAuthChecking) => set({ isAuthChecking }),
   clearAuth: () => {
+    if (browserSession.marker()) browserSession.invalidate();
     detachPrincipalOperations();
     return set({ ...emptySession, isAuthChecking: false });
   },
