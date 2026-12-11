@@ -9,7 +9,7 @@ import { CustomerOrderCredential } from '../customer-experience/customer-experie
 import { resolveGuestSession } from '../table-experience/table-experience.middleware.js';
 import { resolveAccessSession } from '../customer-experience/customer-experience.middleware.js';
 import { isRoomAllowed, resolveEventRooms } from './realtime.rooms.js';
-import { mapRealtimePayload } from './realtime.mapper.js';
+import { mapRealtimePayload, projectRealtimeEnvelope } from './realtime.mapper.js';
 
 const SYNC_FETCH_LIMIT = 101;
 const SYNC_PAGE_SIZE = 100;
@@ -92,7 +92,7 @@ function parseRooms(input) {
   return [...new Set(list.filter(room => typeof room === 'string').map((room) => room.trim()).filter(Boolean))].slice(0, MAX_ROOMS);
 }
 
-async function snapshotForRoom(room, context, models) {
+async function snapshotForRoom(room, models) {
   if (room.startsWith('order:')) {
     const orderId = room.slice('order:'.length);
     const orderModel = models.Order ?? Order;
@@ -154,7 +154,7 @@ export async function syncAggregates(input = {}, identity, context = {}) {
     const eventRooms = resolveEventRooms(candidate);
     if (!eventRooms.some((room) => requested.has(room))) continue;
     if (typeof candidate.sequence === 'number' && candidate.sequence <= afterSequence) continue;
-    events.push(mapRealtimePayload(candidate));
+    events.push(projectRealtimeEnvelope(mapRealtimePayload(candidate), identity));
     if (events.length >= SYNC_PAGE_SIZE) break;
   }
   const hasMore = candidates.length >= SYNC_FETCH_LIMIT && events.length >= SYNC_PAGE_SIZE;
@@ -166,7 +166,7 @@ export async function syncAggregates(input = {}, identity, context = {}) {
       !room.startsWith('guest-session:')
     )
       continue;
-    const snapshot = await snapshotForRoom(room, context, models);
+    const snapshot = await snapshotForRoom(room, models);
     if (snapshot) snapshots.push(snapshot);
   }
   return { snapshots, events, hasMore };
