@@ -15,25 +15,30 @@ export function createRoomConnection({ socket, rooms, onEvent, onSnapshot, onErr
   let active = true;
   let syncing = null;
   let lastSequence = 0;
+  let syncCursor = null;
   const catchUp = async () => {
     if (!active || syncing || !roomList.length) return syncing;
     syncing = (async () => {
-      let more = true; let rounds = 0;
-      while (active && more && rounds < 10) {
-        const result = await sync(roomList, lastSequence, syncHeaders);
+      let more = true;
+      while (active && more) {
+        const previousCursor = syncCursor;
+        const result = await sync(roomList, syncCursor ? 0 : lastSequence, syncHeaders, syncCursor);
+        if (result.nextCursor) syncCursor = result.nextCursor;
         result.snapshots?.forEach((snapshot) => onSnapshot?.(snapshot));
         for (const event of result.events || []) {
           const decision = acceptEvent(roomList.join("|"), event);
           if (decision.accepted) { lastSequence = Math.max(lastSequence, Number(event.sequence) || 0); onEvent?.(event); }
         }
-        more = Boolean(result.hasMore); rounds += 1;
+        more = Boolean(result.hasMore && syncCursor && syncCursor !== previousCursor);
       }
     })().finally(() => { syncing = null; });
     return syncing;
   };
   const recover = () => catchUp()?.catch((error) => onError?.(error));
   const handleConnect = () => {
-    socket.emit("subscribe", roomList);
+    socket.emit("subscribe", roomList, (ack) => {
+      if (active && ack?.error) onError?.(new Error(ack.error));
+    });
     void recover();
     onResync?.();
   };
@@ -70,8 +75,8 @@ export function disconnectAdminSocket() { adminSocket?.disconnect(); adminSocket
 
 // The current backend Socket transport authenticates employee tokens. Public clients
 // keep these factories for the planned transport and rely on REST sync as fallback.
-export const createTrackingSocket = (token) => io(resolveSocketUrl(), { auth: { token, trackingReadToken: token }, transports: ["websocket", "polling"] });
-export const createTableSocket = (tableToken) => io(resolveSocketUrl(), { auth: { token: tableToken, tableToken }, transports: ["websocket", "polling"] });
+export const createTrackingSocket = (token) => io(resolveSocketUrl(), { auth: { trackingReadToken: token }, transports: ["websocket", "polling"] });
+export const createTableSocket = (tableToken) => io(resolveSocketUrl(), { auth: { tableToken }, transports: ["websocket", "polling"] });
 
 function replaceScope(scope, socket, options, disconnectSocket = false) {
   scopes.get(scope)?.dispose();

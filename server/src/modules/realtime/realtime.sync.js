@@ -1,4 +1,5 @@
 import { ApiError } from '../../platform/http/api-error.js';
+import mongoose from 'mongoose';
 import { employeeAuth } from '../../platform/auth/employee-auth.middleware.js';
 import { OutboxEvent } from '../../platform/events/outbox-event.model.js';
 import { hashToken } from '../../shared/utils/hash-token.js';
@@ -8,7 +9,7 @@ import { TableOrderProposal } from '../table-experience/table-experience.models.
 import { CustomerOrderCredential } from '../customer-experience/customer-experience.models.js';
 import { resolveGuestSession } from '../table-experience/table-experience.middleware.js';
 import { resolveAccessSession } from '../customer-experience/customer-experience.middleware.js';
-import { isRoomAllowed, resolveEventRooms } from './realtime.rooms.js';
+import { AGGREGATE_PERMISSIONS, isEventAllowedForRoom, isRoomAllowed, resolveEventRooms } from './realtime.rooms.js';
 import { mapRealtimePayload, projectRealtimeEnvelope } from './realtime.mapper.js';
 
 const SYNC_FETCH_LIMIT = 101;
@@ -92,6 +93,38 @@ function parseRooms(input) {
   return [...new Set(list.filter(room => typeof room === 'string').map((room) => room.trim()).filter(Boolean))].slice(0, MAX_ROOMS);
 }
 
+function roomQuery(room) {
+  const [prefix, value, id] = room.split(':');
+  const ids = value && mongoose.isValidObjectId(value)
+    ? [value, new mongoose.Types.ObjectId(value)] : [value];
+  if (prefix === 'aggregate' && value && id) return { aggregateType: value, aggregateId: id };
+  if (prefix === 'order' && value) return { $or: [{ aggregateType: 'Order', aggregateId: value }, { 'payloadSafe.orderId': { $in: ids } }] };
+  if (prefix === 'table' && /^\d+$/.test(value ?? '')) return { 'payloadSafe.tableNumber': { $in: [Number(value), value] } };
+  if (prefix === 'guest-session' && value) return { aggregateType: 'TableOrderProposal', 'payloadSafe.guestSessionId': { $in: ids } };
+  if (prefix === 'material' && value) return { $or: [{ aggregateType: 'RawMaterial', aggregateId: value }, { 'payloadSafe.materialId': { $in: ids } }] };
+  if (prefix === 'supplier' && value) return { $or: [{ aggregateType: 'Supplier', aggregateId: value }, { 'payloadSafe.supplierId': { $in: ids } }] };
+  const types = Object.keys(AGGREGATE_PERMISSIONS).filter((aggregateType) =>
+    resolveEventRooms({ aggregateType, aggregateId: 'sample', payloadSafe: {} }).includes(room)
+  );
+  return types.length ? { aggregateType: { $in: types } } : { _id: null };
+}
+
+function decodeCursor(cursor) {
+  if (!cursor) return null;
+  try {
+    const value = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'));
+    const at = new Date(value.at);
+    if (!Number.isFinite(at.getTime()) || !mongoose.isValidObjectId(value.id)) throw new Error('invalid cursor');
+    return { at, id: new mongoose.Types.ObjectId(value.id) };
+  } catch {
+    throw new ApiError({ code: 'VALIDATION_ERROR', status: 400, messageAr: 'مؤشر المزامنة غير صالح' });
+  }
+}
+
+function encodeCursor(event) {
+  return Buffer.from(JSON.stringify({ at: new Date(event.createdAt).toISOString(), id: String(event._id) })).toString('base64url');
+}
+
 async function snapshotForRoom(room, models) {
   if (room.startsWith('order:')) {
     const orderId = room.slice('order:'.length);
@@ -143,21 +176,29 @@ export async function syncAggregates(input = {}, identity, context = {}) {
   const afterSequence = Number(input.afterSequence ?? 0);
   if (rooms.length === 0) return { snapshots: [], events: [], hasMore: false };
   const outboxModel = models.OutboxEvent ?? OutboxEvent;
+  const cursor = decodeCursor(input.cursor);
+  const query = { status: { $ne: 'DEAD' }, $or: rooms.map(roomQuery) };
+  if (cursor) query.$and = [{ $or: [
+    { createdAt: { $gt: cursor.at } },
+    { createdAt: cursor.at, _id: { $gt: cursor.id } }
+  ] }];
   const candidates = await outboxModel
-    .find({ status: { $ne: 'DEAD' } })
+    .find(query)
     .sort({ createdAt: 1, _id: 1 })
     .limit(SYNC_FETCH_LIMIT)
     .lean();
   const requested = new Set(rooms);
   const events = [];
+  let lastCandidate = null;
   for (const candidate of candidates) {
+    lastCandidate = candidate;
     const eventRooms = resolveEventRooms(candidate);
-    if (!eventRooms.some((room) => requested.has(room))) continue;
-    if (typeof candidate.sequence === 'number' && candidate.sequence <= afterSequence) continue;
+    if (!eventRooms.some((room) => requested.has(room) && isEventAllowedForRoom(candidate, room, identity))) continue;
+    if (!cursor && typeof candidate.sequence === 'number' && candidate.sequence <= afterSequence) continue;
     events.push(projectRealtimeEnvelope(mapRealtimePayload(candidate), identity));
     if (events.length >= SYNC_PAGE_SIZE) break;
   }
-  const hasMore = candidates.length >= SYNC_FETCH_LIMIT && events.length >= SYNC_PAGE_SIZE;
+  const hasMore = candidates.length >= SYNC_FETCH_LIMIT;
   const snapshots = [];
   for (const room of rooms) {
     if (
@@ -169,7 +210,7 @@ export async function syncAggregates(input = {}, identity, context = {}) {
     const snapshot = await snapshotForRoom(room, models);
     if (snapshot) snapshots.push(snapshot);
   }
-  return { snapshots, events, hasMore };
+  return { snapshots, events, hasMore, nextCursor: lastCandidate ? encodeCursor(lastCandidate) : null };
 }
 
 export { SYNC_PAGE_SIZE, MAX_ROOMS };

@@ -28,6 +28,10 @@ const schema = new mongoose.Schema(
 );
 schema.index({ aggregateType: 1, aggregateId: 1, sequence: 1 }, { unique: true });
 schema.index({ status: 1, priority: -1, nextAttemptAt: 1, leaseUntil: 1 });
+schema.index({ aggregateType: 1, aggregateId: 1, createdAt: 1, _id: 1 });
+schema.index({ aggregateType: 1, createdAt: 1, _id: 1 });
+schema.index({ 'payloadSafe.orderId': 1, createdAt: 1, _id: 1 });
+schema.index({ 'payloadSafe.tableNumber': 1, createdAt: 1, _id: 1 });
 // Only unfinished events are needed to find the head of each aggregate queue.
 schema.index({ aggregateType: 1, aggregateId: 1, sequence: 1, status: 1 }, {
   name: 'idx_outbox_unfinished_aggregate_sequence',

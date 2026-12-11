@@ -145,6 +145,7 @@ export function resolveEventRooms(event) {
     case 'TableOrderProposal':
       if (payload.tableNumber !== undefined && payload.tableNumber !== null)
         rooms.add(`table:${payload.tableNumber}`);
+      if (payload.guestSessionId) rooms.add(`guest-session:${payload.guestSessionId}`);
       rooms.add('admin:table-proposals');
       break;
     case 'TableServiceRequest':
@@ -210,4 +211,18 @@ export function isRoomAllowed(room, identity) {
     return has(AGGREGATE_PERMISSIONS[parts[1]]);
   }
   return false;
+}
+
+const PUBLIC_AGGREGATES = new Set([
+  'Order', 'OrderItem', 'CustomerOrder', 'Table', 'TableSession',
+  'TableOrderProposal', 'TableServiceRequest'
+]);
+
+export function isEventAllowedForRoom(event, room, identity) {
+  if (!isRoomAllowed(room, identity) || !resolveEventRooms(event).includes(room)) return false;
+  if (identity.kind === 'public') return PUBLIC_AGGREGATES.has(event.aggregateType);
+  const required = AGGREGATE_PERMISSIONS[event.aggregateType];
+  if (!required) return false;
+  const permissions = identity.permissions ?? [];
+  return permissions.includes('*') || permissions.includes(required);
 }

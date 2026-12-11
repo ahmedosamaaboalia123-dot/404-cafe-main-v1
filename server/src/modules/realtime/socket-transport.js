@@ -1,8 +1,9 @@
 import { Server } from 'socket.io';
 import { employeeAuth } from '../../platform/auth/employee-auth.middleware.js';
 import { projectRealtimeEnvelope } from './realtime.mapper.js';
-import { isRoomAllowed } from './realtime.rooms.js';
+import { isEventAllowedForRoom, isRoomAllowed } from './realtime.rooms.js';
 import { subscribeRealtime } from './realtime.publisher.js';
+import { resolveSyncIdentity } from './realtime.sync.js';
 import { resolveGuestSession } from '../table-experience/table-experience.middleware.js';
 
 const MAX_SUBSCRIBE_ROOMS = 20;
@@ -23,7 +24,15 @@ function authenticateSocket(token, d = {}) {
 
 async function resolveSocketIdentity(handshake, d = {}) {
   const token = handshake?.auth?.token;
-  const tableToken = handshake?.auth?.tableToken ?? handshake?.headers?.['x-table-token'] ?? (token && !handshake?.auth?.isEmployee ? token : null);
+  const tableToken = handshake?.auth?.tableToken ?? handshake?.headers?.['x-table-token'];
+  const trackingReadToken = handshake?.auth?.trackingReadToken;
+
+  if (trackingReadToken && !token && !tableToken) {
+    const identity = await resolveSyncIdentity({
+      get: (name) => name === 'x-tracking-read-token' ? trackingReadToken : undefined
+    }, d, d.serviceContext ?? {});
+    return identity;
+  }
 
   // 1. Try employee authentication first if a token is present
   if (token) {
@@ -35,7 +44,7 @@ async function resolveSocketIdentity(handshake, d = {}) {
         permissions: [...(auth.permissions ?? [])]
       };
     } catch {
-      // Not a valid employee token; fall through to public/table check
+      if (!tableToken || handshake?.auth?.isEmployee) throw new Error('unauthorized');
     }
   }
 
@@ -73,10 +82,27 @@ export function attachSocketTransport(server, d = {}, ioFactory) {
         maxHttpBufferSize: 1e5
       }));
   const io = createIo(server);
+  let activeAuthChecks = 0;
+  const authWaiters = [];
+  async function withAuthSlot(work) {
+    if (activeAuthChecks >= 8) {
+      if (authWaiters.length >= 500) throw new Error('REALTIME_AUTH_BUSY');
+      await new Promise((resolve) => authWaiters.push(resolve));
+    } else {
+      activeAuthChecks += 1;
+    }
+    try {
+      return await work();
+    } finally {
+      const next = authWaiters.shift();
+      if (next) next();
+      else activeAuthChecks -= 1;
+    }
+  }
   io.use(async (socket, next) => {
     try {
       if (d.lifecycle && !d.lifecycle.isReady()) return next(new Error('SERVICE_NOT_READY'));
-      socket.data.identity = await resolveSocketIdentity(socket.handshake, d);
+      socket.data.identity = await withAuthSlot(() => resolveSocketIdentity(socket.handshake, d));
       if (d.lifecycle && !d.lifecycle.isReady()) return next(new Error('SERVICE_NOT_READY'));
       // For backward compatibility with any employee handlers checking socket.data.auth
       if (socket.data.identity.kind === 'employee') {
@@ -93,9 +119,11 @@ export function attachSocketTransport(server, d = {}, ioFactory) {
   });
   const connections = new Map();
   async function refreshIdentity(socket) {
-    const identity = await resolveSocketIdentity(socket.handshake, d);
+    const identity = await withAuthSlot(() => resolveSocketIdentity(socket.handshake, d));
     const old = socket.data.identity;
-    if (old.kind !== identity.kind || (old.kind === 'employee' ? old.actorId !== identity.actorId : old.guestSessionId !== identity.guestSessionId)) {
+    if (old.kind !== identity.kind || (old.kind === 'employee' ? old.actorId !== identity.actorId :
+      old.guestSessionId !== identity.guestSessionId ||
+      old.rooms?.join('|') !== identity.rooms?.join('|'))) {
       throw new Error('IDENTITY_CHANGED');
     }
     socket.data.identity = identity;
@@ -149,22 +177,23 @@ export function attachSocketTransport(server, d = {}, ioFactory) {
     // Revalidate before delivery, not merely on initial handshake.
     const wanted = new Set(rooms);
     const matching = [...connections.values()].filter(state => [...state.rooms].some(room => wanted.has(room)));
-    // Bound database concurrency rather than serializing all recipients or starting unbounded queries.
-    for (let offset = 0; offset < matching.length; offset += 8) {
-      await Promise.all(matching.slice(offset, offset + 8).map(async state => {
+    await Promise.all(matching.map(async state => {
         try {
           if (d.lifecycle && !d.lifecycle.isReady()) return;
           const identity = await refreshIdentity(state.socket);
           if (connections.get(state.socket.id) !== state) return;
-          if ([...state.rooms].some(room => wanted.has(room) && isRoomAllowed(room, identity))) {
+          if ([...state.rooms].some(room => wanted.has(room) && isEventAllowedForRoom({
+            aggregateType: envelope.aggregateType,
+            aggregateId: envelope.aggregateId,
+            payloadSafe: envelope.data
+          }, room, identity))) {
             state.socket.emit('event', projectRealtimeEnvelope(envelope, identity));
           }
         } catch {
           connections.delete(state.socket.id);
           state.socket.disconnect(true);
         }
-      }));
-    }
+    }));
   });
   const detach = async () => {
     unsubscribe();
