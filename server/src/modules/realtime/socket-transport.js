@@ -1,5 +1,6 @@
 import { Server } from 'socket.io';
 import { employeeAuth } from '../../platform/auth/employee-auth.middleware.js';
+import { projectRealtimeEnvelope } from './realtime.mapper.js';
 import { isRoomAllowed } from './realtime.rooms.js';
 import { subscribeRealtime } from './realtime.publisher.js';
 import { resolveGuestSession } from '../table-experience/table-experience.middleware.js';
@@ -139,6 +140,7 @@ export function attachSocketTransport(server, d = {}, ioFactory) {
         if (typeof ack === 'function') ack({ rooms: allowed });
       }).catch(() => {
         if (typeof ack === 'function') ack({ rooms: [], error: 'UNAUTHORIZED' });
+        connections.delete(socket.id);
         socket.disconnect(true);
       }).finally(() => { state.pending--; });
     });
@@ -153,15 +155,17 @@ export function attachSocketTransport(server, d = {}, ioFactory) {
         const identity = await refreshIdentity(state.socket);
         if (!connections.has(state.socket.id)) continue;
         if ([...state.rooms].some(room => wanted.has(room) && isRoomAllowed(room, identity))) {
-          state.socket.emit('event', envelope);
+          state.socket.emit('event', projectRealtimeEnvelope(envelope, identity));
         }
       } catch {
+        connections.delete(state.socket.id);
         state.socket.disconnect(true);
       }
     }
   });
   const detach = async () => {
     unsubscribe();
+    connections.clear();
     if (typeof io.close === 'function') await io.close();
   };
   return { io, detach };
