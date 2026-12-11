@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { connectAdmin, disconnectScope } from "@/realtime/socketManager";
+import { connectAdmin } from "@/realtime/socketManager";
 import { preparationApi } from "../api/preparation.api";
 import { kdsAudioEngine } from "../services/kds-audio.engine";
 import { kdsConnectionWatchdog } from "../services/kds-watchdog";
@@ -183,7 +183,7 @@ export function usePreparationScreen({
       if (batchTimerRef.current) {
         clearTimeout(batchTimerRef.current);
       }
-      disconnectScope("kds-screen");
+      connection.dispose();
     };
   }, [queryClient, station]);
 

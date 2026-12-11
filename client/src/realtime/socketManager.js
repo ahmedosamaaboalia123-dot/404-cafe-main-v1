@@ -1,7 +1,7 @@
 import { io } from "socket.io-client";
 import { appConfig } from "@/app/config";
 import { browserSession } from "@/modules/auth/services/browserSession";
-import { acceptEvent } from "./sequenceStore";
+import { createSequenceStore } from "./sequenceStore";
 import { syncRoom } from "./syncClient";
 
 export function resolveSocketUrl() {
@@ -10,8 +10,74 @@ export function resolveSocketUrl() {
   return api || globalThis.location?.origin || "http://localhost:5000";
 }
 
+const socketRooms = new WeakMap();
+
+function roomCoordinator(socket) {
+  let coordinator = socketRooms.get(socket);
+  if (coordinator) return coordinator;
+  const owners = new Map();
+  const subscribed = new Set();
+  let ready = Boolean(socket.connected);
+  let scheduled = false;
+  const flush = () => {
+    scheduled = false;
+    if (!ready) return;
+    const added = [...owners.keys()].filter((room) => !subscribed.has(room));
+    const removed = [...subscribed].filter((room) => !owners.has(room));
+    if (removed.length) {
+      removed.forEach((room) => subscribed.delete(room));
+      socket.emit("unsubscribe", removed);
+    }
+    if (added.length) {
+      added.forEach((room) => subscribed.add(room));
+      socket.emit("subscribe", added, (ack) => {
+        if (!ack?.error) return;
+        added.forEach((room) => subscribed.delete(room));
+        owners.forEach((listeners) => listeners.forEach((owner) => owner.onError?.(new Error(ack.error))));
+      });
+    }
+  };
+  const schedule = () => { if (!scheduled) { scheduled = true; queueMicrotask(flush); } };
+  const handleConnect = () => { ready = true; subscribed.clear(); schedule(); };
+  const handleDisconnect = () => { ready = false; subscribed.clear(); };
+  socket.on("connect", handleConnect);
+  socket.on("disconnect", handleDisconnect);
+  coordinator = {
+    add(rooms, onError) {
+      const owner = { onError };
+      rooms.forEach((room) => {
+        if (!owners.has(room)) owners.set(room, new Set());
+        owners.get(room).add(owner);
+      });
+      schedule();
+      let active = true;
+      return () => {
+        if (!active) return;
+        active = false;
+        rooms.forEach((room) => {
+          const listeners = owners.get(room);
+          listeners?.delete(owner);
+          if (!listeners?.size) owners.delete(room);
+        });
+        schedule();
+        if (owners.size) return;
+        socket.off("connect", handleConnect);
+        socket.off("disconnect", handleDisconnect);
+        socketRooms.delete(socket);
+        if (ready && subscribed.size) socket.emit("unsubscribe", [...subscribed]);
+        subscribed.clear();
+      };
+    },
+  };
+  socketRooms.set(socket, coordinator);
+  return coordinator;
+}
+
 export function createRoomConnection({ socket, rooms, onEvent, onSnapshot, onError, sync = syncRoom, syncHeaders = {}, onResync }) {
   const roomList = [...new Set((rooms || []).filter(Boolean))].slice(0, 20);
+  const roomSet = new Set(roomList);
+  const sequenceStore = createSequenceStore();
+  const releaseRooms = roomCoordinator(socket).add(roomList, onError);
   let active = true;
   let syncing = null;
   let lastSequence = 0;
@@ -23,10 +89,11 @@ export function createRoomConnection({ socket, rooms, onEvent, onSnapshot, onErr
       while (active && more) {
         const previousCursor = syncCursor;
         const result = await sync(roomList, syncCursor ? 0 : lastSequence, syncHeaders, syncCursor);
+        if (!active) return;
         if (result.nextCursor) syncCursor = result.nextCursor;
         result.snapshots?.forEach((snapshot) => onSnapshot?.(snapshot));
         for (const event of result.events || []) {
-          const decision = acceptEvent(roomList.join("|"), event);
+          const decision = sequenceStore.accept(event);
           if (decision.accepted) { lastSequence = Math.max(lastSequence, Number(event.sequence) || 0); onEvent?.(event); }
         }
         more = Boolean(result.hasMore && syncCursor && syncCursor !== previousCursor);
@@ -34,23 +101,20 @@ export function createRoomConnection({ socket, rooms, onEvent, onSnapshot, onErr
     })().finally(() => { syncing = null; });
     return syncing;
   };
-  const recover = () => catchUp()?.catch((error) => onError?.(error));
+  const recover = () => catchUp()?.catch((error) => { if (active) onError?.(error); });
   const handleConnect = () => {
-    socket.emit("subscribe", roomList, (ack) => {
-      if (active && ack?.error) onError?.(new Error(ack.error));
-    });
     void recover();
     onResync?.();
   };
   const handleEvent = (event) => {
-    const decision = acceptEvent(roomList.join("|"), event);
+    if (!Array.isArray(event?.rooms) || !event.rooms.some((room) => roomSet.has(room))) return;
+    const decision = sequenceStore.accept(event);
     if (!decision.accepted) return;
     lastSequence = Math.max(lastSequence, Number(event.sequence) || 0);
     onEvent?.(event);
     if (decision.gap) void recover();
   };
   socket.on("connect", handleConnect);
-  socket.on("reconnect", handleConnect);
   socket.on("event", handleEvent);
   if (socket.connected) handleConnect();
   return {
@@ -58,8 +122,8 @@ export function createRoomConnection({ socket, rooms, onEvent, onSnapshot, onErr
     dispose() {
       active = false;
       socket.off("connect", handleConnect);
-      socket.off("reconnect", handleConnect);
       socket.off("event", handleEvent);
+      releaseRooms();
     }
   };
 }
@@ -81,7 +145,8 @@ export const createTableSocket = (tableToken) => io(resolveSocketUrl(), { auth: 
 function replaceScope(scope, socket, options, disconnectSocket = false) {
   scopes.get(scope)?.dispose();
   const roomConnection = createRoomConnection({ socket, ...options });
-  const connection = { socket, catchUp: roomConnection.catchUp, dispose() { roomConnection.dispose(); if (disconnectSocket) socket.disconnect(); scopes.delete(scope); } };
+  let disposed = false;
+  const connection = { socket, catchUp: roomConnection.catchUp, dispose() { if (disposed) return; disposed = true; roomConnection.dispose(); if (disconnectSocket) socket.disconnect(); if (scopes.get(scope) === connection) scopes.delete(scope); } };
   scopes.set(scope, connection);
   return connection;
 }
