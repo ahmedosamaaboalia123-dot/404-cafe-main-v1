@@ -41,16 +41,12 @@ export async function getStaticPermissionCatalog(models, session = null) {
 }
 
 function isSystemAdminRole(role) {
-  return role?.name === 'Admin' || role?.isSystem === true || (role?.level ?? 0) >= 100;
-}
-
-function permissionCacheKey(employee) {
-  return `emp:perm:${employee._id}:${employee.roleId}:${employee.permissionsVersion}`;
+  return role?.name === 'Admin' && role?.isSystem === true;
 }
 
 async function loadEmployeePermissions(employee, models) {
   const [catalog, roleLinks, overrides, pages] = await Promise.all([
-    getStaticPermissionCatalog(models),
+    models.Permission.find({}).lean(),
     models.RolePermission.find({ roleId: employee.roleId }).lean(),
     models.EmployeePermission.find({ employeeId: employee._id }).lean(),
     models.EmployeePageAccess.find({ employeeId: employee._id }).lean()
@@ -98,27 +94,8 @@ export async function resolveEmployeePermissions(employee, context = {}) {
     EmployeePermission,
     EmployeePageAccess
   };
-  if (context.models || context.disablePermissionCache)
-    return loadEmployeePermissions(employee, models);
-
-  try {
-    const key = permissionCacheKey(employee);
-    const now = Date.now();
-    const cached = permissionCache.get(key);
-    if (cached?.expiresAt > now) return cached.promise;
-    if (permissionCache.size >= PERMISSION_CACHE_MAX)
-      permissionCache.delete(permissionCache.keys().next().value);
-    const promise = loadEmployeePermissions(employee, models).catch((error) => {
-      permissionCache.delete(key);
-      throw error;
-    });
-    permissionCache.set(key, { promise, expiresAt: now + PERMISSION_CACHE_TTL_MS });
-    return promise;
-  } catch (err) {
-    // EMP-S11: Graceful degradation fallback on cache failure
-    console.warn('[PermissionCache] Degraded gracefully to database query:', err.message);
-    return loadEmployeePermissions(employee, models);
-  }
+  // Authorization must never depend on process-local cached grants.
+  return loadEmployeePermissions(employee, models);
 }
 
 async function replacePermissionMatrixInTransaction(input, context = {}) {
