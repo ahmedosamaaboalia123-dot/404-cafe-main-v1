@@ -59,7 +59,7 @@ describe('employee password and token policy', () => {
   });
 
   it('signs, verifies, and expires access tokens deterministically', () => {
-    const token = signAccessToken({ sub: 'e1', pv: 2 }, config.auth.accessSecret, 60, 1_000_000);
+    const token = signAccessToken({ sub: 'e1', sid: 's1', did: 'd1', pv: 2 }, config.auth.accessSecret, 60, 1_000_000);
     expect(verifyAccessToken(token, config.auth.accessSecret, 1_030_000)).toMatchObject({
       sub: 'e1',
       pv: 2
@@ -342,12 +342,14 @@ describe('device, refresh, and permission invalidation', () => {
         })
       },
       EmployeeDevice: {
-        findById: () => ({ lean: async () => ({ _id: 'd1', status: 'APPROVED' }) })
+        findById: () => ({ lean: async () => ({ _id: 'd1', employeeId: 'e1', status: 'APPROVED' }) })
       },
       AuthSession: {
         findById: () => ({
           lean: async () => ({
             _id: 's1',
+            employeeId: 'e1',
+            deviceId: 'd1',
             permissionsVersion: 1,
             revokedAt: null,
             expiresAt: new Date(Date.now() + 60_000)

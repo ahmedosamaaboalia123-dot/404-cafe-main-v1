@@ -13,7 +13,7 @@ function authenticateSocket(token, d = {}) {
     ip: 'socket'
   };
   return new Promise((resolve, reject) => {
-    employeeAuth(d.config, d.authDependencies)(req, {}, (error) => {
+    employeeAuth(d.config, d.authDependencies)(req, { set() {} }, (error) => {
       if (error || req.auth?.actorType !== 'EMPLOYEE') reject(error ?? new Error('unauthorized'));
       else resolve(req.auth);
     });

@@ -1,12 +1,11 @@
 import { ApiError } from '../http/api-error.js';
-import { parseTokenClaims, verifyAccessToken } from '../../shared/utils/hash-token.js';
+import { accessTokenKeyOptions, parseTokenClaims, verifyAccessToken } from '../../shared/utils/hash-token.js';
 import { AuthSession, Employee, EmployeeDevice } from '../../modules/employees/employee.models.js';
 import { resolveEmployeePermissions } from '../../modules/employees/permission.service.js';
 import { createEmployeeContext } from './auth-context.js';
 
-// EMP-D14: In-memory session & auth context cache to eliminate 8 DB queries per HTTP request
-const authContextCache = new Map();
-const AUTH_CACHE_TTL_MS = 60_000; // 60 seconds
+// Authentication state must be re-read from MongoDB on every admission.
+ // Compatibility exports remain for existing callers; no session cache grants access.
 
 // EMP-S11: Circuit breaker & graceful degradation for distributed cache (Redis)
 let redisCircuitOpen = false;
@@ -33,11 +32,21 @@ export async function resilientCacheLookup(key, redisClient, fallbackFetch) {
 }
 
 export function invalidateAuthContextCache(sessionId) {
-  if (sessionId) authContextCache.delete(String(sessionId));
+  void sessionId;
 }
 
 export function clearAuthContextCache() {
-  authContextCache.clear();
+  // No cached authentication state.
+}
+
+export function isSessionIdentityValid(employee, device, session, claims = null, now = Date.now()) {
+  const same = (a, b) => a != null && b != null && String(a) === String(b);
+  return Boolean(employee && employee.status === 'ACTIVE' && !employee.isDeleted &&
+    device && device.status === 'APPROVED' && session && !session.revokedAt &&
+    Number.isFinite(new Date(session.expiresAt).getTime()) && new Date(session.expiresAt).getTime() > now &&
+    same(device.employeeId, employee._id) && same(session.employeeId, employee._id) &&
+    same(session.deviceId, device._id) &&
+    (!claims || (same(claims.sub, employee._id) && same(claims.did, device._id) && same(claims.sid, session._id))));
 }
 
 export function employeeAuth(config, dependencies = {}) {
@@ -54,7 +63,7 @@ export function employeeAuth(config, dependencies = {}) {
           header.slice(7),
           config.auth.accessSecret,
           Date.now(),
-          config.auth.previousAccessSecret || process.env.JWT_FALLBACK_SECRET || null
+          accessTokenKeyOptions(config.auth)
         );
       } catch {
         throw new ApiError({
@@ -64,57 +73,20 @@ export function employeeAuth(config, dependencies = {}) {
         });
       }
 
-      // EMP-S15: Multi-version token claims parsing
       const claims = parseTokenClaims(rawClaims);
-      if (claims.version < 2) {
-        res.set('X-Token-Upgrade-Available', 'true');
+      // Object IDs are checked before querying production Mongoose models.
+      if (!dependencies.models && ![claims.sub, claims.did, claims.sid].every(id => /^[a-f0-9]{24}$/i.test(id))) {
+        throw new ApiError({ code: 'INVALID_ACCESS_TOKEN', status: 401, messageAr: 'رمز الدخول غير صالح' });
       }
-
-      const cacheKey = String(claims.sid);
-      const cached = authContextCache.get(cacheKey);
-      let employee, device, session, permissions;
-
-      if (
-        cached &&
-        cached.expiresAt > Date.now() &&
-        cached.employee.status === 'ACTIVE' &&
-        cached.device.status === 'APPROVED' &&
-        !cached.session.revokedAt &&
-        cached.session.expiresAt > new Date()
-      ) {
-        employee = cached.employee;
-        device = cached.device;
-        session = cached.session;
-        permissions = cached.permissions;
-      } else {
-        [employee, device, session] = await Promise.all([
-          models.Employee.findById(claims.sub).lean(),
-          models.EmployeeDevice.findById(claims.did).lean(),
-          models.AuthSession.findById(claims.sid).lean()
-        ]);
-        if (
-          !employee ||
-          employee.status !== 'ACTIVE' ||
-          !device ||
-          device.status !== 'APPROVED' ||
-          !session ||
-          session.revokedAt ||
-          session.expiresAt <= new Date()
-        ) {
-          authContextCache.delete(cacheKey);
-          throw new ApiError({ code: 'SESSION_STALE', status: 401, messageAr: 'الجلسة غير صالحة' });
-        }
-
-        permissions = await resolveEmployeePermissions(employee, dependencies);
-
-        authContextCache.set(cacheKey, {
-          employee,
-          device,
-          session,
-          permissions,
-          expiresAt: Date.now() + AUTH_CACHE_TTL_MS
-        });
+      const [employee, device, session] = await Promise.all([
+        models.Employee.findById(claims.sub).lean(),
+        models.EmployeeDevice.findById(claims.did).lean(),
+        models.AuthSession.findById(claims.sid).lean()
+      ]);
+      if (!isSessionIdentityValid(employee, device, session, claims)) {
+        throw new ApiError({ code: 'SESSION_STALE', status: 401, messageAr: 'الجلسة غير صالحة' });
       }
+      const permissions = await resolveEmployeePermissions(employee, dependencies);
 
       // EMP-D08: In-flight permissions refresh without kicking active cashiers off
       if (claims.pv !== employee.permissionsVersion || session.permissionsVersion !== employee.permissionsVersion) {

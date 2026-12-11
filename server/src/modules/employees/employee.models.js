@@ -157,6 +157,7 @@ const sessionSchema = new mongoose.Schema(
     deviceId: { type: mongoose.Schema.Types.ObjectId, ref: 'EmployeeDevice', required: true },
     branchId: { type: mongoose.Schema.Types.ObjectId, ref: 'Branch', default: null, index: true }, // EMP-D11
     refreshTokenHash: { type: String, required: true, unique: true, select: false },
+    familyId: { type: String, immutable: true },
     permissionsVersion: { type: Number, required: true },
     issuedAt: { type: Date, default: Date.now },
     lastUsedAt: Date,

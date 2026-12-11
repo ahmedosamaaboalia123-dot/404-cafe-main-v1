@@ -1,7 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import { verifyPassword } from '../../shared/utils/password-hash.js';
 import { writeAudit } from '../../platform/audit/audit-writer.js';
 import { enqueueDomainEvent } from '../../platform/events/outbox-writer.js';
-import { hashToken, createOpaqueToken, signAccessToken } from '../../shared/utils/hash-token.js';
+import { hashToken, createOpaqueToken, signAccessToken, accessTokenKeyOptions } from '../../shared/utils/hash-token.js';
 import { normalizeName } from '../../shared/utils/normalize-name.js';
 import { ApiError } from '../../platform/http/api-error.js';
 import { runInTransaction } from '../../platform/database/transaction.js';
@@ -20,7 +21,7 @@ import {
 import { resolveEmployeePermissions } from '../employees/permission.service.js';
 import { toEmployeeDto, toSidebarPermissions } from '../employees/employee.mapper.js';
 import { markEmployeeLoginSuccess, markEmployeeLoginLockout } from '../employees/employee.service.js';
-import { clearAuthContextCache, invalidateAuthContextCache } from '../../platform/auth/employee-auth.middleware.js';
+import { clearAuthContextCache, invalidateAuthContextCache, isSessionIdentityValid } from '../../platform/auth/employee-auth.middleware.js';
 
 const defaults = { AuthSession, Employee, EmployeeDevice, LoginAttempt, Role };
 
@@ -32,6 +33,10 @@ async function recordAttempt(models, data, context) {
 }
 
 async function issueSession(employee, device, context) {
+  if (!employee || employee.isDeleted || employee.status !== EMPLOYEE_STATUS.ACTIVE ||
+      !device || device.status !== DEVICE_STATUS.APPROVED || String(device.employeeId) !== String(employee._id)) {
+    throw new ApiError({ code: 'SESSION_STALE', status: 401, messageAr: 'الجلسة غير صالحة' });
+  }
   const models = context.models ?? defaults;
   const refreshToken = createOpaqueToken();
   const refreshTtlMs =
@@ -60,6 +65,7 @@ async function issueSession(employee, device, context) {
         employeeId: employee._id,
         deviceId: device._id,
         refreshTokenHash: hashToken(refreshToken),
+        familyId: context.sessionFamilyId ?? randomUUID(),
         permissionsVersion: employee.permissionsVersion,
         expiresAt,
         revokedAt: null,
@@ -78,7 +84,9 @@ async function issueSession(employee, device, context) {
       pv: employee.permissionsVersion
     },
     context.config.auth.accessSecret,
-    context.config.auth.accessTtlSeconds
+    context.config.auth.accessTtlSeconds,
+    Date.now(),
+    accessTokenKeyOptions(context.config.auth)
   );
 
   return { accessToken, refreshToken, expiresIn: context.config.auth.accessTtlSeconds, session };
@@ -171,7 +179,7 @@ export async function login(input, context) {
         };
       }
 
-      if (employee.status !== EMPLOYEE_STATUS.ACTIVE) {
+      if (employee.status !== EMPLOYEE_STATUS.ACTIVE || employee.isDeleted) {
         await recordAttempt(
           models,
           {
@@ -406,60 +414,35 @@ export async function refreshSession(refreshToken, context) {
         });
       }
 
-      // EMP-D16: Replay attack detected! If token is already revoked or expired, revoke ALL active sessions for this employee
+      // Expired, logged-out and superseded credentials never revoke unrelated
+      // sessions. A valid, rotated credential can only revoke its own lineage.
       if (isRevoked || existingSession.expiresAt <= new Date()) {
-        await models.AuthSession.updateMany(
-          { employeeId: existingSession.employeeId, revokedAt: null },
-          {
-            $set: {
-              revokedAt: new Date(),
-              revokeReason: 'TOKEN_REUSE_DETECTED'
-            }
-          },
-          { session: tx.session }
-        );
-
-        await writeAudit(
-          {
-            eventType: 'SECURITY_TOKEN_THEFT_DETECTED',
-            category: 'SECURITY',
-            module: 'auth',
-            action: 'REVOKE_ALL_SESSIONS',
-            actor: { type: 'SYSTEM', id: existingSession.employeeId },
-            entity: { type: 'Employee', id: existingSession.employeeId },
-            result: 'BREACH_DETECTED',
-            severity: 'CRITICAL',
-            metadataSafe: {
-              reason: 'REPLAY_ATTACK_REVOKED_TOKEN_REUSED',
-              sessionId: existingSession._id,
-              deviceId: existingSession.deviceId
-            }
-          },
-          { ...tx, ...context }
-        );
-
-        return {
-          failure: new ApiError({
-            code: 'TOKEN_THEFT_DETECTED',
-            status: 401,
-            messageAr: 'تم رصد محاولة اختراق وإعادة استخدام رمز ملغى، تم إلغاء كافة الجلسات لحماية الحساب'
-          })
-        };
+        const replay = isRevoked && existingSession.revokeReason === 'ROTATED' &&
+          existingSession.expiresAt > new Date() && existingSession.familyId;
+        if (replay) {
+          await models.AuthSession.updateMany({
+            employeeId: existingSession.employeeId, deviceId: existingSession.deviceId,
+            familyId: existingSession.familyId, revokedAt: null
+          }, { $set: { revokedAt: new Date(), revokeReason: 'TOKEN_REUSE_DETECTED' } }, { session: tx.session });
+          await writeAudit({
+            eventType: 'SECURITY_TOKEN_THEFT_DETECTED', category: 'SECURITY', module: 'auth',
+            action: 'REVOKE_SESSION_FAMILY', actor: { type: 'SYSTEM', id: existingSession.employeeId },
+            entity: { type: 'AuthSession', id: String(existingSession._id) },
+            result: 'BREACH_DETECTED', severity: 'CRITICAL'
+          }, { ...context, ...tx });
+        }
+        return { failure: new ApiError({
+          code: replay ? 'TOKEN_THEFT_DETECTED' : 'INVALID_REFRESH_TOKEN', status: 401,
+          messageAr: 'جلسة التحديث غير صالحة'
+        }) };
       }
 
       const session = existingSession;
 
-      const [employee, device] = await Promise.all([
-        models.Employee.findById(session.employeeId).session(tx.session),
-        models.EmployeeDevice.findById(session.deviceId).session(tx.session)
-      ]);
+      const employee = await models.Employee.findById(session.employeeId).session(tx.session);
+      const device = await models.EmployeeDevice.findById(session.deviceId).session(tx.session);
 
-      if (
-        !employee ||
-        employee.status !== EMPLOYEE_STATUS.ACTIVE ||
-        !device ||
-        device.status !== DEVICE_STATUS.APPROVED
-      ) {
+      if (!isSessionIdentityValid(employee, device, session)) {
         session.revokedAt = new Date();
         session.revokeReason = 'AUTH_STATE_CHANGED';
         await session.save({ session: tx.session });
@@ -482,7 +465,7 @@ export async function refreshSession(refreshToken, context) {
         resolveEmployeePermissions(employee, { ...context, ...tx })
       ]);
 
-      const auth = await issueSession(employee, device, { ...context, ...tx });
+      const auth = await issueSession(employee, device, { ...context, ...tx, sessionFamilyId: session.familyId ?? String(session._id) });
       return {
         accessToken: auth.accessToken,
         refreshToken: auth.refreshToken,

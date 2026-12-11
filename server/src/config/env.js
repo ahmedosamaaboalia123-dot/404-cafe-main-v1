@@ -56,6 +56,10 @@ const envSchema = z.object({
   OUTBOX_RETRY_MAX_MS: z.coerce.number().int().min(100).max(86400000).default(300000),
   OUTBOX_RETRY_JITTER_MS: z.coerce.number().int().min(0).max(86400000).default(1000),
   AUTH_ACCESS_SECRET: z.string().min(32).default('development-access-secret-change-me-32'),
+  AUTH_ACCESS_KEY_ID: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).default('2026-v1'),
+  AUTH_PREVIOUS_ACCESS_KEY_ID: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).optional(),
+  AUTH_PREVIOUS_ACCESS_SECRET: z.string().min(32).optional(),
+  AUTH_PREVIOUS_ACCESS_UNTIL: z.string().datetime({ offset: true }).optional(),
   AUTH_ACCESS_TTL_SECONDS: z.coerce.number().int().min(60).max(86400).default(3600),
   AUTH_REFRESH_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(30),
   AUTH_REFRESH_TTL_HOURS: z.coerce.number().min(1).max(2160).default(168)
@@ -70,6 +74,14 @@ export function loadEnv(source = process.env) {
   if (result.data.OUTBOX_RETRY_MAX_MS < result.data.OUTBOX_RETRY_BASE_MS ||
       result.data.OUTBOX_RETRY_JITTER_MS > result.data.OUTBOX_RETRY_MAX_MS) {
     throw new Error('Invalid environment configuration: outbox retry cap must cover base delay and jitter');
+  }
+  const rotation = [result.data.AUTH_PREVIOUS_ACCESS_KEY_ID, result.data.AUTH_PREVIOUS_ACCESS_SECRET, result.data.AUTH_PREVIOUS_ACCESS_UNTIL];
+  if (rotation.some(Boolean) && (!rotation.every(Boolean) ||
+      rotation[0] === result.data.AUTH_ACCESS_KEY_ID ||
+      rotation[1] === result.data.AUTH_ACCESS_SECRET ||
+      rotation[1]?.includes('change-me') ||
+      Date.parse(rotation[2]) > Date.now() + 7 * 86400000)) {
+    throw new Error('Invalid environment configuration: JWT previous key requires a distinct ID, secret and expiry within 7 days');
   }
   // The localhost default is a development convenience. In production an
   // explicit origin list is required so the API is never exposed to the wrong
@@ -139,6 +151,10 @@ export function loadEnv(source = process.env) {
     }),
     auth: Object.freeze({
       accessSecret: result.data.AUTH_ACCESS_SECRET,
+      accessKeyId: result.data.AUTH_ACCESS_KEY_ID,
+      previousAccessKeyId: result.data.AUTH_PREVIOUS_ACCESS_KEY_ID,
+      previousAccessSecret: result.data.AUTH_PREVIOUS_ACCESS_SECRET,
+      previousAccessUntil: result.data.AUTH_PREVIOUS_ACCESS_UNTIL ? Date.parse(result.data.AUTH_PREVIOUS_ACCESS_UNTIL) : null,
       accessTtlSeconds: result.data.AUTH_ACCESS_TTL_SECONDS,
       refreshTtlDays: result.data.AUTH_REFRESH_TTL_DAYS,
       refreshTtlHours: result.data.AUTH_REFRESH_TTL_HOURS,
@@ -165,7 +181,7 @@ export function redactConfig(config) {
       apiKey: config.cloudinary.apiKey ? '[REDACTED]' : '',
       apiSecret: config.cloudinary.apiSecret ? '[REDACTED]' : ''
     },
-    auth: { ...config.auth, accessSecret: '[REDACTED]' }
+    auth: { ...config.auth, accessSecret: '[REDACTED]', previousAccessSecret: config.auth.previousAccessSecret ? '[REDACTED]' : undefined }
   };
 }
 
