@@ -13,6 +13,7 @@ import { runPendingMigrations, listPendingMigrations } from '../../src/platform/
 import { Migration } from '../../src/platform/database/migration.model.js';
 import { Employee, Role, EmployeeDevice, AuthSession } from '../../src/modules/employees/employee.models.js';
 import { employeeAuth } from '../../src/platform/auth/employee-auth.middleware.js';
+import { createAuthRouter } from '../../src/modules/auth/auth.routes.js';
 import { signAccessToken, verifyAccessToken, createOpaqueToken, hashToken } from '../../src/shared/utils/hash-token.js';
 import { createEmployee, updateEmployee } from '../../src/modules/employees/employee.service.js';
 import { login, logout, refreshSession } from '../../src/modules/auth/auth.service.js';
@@ -621,6 +622,47 @@ describe.skipIf(!isSafeTestUri)('Phase 01.1 — Live MongoDB Replica Set Integra
       expect((await AuthSession.findById(session._id)).revokeReason).toBe('AUTH_STATE_CHANGED');
       await EmployeeDevice.updateOne({_id:session.deviceId},{$set:{employeeId:f.actorId}});
     } finally { await f.dispose(); }
+  });
+
+
+  it('G09: browser login and rotation set scoped secure HttpOnly cookies, reject cross-origin use, and never return refresh tokens', async () => {
+    const f=await g08Fixture();
+    const marker='00000000-0000-4000-8000-000000000009';
+    const marker2='00000000-0000-4000-8000-000000000010';
+    const origin='https://admin.example.test';
+    const config={...f.config,environment:'production',apiBasePath:'/api/v1',http:{corsOrigins:[origin]},auth:{...f.config.auth,cookieSameSite:'lax'}};
+    const app=express();
+    app.use(express.json());app.use((_req,res,next)=>{res.locals.requestId='g09-test';next();});
+    app.use('/api/v1/auth',createAuthRouter({config}));
+    app.use(errorHandler);
+    const call=(route,id=marker,allowed=origin)=>request(app).post('/api/v1/auth/'+route).set('Origin',allowed).set('X-Auth-Mode','browser-v1').set('X-Auth-Session',id);
+    try{
+      const loginBody={name:f.employee.name,password:'g08-test-password',fingerprint:f.devices[0].fingerprint,device:{}};
+      const signed=await call('login').send(loginBody).expect(200);
+      expect(signed.body.data.auth).toHaveProperty('accessToken');
+      expect(signed.body.data.auth).not.toHaveProperty('refreshToken');
+      const setCookie=signed.headers['set-cookie'][0];
+      expect(setCookie).toMatch(/^__Secure-cafe_refresh_/);
+      expect(setCookie).toMatch(/HttpOnly/);expect(setCookie).toMatch(/Secure/);expect(setCookie).toMatch(/SameSite=Lax/);expect(setCookie).toMatch(/Path=\/api\/v1\/auth/);
+      const cookie=setCookie.split(';')[0];
+      await call('refresh',marker,'https://evil.example.test').set('Cookie',cookie).send({}).expect(403);
+      await call('refresh',marker2).set('Cookie',cookie).send({}).expect(401);
+      await request(app).post('/api/v1/auth/refresh').set('Cookie',cookie).send({}).expect(401);
+      const refreshed=await call('refresh').set('Cookie',cookie).send({}).expect(200);
+      expect(refreshed.body.data).not.toHaveProperty('refreshToken');
+      const nextCookie=refreshed.headers['set-cookie'][0].split(';')[0];
+      expect(nextCookie).not.toBe(cookie);
+      const independent=await f.makeSession(1);
+      const signed2=await call('login',marker2).send({...loginBody,fingerprint:f.devices[2].fingerprint}).expect(200);
+      const cookie2=signed2.headers['set-cookie'][0].split(';')[0];
+      // A delayed logout of an already-rotated token cannot clear another cookie or revoke another family.
+      const loggedOut=await call('logout').set('Cookie',cookie+'; '+cookie2).send({}).expect(200);
+      expect(loggedOut.headers['set-cookie'][0]).toMatch(new RegExp(marker+'='));
+      expect(loggedOut.headers['set-cookie'][0]).not.toContain(marker2);
+      await call('refresh').set('Cookie',nextCookie).send({}).expect(401);
+      await call('refresh',marker2).set('Cookie',cookie2).send({}).expect(200);
+      expect((await AuthSession.findById(independent.session._id)).revokedAt).toBeNull();
+    }finally{await mongoose.connection.db.collection('loginattempts').deleteMany({employeeId:f.actorId});await f.dispose();}
   });
 
 });

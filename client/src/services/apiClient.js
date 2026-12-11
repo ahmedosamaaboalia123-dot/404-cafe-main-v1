@@ -30,7 +30,7 @@ const apiClient = axios.create({
 
 });
 
-let refreshPromise = null;
+
 
 // Transient network blips (slow mobile data, single dropped request) must not
 // stick the global banner: only signal outage after consecutive failures.
@@ -53,18 +53,7 @@ const canAutoRetry = (config) => Boolean(config && !config._networkRetried &&
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-const sharedRefresh = () => {
-    if(!refreshPromise){
-        refreshPromise = refreshV1AccessTokenOnce()
-            
-            .finally(() => { refreshPromise = null; });
-    }
-    return refreshPromise;
-};
-
-
-
-
+const sharedRefresh = failedToken => refreshV1AccessTokenOnce(failedToken);
 
 // Request Interceptor
 
@@ -82,7 +71,7 @@ apiClient.interceptors.request.use(
 
     const publicRequest = Boolean(config.skipAdminAuth || config._publicRequest) || /\/(?:v1\/)?(?:public-orders|table-experience|table-sessions|customer-access-sessions|customer\/orders)(?:\/|$)/.test(String(config.url || "")) &&
       (String(config.url || "").includes("table-experience") || String(config.url || "").includes("public-orders") || Boolean(config.headers?.["X-Table-Token"]) || String(config.url || "").includes("customer-access-sessions") || String(config.url || "").includes("customer/orders"));
-    if (config._principalEpoch !== undefined && config._principalEpoch !== getOperationPrincipalEpoch()) {
+    if (!publicRequest && config._principalEpoch !== undefined && config._principalEpoch !== getOperationPrincipalEpoch()) {
         return Promise.reject(new Error("SESSION_CHANGED"));
     }
     config._principalEpoch = getOperationPrincipalEpoch();
@@ -184,7 +173,8 @@ apiClient.interceptors.response.use(
     if(error.response?.status === 401 && canAutoRetry(originalRequest) && !isAuthRequest && !isGuestRequest && !originalRequest?.skipAdminAuth && browserSession.current() && !originalRequest?._retry){
         originalRequest._retry = true;
 
-        return sharedRefresh()
+        const failed = String(originalRequest.headers?.Authorization ?? originalRequest.headers?.authorization ?? "").replace(/^Bearer /,"");
+        return sharedRefresh(failed || null)
             .then((accessToken) => {
                 if (originalRequest._principalEpoch !== getOperationPrincipalEpoch() || originalRequest._browserMarker !== browserSession.marker() || !browserSession.current()) throw sessionChanged();
                 originalRequest.headers.Authorization = `Bearer ${accessToken}`;

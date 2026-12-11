@@ -107,21 +107,27 @@ export function createV1Client({
       if (!valid()) throw sessionChanged();
       const latest = session.token();
       if (failedAccessToken && latest && latest !== failedAccessToken) return latest;
+      if (session.hasPendingRefresh(marker)) {
+        clearSession(marker,{uncertain:true});
+        throw sessionChanged();
+      }
+      const attempt = session.beginRefresh(marker);
       try {
         const response = await axiosModule.post(`${baseURL}/auth/refresh`, {}, { timeout, withCredentials: true, headers: browserHeaders(marker) });
-        if (!valid()) throw sessionChanged();
+        if (!valid() || !session.ownsRefresh(marker,attempt)) throw sessionChanged();
         const data = assertEnvelope(response.data).data;
         if (!data?.accessToken || data.refreshToken !== undefined) throw new Error("Invalid browser refresh response");
         const expected = authStore?.getState?.().employee;
         if (expected && String(expected.id ?? expected._id) !== String(data.employee?.id ?? data.employee?._id)) { clearSession(marker); throw sessionChanged(); }
         session.accept(marker,data.accessToken);
+        session.finishRefresh(marker,attempt);
         onAccessToken?.(data.accessToken);
         return data.accessToken;
       } catch(error) {
-        if (!valid()) throw sessionChanged();
+        if (!valid() || !session.ownsRefresh(marker,attempt)) throw sessionChanged();
         const status=error?.response?.status, code=error?.response?.data?.error?.code;
         if(status===401||status===403)clearSession(marker);
-        else if(status===409&&code==="REFRESH_IN_PROGRESS")clearSession(marker,{localOnly:true});
+        else if(status===409&&code==="REFRESH_IN_PROGRESS"){session.finishRefresh(marker,attempt);clearSession(marker,{localOnly:true});}
         else clearSession(marker,{uncertain:true});
         throw error;
       }
@@ -138,11 +144,13 @@ export function createV1Client({
     if (currentUser?.id || currentUser?._id) {
       setOperationPrincipal(String(currentUser.id || currentUser._id));
     }
-    if (config._principalEpoch !== undefined && config._principalEpoch !== getOperationPrincipalEpoch()) {
+    if (!config.skipAdminAuth && !config._publicRequest && config._principalEpoch !== undefined && config._principalEpoch !== getOperationPrincipalEpoch()) {
       throw normalizeApiError({ response: { status: 409, data: { error: { code: "SESSION_CHANGED" } } } });
     }
     config._principalEpoch = getOperationPrincipalEpoch();
-    const isPublic = Boolean(config.skipAdminAuth || config._publicRequest);
+    const command = resolveProtectedCommand(config.method, config.url);
+    const isPublic = Boolean(config.skipAdminAuth || config._publicRequest || (command && command.audience !== "employee"));
+    if (isPublic) config.skipAdminAuth = true;
     if (!isPublic && config._browserMarker !== undefined && config._browserMarker !== session.marker()) throw sessionChanged();
     if (!isPublic && session.marker() && !session.current()) { clearSession(session.marker(), {localOnly:true}); throw sessionChanged(); }
     if (!isPublic) config._browserMarker = session.marker();
@@ -210,7 +218,7 @@ export function createV1Client({
         return client(request);
       }
       const url = String(request?.url || "");
-      const authRequest = /\/auth\/(?:login|refresh)$/.test(url);
+      const authRequest = /\/auth\/(?:login|refresh|logout)(?:$|\?)/.test(url);
       // EMP-S18: Discriminate terminal auth errors and break refresh loops immediately
       const isTerminalAuthError = [
         "DEVICE_BLOCKED",

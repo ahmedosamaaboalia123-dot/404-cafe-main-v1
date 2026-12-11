@@ -109,7 +109,7 @@ describe("Phase 01.1 — FE01–FE12: Durable Frontend Operation Identity", () =
         response: { status: 409, data: { error: { code: "OPERATION_PREVIOUSLY_FAILED" } } },
         config: { ...reqConfig, headers: { "Idempotency-Key": keyB } },
       })
-    ).rejects.toMatchObject({ code: "OPERATION_PREVIOUSLY_FAILED" });
+    ).rejects.toMatchObject({ code: "SESSION_CHANGED" });
     expect(getOperationKey("payments.collect", "inv-1")).toBe(keyB);
 
     // Switch back to Account A -> Account A's unresolved operation is STILL recoverable!

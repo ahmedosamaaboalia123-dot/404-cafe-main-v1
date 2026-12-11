@@ -28,8 +28,8 @@ export function createAuthController(dependencies) {
       delete response.permissionKeys;
       if (marker) {
         writeBrowserRefresh(res, marker, response.auth.refreshToken, dependencies.config);
-        const { refreshToken: _secret, ...publicAuth } = response.auth;
-        response.auth = publicAuth;
+        response.auth = { ...response.auth };
+        delete response.auth.refreshToken;
       }
       return sendSuccess(res, response);
     },
@@ -41,7 +41,8 @@ export function createAuthController(dependencies) {
       const result = await refreshSession(refreshToken, contextFrom(req, dependencies));
       if (!marker) return sendSuccess(res, result);
       writeBrowserRefresh(res, marker, result.refreshToken, dependencies.config);
-      const { refreshToken: _secret, ...publicResult } = result;
+      const publicResult = { ...result };
+      delete publicResult.refreshToken;
       return sendSuccess(res, publicResult);
     },
     logout: async (req, res) => {
