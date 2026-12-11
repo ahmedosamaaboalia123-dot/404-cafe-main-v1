@@ -11,9 +11,11 @@ import { errorHandler } from '../../src/platform/http/error-handler.js';
 import { runInTransaction } from '../../src/platform/database/transaction.js';
 import { runPendingMigrations, listPendingMigrations } from '../../src/platform/database/migration-runner.js';
 import { Migration } from '../../src/platform/database/migration.model.js';
-import { Employee, Role } from '../../src/modules/employees/employee.models.js';
+import { Employee, Role, EmployeeDevice, AuthSession } from '../../src/modules/employees/employee.models.js';
+import { employeeAuth } from '../../src/platform/auth/employee-auth.middleware.js';
+import { signAccessToken, verifyAccessToken, createOpaqueToken, hashToken } from '../../src/shared/utils/hash-token.js';
 import { createEmployee, updateEmployee } from '../../src/modules/employees/employee.service.js';
-import { login } from '../../src/modules/auth/auth.service.js';
+import { login, logout, refreshSession } from '../../src/modules/auth/auth.service.js';
 import { hashPassword, verifyPassword } from '../../src/shared/utils/password-hash.js';
 import { up as migratePasswords } from '../../src/migrations/009-g07-hash-employee-passwords.mjs';
 import { verifyDatabaseReadiness } from '../../src/platform/runtime/readiness-verifier.js';
@@ -513,6 +515,112 @@ describe.skipIf(!isSafeTestUri)('Phase 01.1 — Live MongoDB Replica Set Integra
       }
       await Role.deleteOne({ _id: role._id });
     }
+  });
+
+
+  async function g08Fixture() {
+    const actorId = new mongoose.Types.ObjectId();
+    const name = 'G08-' + actorId;
+    const role = await Role.create({ name, level: 1 });
+    const employee = await Employee.create({ _id: actorId, name, normalizedName: name.toLowerCase(),
+      employeeCode: name, passwordHash: await hashPassword('g08-test-password'), position: 'Test',
+      roleId: role._id, workStart: '09:00', workEnd: '17:00', status: 'ACTIVE', permissionsVersion: 1 });
+    const devices = [];
+    for (let i = 0; i < 4; i++) {
+      const fingerprint = name + '-' + i;
+      devices.push(await EmployeeDevice.create({ employeeId: actorId, fingerprint,
+        fingerprintHash: hashToken(fingerprint), status: 'APPROVED', firstSeenAt: new Date(), lastSeenAt: new Date() }));
+    }
+    const config = { auth: { accessSecret: 'g08-integration-key-at-least-32-characters', accessKeyId: 'g08-current', accessTtlSeconds: 900, refreshTtlMs: 3600000 } };
+    const context = { config, actorType: 'EMPLOYEE', actorId };
+    async function makeSession(index, overrides = {}) {
+      const token = createOpaqueToken();
+      const session = await AuthSession.create({ employeeId: actorId, deviceId: devices[index]._id,
+        refreshTokenHash: hashToken(token), familyId: name + '-family-' + index,
+        permissionsVersion: 1, expiresAt: new Date(Date.now()+3600000), revokedAt: null, ...overrides });
+      return { token, session };
+    }
+    const tokenFor = (session, overrides = {}) => signAccessToken({
+      sub: String(actorId), did: String(session.deviceId), sid: String(session._id), pv: 1, ...overrides
+    }, config.auth.accessSecret, 900, Date.now(), { kid: config.auth.accessKeyId });
+    const app = express();
+    app.get('/protected', employeeAuth(config), (req,res) => res.json({ actorId: req.auth.actorId, deviceId: req.auth.deviceId }));
+    app.use(errorHandler);
+    const access = token => request(app).get('/protected').set('Authorization', 'Bearer '+token);
+    async function dispose() {
+      const sessions = await AuthSession.find({ employeeId: actorId }).select('_id').lean();
+      await AuditEvent.collection.deleteMany({ 'entity.id': { $in: sessions.flatMap(s => [s._id, String(s._id)]) } });
+      await AuthSession.deleteMany({ employeeId: actorId });
+      await EmployeeDevice.deleteMany({ employeeId: actorId });
+      await Employee.collection.deleteOne({ _id: actorId });
+      await Role.deleteOne({ _id: role._id });
+    }
+    return { actorId, employee, devices, context, config, makeSession, tokenFor, access, dispose };
+  }
+
+  it('G08: rejects a signed token with mismatched identity and observes database revocation immediately', async () => {
+    const f = await g08Fixture();
+    try {
+      const {session, token} = await f.makeSession(0);
+      const jwt = f.tokenFor(session);
+      await f.access(jwt).expect(200);
+      await f.access(f.tokenFor(session, { did: String(f.devices[1]._id) })).expect(401);
+      await f.access(f.tokenFor(session, { sub: String(new mongoose.Types.ObjectId()) })).expect(401);
+      await logout({ refreshToken: token }, f.context);
+      await f.access(jwt).expect(401);
+    } finally { await f.dispose(); }
+  });
+
+  it('G08: old expired and logged-out refresh tokens cannot revoke unrelated active sessions', async () => {
+    const f = await g08Fixture();
+    try {
+      const loggedOut = await f.makeSession(0, { revokedAt: new Date(), revokeReason: 'LOGOUT' });
+      const expired = await f.makeSession(1, { expiresAt: new Date(Date.now()-1000) });
+      const other = await f.makeSession(2);
+      await expect(refreshSession(loggedOut.token, f.context)).rejects.toMatchObject({code:'INVALID_REFRESH_TOKEN'});
+      await expect(refreshSession(expired.token, f.context)).rejects.toMatchObject({code:'INVALID_REFRESH_TOKEN'});
+      expect((await AuthSession.findById(other.session._id)).revokedAt).toBeNull();
+      await f.access(f.tokenFor(other.session)).expect(200);
+    } finally { await f.dispose(); }
+  });
+
+  it('G08: concurrent refresh has one winner and reuse revokes only the rotated family', async () => {
+    const f = await g08Fixture();
+    try {
+      const first = await f.makeSession(0);
+      const other = await f.makeSession(1);
+      const results = await Promise.allSettled([
+        refreshSession(first.token, f.context), refreshSession(first.token, f.context)
+      ]);
+      const wins = results.filter(x=>x.status==='fulfilled');
+      const loses = results.filter(x=>x.status==='rejected');
+      expect(wins).toHaveLength(1);
+      expect(loses).toHaveLength(1);
+      expect(loses[0].reason.code).toBe('REFRESH_IN_PROGRESS');
+      const rotated = wins[0].value;
+      const claims = verifyAccessToken(rotated.accessToken, f.config.auth.accessSecret, Date.now(), {kid:f.config.auth.accessKeyId});
+      expect(claims.ver).toBe(2);
+      expect(await AuthSession.countDocuments({employeeId:f.actorId,deviceId:first.session.deviceId,revokedAt:null})).toBe(1);
+      await f.access(f.tokenFor(first.session)).expect(401);
+      await f.access(rotated.accessToken).expect(200);
+      await AuthSession.updateOne({_id:first.session._id},{$set:{revokedAt:new Date(Date.now()-31000)}});
+      await expect(refreshSession(first.token,f.context)).rejects.toMatchObject({code:'TOKEN_THEFT_DETECTED'});
+      expect((await AuthSession.findById(claims.sid)).revokeReason).toBe('TOKEN_REUSE_DETECTED');
+      expect((await AuthSession.findById(other.session._id)).revokedAt).toBeNull();
+      await f.access(rotated.accessToken).expect(401);
+      await f.access(f.tokenFor(other.session)).expect(200);
+    } finally { await f.dispose(); }
+  });
+
+  it('G08: refresh rejects a session that references a device owned by a different employee', async () => {
+    const f = await g08Fixture();
+    try {
+      const {session,token} = await f.makeSession(0);
+      await EmployeeDevice.updateOne({_id:session.deviceId},{$set:{employeeId:new mongoose.Types.ObjectId()}});
+      await expect(refreshSession(token,f.context)).rejects.toMatchObject({code:'SESSION_STALE'});
+      expect((await AuthSession.findById(session._id)).revokeReason).toBe('AUTH_STATE_CHANGED');
+      await EmployeeDevice.updateOne({_id:session.deviceId},{$set:{employeeId:f.actorId}});
+    } finally { await f.dispose(); }
   });
 
 });

@@ -12,6 +12,7 @@ const contextFrom = (req, dependencies) => ({
 export function createAuthController(dependencies) {
   return {
     login: async (req, res) => {
+      res.set('Cache-Control', 'no-store');
       const result = await login(req.validated.body, contextFrom(req, dependencies));
       if (result.httpStatus === 202)
         return sendAccepted(res, {
@@ -24,11 +25,10 @@ export function createAuthController(dependencies) {
       delete response.permissionKeys;
       return sendSuccess(res, response);
     },
-    refresh: async (req, res) =>
-      sendSuccess(
-        res,
-        await refreshSession(req.validated.body.refreshToken, contextFrom(req, dependencies))
-      ),
+    refresh: async (req, res) => {
+      res.set('Cache-Control', 'no-store');
+      return sendSuccess(res, await refreshSession(req.validated.body.refreshToken, contextFrom(req, dependencies)));
+    },
     logout: async (req, res) =>
       sendSuccess(res, await logout(req.validated.body, contextFrom(req, dependencies)))
   };

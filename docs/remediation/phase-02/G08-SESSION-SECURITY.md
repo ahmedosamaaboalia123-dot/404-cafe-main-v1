@@ -1,0 +1,9 @@
+# G08 — employee JWT and refresh-session security
+
+- New employee access tokens carry explicit ver=2, iss=404-cafe, aud=404-cafe-employee, subject, device, session, permission version, iat and exp. Only canonical three-part HS256 JWTs with the configured key ID are accepted.
+- Old two-part tokens and tokens without the new claim version are intentionally rejected. A valid existing refresh session can obtain a new access token; otherwise sign in again.
+- Configure AUTH_ACCESS_KEY_ID together with AUTH_ACCESS_SECRET. To rotate, move the old key and ID into AUTH_PREVIOUS_ACCESS_SECRET / AUTH_PREVIOUS_ACCESS_KEY_ID and set AUTH_PREVIOUS_ACCESS_UNTIL to an absolute ISO timestamp (maximum seven days from configuration). Configure every replica consistently. Remove previous settings after cutoff; the previous key cannot sign new tokens and is rejected at the cutoff. The old unbounded JWT_FALLBACK_SECRET environment setting is no longer used.
+- Expired, superseded and logged-out refresh credentials are rejected without revoking other sessions. A just-rotated token receives 409 for 30 seconds and never receives another token. Later reuse of an unexpired rotated token with known family ID revokes only that device's family. Legacy revoked sessions without family ID are rejected without speculative revocation. New logins begin a fresh family.
+- Every new HTTP admission and employee socket handshake re-reads employee, device and session state. Long-lived socket revocation and subscription revalidation remain separate Phase 02 groups. Permission caching policy is also handled separately.
+- Login/refresh responses use no-store. Existing refresh token wire protocol is retained; frontend token storage and coordination are tracked separately.
+- No production deployment or secret rotation is performed by this change.

@@ -20,8 +20,8 @@ import {
 } from '../employees/employee.models.js';
 import { resolveEmployeePermissions } from '../employees/permission.service.js';
 import { toEmployeeDto, toSidebarPermissions } from '../employees/employee.mapper.js';
-import { markEmployeeLoginSuccess, markEmployeeLoginLockout } from '../employees/employee.service.js';
-import { clearAuthContextCache, invalidateAuthContextCache, isSessionIdentityValid } from '../../platform/auth/employee-auth.middleware.js';
+import { markEmployeeLoginSuccess } from '../employees/employee.service.js';
+import { clearAuthContextCache, isSessionIdentityValid } from '../../platform/auth/employee-auth.middleware.js';
 
 const defaults = { AuthSession, Employee, EmployeeDevice, LoginAttempt, Role };
 

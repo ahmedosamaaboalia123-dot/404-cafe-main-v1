@@ -1,7 +1,7 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { createHmac } from 'node:crypto';
 import { signAccessToken, verifyAccessToken } from '../src/shared/utils/hash-token.js';
-import { isSessionIdentityValid, employeeAuth } from '../src/platform/auth/employee-auth.middleware.js';
+import { isSessionIdentityValid } from '../src/platform/auth/employee-auth.middleware.js';
 import { loadEnv, redactConfig } from '../src/config/env.js';
 
 const secret = 'current-secret-for-test-only-32-characters';

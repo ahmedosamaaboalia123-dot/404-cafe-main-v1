@@ -200,6 +200,6 @@ export function assertProductionReadiness(source = process.env) {
   if (!source.MONGODB_URI || !source.MONGODB_URI.startsWith('mongodb')) {
     throw new Error('Production boot failure: MONGODB_URI is required and must be a valid MongoDB connection string');
   }
-  const config = loadEnv(source);
+  loadEnv(source);
   return true;
 }
