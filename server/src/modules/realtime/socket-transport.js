@@ -39,7 +39,7 @@ async function resolveSocketIdentity(handshake, d = {}) {
   }
 
   // 2. Try table guest session authentication (TSV-S05 & TSV-D09)
-  const candidateTableToken = handshake?.auth?.tableToken || token;
+  const candidateTableToken = tableToken;
   if (candidateTableToken) {
     try {
       const guestResolver = d.serviceContext?.guestResolver ?? resolveGuestSession;
@@ -90,24 +90,75 @@ export function attachSocketTransport(server, d = {}, ioFactory) {
       next(new Error('unauthorized'));
     }
   });
+  const connections = new Map();
+  async function refreshIdentity(socket) {
+    const identity = await resolveSocketIdentity(socket.handshake, d);
+    const old = socket.data.identity;
+    if (old.kind !== identity.kind || (old.kind === 'employee' ? old.actorId !== identity.actorId : old.guestSessionId !== identity.guestSessionId)) {
+      throw new Error('IDENTITY_CHANGED');
+    }
+    socket.data.identity = identity;
+    if (identity.kind === 'employee') {
+      socket.data.auth = { actorType: 'EMPLOYEE', actorId: identity.actorId, permissions: identity.permissions };
+    }
+    return identity;
+  }
   io.on('connection', (socket) => {
+    const state = { socket, rooms: new Set(), queue: Promise.resolve(), pending: 0 };
+    connections.set(socket.id, state);
+    socket.on('disconnect', () => connections.delete(socket.id));
     socket.on('subscribe', (rooms, ack) => {
-      if (d.lifecycle && !d.lifecycle.isReady()) {
-        if (typeof ack === 'function') ack({ rooms: [], error: 'SERVICE_DRAINING' });
+      if (state.pending >= 2) {
+        if (typeof ack === 'function') ack({ rooms: [], error: 'SUBSCRIBE_BUSY' });
         return;
       }
-      const wanted = (Array.isArray(rooms) ? rooms : []).slice(0, MAX_SUBSCRIBE_ROOMS);
-      const identity = socket.data.identity;
-      const allowed = wanted.filter(
-        (room) => typeof room === 'string' && isRoomAllowed(room, identity)
-      );
-      for (const room of allowed) socket.join(room);
-      if (typeof ack === 'function') ack({ rooms: allowed });
+      state.pending++;
+      state.queue = state.queue.then(async () => {
+        if (!connections.has(socket.id) || (d.lifecycle && !d.lifecycle.isReady())) {
+          if (typeof ack === 'function') ack({ rooms: [], error: 'SERVICE_DRAINING' });
+          return;
+        }
+        const identity = await refreshIdentity(socket);
+        for (const room of state.rooms) {
+          if (!isRoomAllowed(room, identity)) {
+            await socket.leave(room);
+            state.rooms.delete(room);
+          }
+        }
+        const wanted = [...new Set((Array.isArray(rooms) ? rooms : []).slice(0, MAX_SUBSCRIBE_ROOMS))];
+        const allowed = [];
+        for (const room of wanted) {
+          if (!isRoomAllowed(room, identity)) continue;
+          if (!state.rooms.has(room)) {
+            if (state.rooms.size >= MAX_SUBSCRIBE_ROOMS) continue;
+            await socket.join(room);
+            state.rooms.add(room);
+          }
+          allowed.push(room);
+        }
+        if (typeof ack === 'function') ack({ rooms: allowed });
+      }).catch(() => {
+        if (typeof ack === 'function') ack({ rooms: [], error: 'UNAUTHORIZED' });
+        socket.disconnect(true);
+      }).finally(() => { state.pending--; });
     });
   });
   const unsubscribe = subscribeRealtime(async ({ rooms, envelope }) => {
-    // Socket.IO broadcasts to the union of rooms, not once per membership.
-    if (rooms.length) io.to(rooms).emit('event', envelope);
+    // Revalidate before delivery, not merely on initial handshake.
+    const wanted = new Set(rooms);
+    for (const state of connections.values()) {
+      if (![...state.rooms].some(room => wanted.has(room))) continue;
+      try {
+        if (d.lifecycle && !d.lifecycle.isReady()) continue;
+        const identity = await refreshIdentity(state.socket);
+        if (!connections.has(state.socket.id)) continue;
+        if ([...state.rooms].some(room => wanted.has(room) && isRoomAllowed(room, identity))) {
+          state.socket.emit('event', envelope);
+        }
+      } catch {
+        state.socket.disconnect(true);
+      }
+    }
   });
   const detach = async () => {
     unsubscribe();
