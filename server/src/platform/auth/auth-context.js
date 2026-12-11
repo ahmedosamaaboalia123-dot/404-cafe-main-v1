@@ -51,11 +51,8 @@ export function createEmployeeContext({
 
 export function hasPermission(context, permission) {
   if (!context) return false;
-  // EMP-C13: O(1) instantaneous lookup via Set instead of linear Array scan
-  if (context.permissionSet instanceof Set) {
-    return context.permissionSet.has('*') || context.permissionSet.has(permission);
-  }
-  return context?.permissions?.includes('*') || context?.permissions?.includes(permission);
+  // The frozen array is authoritative; Object.freeze does not freeze Set entries.
+  return Array.isArray(context.permissions) && (context.permissions.includes('*') || context.permissions.includes(permission));
 }
 
 export function requireContextPermission(context, permission) {
