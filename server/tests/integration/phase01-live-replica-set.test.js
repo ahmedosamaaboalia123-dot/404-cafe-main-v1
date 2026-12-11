@@ -15,7 +15,8 @@ import { Employee, Role, EmployeeDevice, AuthSession } from '../../src/modules/e
 import { employeeAuth } from '../../src/platform/auth/employee-auth.middleware.js';
 import { createAuthRouter } from '../../src/modules/auth/auth.routes.js';
 import { signAccessToken, verifyAccessToken, createOpaqueToken, hashToken } from '../../src/shared/utils/hash-token.js';
-import { createEmployee, updateEmployee } from '../../src/modules/employees/employee.service.js';
+import { createEmployee, updateEmployee, decideDevice } from '../../src/modules/employees/employee.service.js';
+import { createDurableRateLimiter, rateBucketId, RATE_POLICIES, RATE_COLLECTION } from '../../src/platform/http/durable-rate-limit.js';
 import { login, logout, refreshSession } from '../../src/modules/auth/auth.service.js';
 import { hashPassword, verifyPassword } from '../../src/shared/utils/password-hash.js';
 import { up as migratePasswords } from '../../src/migrations/009-g07-hash-employee-passwords.mjs';
@@ -662,6 +663,87 @@ describe.skipIf(!isSafeTestUri)('Phase 01.1 — Live MongoDB Replica Set Integra
       await call('refresh').set('Cookie',nextCookie).send({}).expect(401);
       await call('refresh',marker2).set('Cookie',cookie2).send({}).expect(200);
       expect((await AuthSession.findById(independent.session._id)).revokedAt).toBeNull();
+    }finally{await mongoose.connection.db.collection('loginattempts').deleteMany({employeeId:f.actorId});await f.dispose();}
+  });
+
+
+  it('G10: durable rate limits survive new limiter instances, concurrent admission, and expiry', async () => {
+    const scope='public-lookup', key='g10-'+new mongoose.Types.ObjectId();
+    const id=rateBucketId(scope,key), collection=mongoose.connection.db.collection(RATE_COLLECTION);
+    await collection.deleteOne({_id:id});
+    try {
+      const a=createDurableRateLimiter({scope}), b=createDurableRateLimiter({scope});
+      const results=await Promise.allSettled(Array.from({length:16},(_,i)=>(i%2?a:b).check(key)));
+      expect(results.filter(r=>r.status==='fulfilled')).toHaveLength(RATE_POLICIES[scope].limit);
+      expect(results.filter(r=>r.status==='rejected').every(r=>r.reason.code==='LOOKUP_RATE_LIMITED')).toBe(true);
+      const row=await collection.findOne({_id:id});
+      expect(row.count).toBe(10);
+      expect(JSON.stringify(row)).not.toContain(key);
+      await expect(createDurableRateLimiter({scope}).check(key)).rejects.toMatchObject({code:'LOOKUP_RATE_LIMITED'});
+      await collection.updateOne({_id:id},{$set:{expiresAt:new Date(Date.now()-1000)}});
+      await expect(createDurableRateLimiter({scope}).check(key)).resolves.toBeUndefined();
+      expect((await collection.findOne({_id:id})).count).toBe(1);
+      expect((await collection.indexes()).some(i=>i.key.expiresAt===1&&i.expireAfterSeconds===0)).toBe(true);
+    } finally {await collection.deleteOne({_id:id});}
+  });
+
+  it('G10: auth routes rate-limit before expensive authentication and do not trust a spoofed forwarded address',async()=>{
+    const key='127.0.0.1', scope='auth-login-ip';
+    const collection=mongoose.connection.db.collection(RATE_COLLECTION);
+    const ids=['127.0.0.1','::ffff:127.0.0.1','::1'].map(x=>rateBucketId(scope,x));
+    await collection.deleteMany({_id:{$in:ids}});
+    const app=express();app.use(express.json());app.set('trust proxy',false);
+    app.use('/auth',createAuthRouter({config:{http:{corsOrigins:[]},auth:{}}}));
+    app.use(errorHandler);
+    try{
+      // Invalid request bodies are counted, but do not invoke password hashing.
+      for(let i=0;i<RATE_POLICIES[scope].limit;i++)await request(app).post('/auth/login').set('X-Forwarded-For','198.51.100.'+(i+1)).send({}).expect(422);
+      const blocked=await request(app).post('/auth/login').set('X-Forwarded-For','203.0.113.9').send({}).expect(429);
+      expect(blocked.body.error.code).toBe('RATE_LIMITED');
+      expect(Number(blocked.headers['retry-after'])).toBeGreaterThan(0);
+      expect(await collection.countDocuments({_id:{$in:ids}})).toBe(1);
+    }finally{await collection.deleteMany({_id:{$in:ids}});}
+  });
+
+  it('G10: an explicitly blocked admin fingerprint is never automatically approved or issued a session',async()=>{
+    const f=await g08Fixture();
+    try {
+      await Role.updateOne({_id:f.employee.roleId},{$set:{level:100}});
+      await EmployeeDevice.updateOne({_id:f.devices[0]._id},{$set:{status:'BLOCKED',decisionReason:'security-review',blockedAt:new Date()}});
+      const input={name:f.employee.name,password:'g08-test-password',fingerprint:f.devices[0].fingerprint,device:{}};
+      await expect(login(input,f.context)).rejects.toMatchObject({code:'DEVICE_BLOCKED'});
+      expect((await EmployeeDevice.findById(f.devices[0]._id)).status).toBe('BLOCKED');
+      expect((await EmployeeDevice.findById(f.devices[0]._id)).decisionReason).toBe('security-review');
+      expect(await AuthSession.countDocuments({employeeId:f.actorId})).toBe(0);
+    }finally{await mongoose.connection.db.collection('loginattempts').deleteMany({employeeId:f.actorId});await f.dispose();}
+  });
+
+  it('G10: concurrent new admin logins cannot exceed the fifth active device',async()=>{
+    const f=await g08Fixture();
+    try{
+      await Role.updateOne({_id:f.employee.roleId},{$set:{level:100}});
+      const base={name:f.employee.name,password:'g08-test-password',device:{}};
+      const results=await Promise.allSettled([login({...base,fingerprint:'g10-new-a-'+f.actorId},f.context),login({...base,fingerprint:'g10-new-b-'+f.actorId},f.context)]);
+      expect(results.filter(r=>r.status==='fulfilled')).toHaveLength(1);
+      expect(results.find(r=>r.status==='rejected').reason.code).toBe('MAX_DEVICES_EXCEEDED');
+      expect(await EmployeeDevice.countDocuments({employeeId:f.actorId,status:'APPROVED'})).toBe(5);
+      expect(await AuthSession.countDocuments({employeeId:f.actorId,revokedAt:null})).toBe(1);
+    }finally{await mongoose.connection.db.collection('loginattempts').deleteMany({employeeId:f.actorId});await f.dispose();}
+  });
+
+  it('G10: concurrent approval and login share the same five-device policy lock',async()=>{
+    const f=await g08Fixture();
+    try{
+      await Role.updateOne({_id:f.employee.roleId},{$set:{level:100}});
+      const fingerprint='g10-blocked-'+f.actorId;
+      const blocked=await EmployeeDevice.create({employeeId:f.actorId,fingerprint,fingerprintHash:hashToken(fingerprint),status:'BLOCKED'});
+      const results=await Promise.allSettled([
+        decideDevice(blocked._id,'APPROVED',{expectedVersion:blocked.__v},f.context),
+        login({name:f.employee.name,password:'g08-test-password',device:{},fingerprint:'g10-new-'+f.actorId},f.context)
+      ]);
+      expect(results.filter(r=>r.status==='fulfilled')).toHaveLength(1);
+      expect(results.find(r=>r.status==='rejected').reason.code).toBe('MAX_DEVICES_EXCEEDED');
+      expect(await EmployeeDevice.countDocuments({employeeId:f.actorId,status:{$in:['APPROVED','PENDING']}})).toBe(5);
     }finally{await mongoose.connection.db.collection('loginattempts').deleteMany({employeeId:f.actorId});await f.dispose();}
   });
 
