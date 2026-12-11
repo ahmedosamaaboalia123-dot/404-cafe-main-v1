@@ -33,7 +33,9 @@ describe('G12 realtime security', () => {
     const result = projectRealtimeEnvelope(envelope, { kind: 'public' });
     expect(result.data).toEqual({ orderId: 'one', status: 'READY' });
     expect(result.requestId).toBeNull();
-    expect(projectRealtimeEnvelope(envelope, { kind: 'employee' })).toBe(envelope);
+    expect(projectRealtimeEnvelope(envelope, { kind: 'employee' })).toMatchObject({
+      data: { orderId: 'one', status: 'READY' }, requestId: null
+    });
   });
   it('rejects expired credentials and queries only the requested token scope', async () => {
     const now = new Date('2026-01-01T00:00:00Z');

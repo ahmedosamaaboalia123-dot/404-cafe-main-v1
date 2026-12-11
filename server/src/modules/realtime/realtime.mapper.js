@@ -11,12 +11,15 @@ export function mapRealtimePayload(outboxEvent) {
   };
 }
 
-/** Public realtime messages are invalidation signals, not private domain DTOs. */
+const PUBLIC_FIELDS = ['orderId', 'tableNumber', 'status', 'paymentStatus'];
+const EMPLOYEE_FIELDS = [...PUBLIC_FIELDS, 'materialId', 'supplierId', 'guestSessionId', 'tableNumberSnapshot', 'type'];
+
+/** Realtime messages invalidate views; domain details are fetched through authorized APIs. */
 export function projectRealtimeEnvelope(envelope, identity) {
-  if (identity?.kind === 'employee') return envelope;
-  if (identity?.kind !== 'public') return null;
+  if (identity?.kind !== 'employee' && identity?.kind !== 'public') return null;
   const data = {};
-  for (const key of ['orderId', 'tableNumber', 'status', 'paymentStatus']) {
+  const fields = identity.kind === 'employee' ? EMPLOYEE_FIELDS : PUBLIC_FIELDS;
+  for (const key of fields) {
     const value = envelope.data?.[key];
     if (typeof value === 'string' || typeof value === 'number') data[key] = value;
   }

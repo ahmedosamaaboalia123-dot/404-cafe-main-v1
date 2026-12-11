@@ -21,11 +21,11 @@ GitHub Actions run 48798993272, commit 2d493a3:
 
 ## Additional G12 changes
 - Socket handshake now treats employee, table, and tracking credentials as separate inputs. Tracking socket credentials use the same scoped, expiring read lookup as HTTP sync. Active sockets are revalidated before subscription and delivery.
-- Shared rooms now require authorization for each event aggregate in both Socket.IO and HTTP sync. Public payment and invoice events cannot leak through an order room. Public payloads remain primitive invalidation signals.
+- Shared rooms now require authorization for each event aggregate in both Socket.IO and HTTP sync. Public payment and invoice events cannot leak through an order room. Public and employee payloads expose only approved primitive invalidation fields. Nested outbox data is excluded from both transports.
 - Sync queries filter by requested room in MongoDB and page by `createdAt` and `_id`. `nextCursor` gives deterministic continuation across aggregate-specific sequences. The client follows it until exhaustion. `afterSequence` remains accepted for older clients.
 - Added indexes for aggregate, order, and table outbox lookups. Apply them in a controlled migration after index diff review.
 - A shared eight-slot gate bounds credential checks across connections and publications. The pending queue is capped at 500; overflow rejects publication for durable outbox retry.
-- Frontend socket factories send explicit credentials. Subscription failures reach the caller. The realtime test now asserts cleanup of all three registered listeners.
+- Frontend socket factories send explicit credentials. Subscription failures reach the caller. The table service consumer reads projected `data` fields. The realtime test now asserts cleanup of all three registered listeners.
 
 ## Verification on 2026-12-11
 - Targeted backend realtime, security, and pagination tests passed, 46/46.
@@ -38,8 +38,8 @@ GitHub Actions run 48798993272, commit 2d493a3:
 
 ## Remaining acceptance gates
 - Real Socket.IO and MongoDB load runs at 50, 100, and 500 clients, including simultaneous publications, slow database responses, failures, revocation, and reconnects.
-- Aggregate-specific employee payload review and complete original issue-to-fix mapping.
+- Complete original issue-to-fix mapping and verify every aggregate's intended notification contract with real clients.
 - Seeded replica-set pagination verification with unrelated historical events and concurrent inserts; index validation and controlled application.
 - Final full test and CI verification on the pushed commit. Keep G12 OPEN until those results meet the definition of done.
 
-Code commit: `4687b6d`. Test and workflow commit: `7ff1828`. Baseline CI failure: [run 48799580087](https://github.com/ahmedosamaaboalia123-dot/404-cafe-main-v1/actions/runs/48799580087). Append final pushed commit and CI links after verification.
+Code commit: `4687b6d`. Test and workflow commit: `7ff1828`. G12 targeted CI [run 48803633050](https://github.com/ahmedosamaaboalia123-dot/404-cafe-main-v1/actions/runs/48803633050) passed. General CI [run 48803632885](https://github.com/ahmedosamaaboalia123-dot/404-cafe-main-v1/actions/runs/48803632885) failed on backend lint and frontend tests; its baseline job failed the same categories. Final security update awaits a fresh CI run.

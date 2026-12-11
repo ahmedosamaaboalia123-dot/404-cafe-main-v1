@@ -46,8 +46,8 @@ export function useTableServiceRequests(tab = "open", page = 1, filters = {}) {
 
   const handleRealtimeEvent = useCallback((event) => {
     playTableServiceAlert();
-    const tableNo = event?.payload?.tableNumber || event?.payload?.tableNumberSnapshot;
-    const type = event?.payload?.type;
+    const tableNo = event?.data?.tableNumber || event?.data?.tableNumberSnapshot;
+    const type = event?.data?.type;
     const isRepeat = event?.eventName === "table-service.repeated";
     notifyDesktopAlert(isRepeat ? "تنبيه متكرر على خدمة طاولة!" : "نداء خدمة طاولة جديد", {
       body: tableNo
