@@ -205,7 +205,7 @@ export async function login(input, context) {
         Boolean(employee.isRootAdmin) ||
         (loginRole !== null &&
           loginRole !== undefined &&
-          (loginRole.name === 'Admin' || (loginRole.level ?? 0) >= 100));
+          (loginRole.name === 'Admin' && loginRole.isSystem === true));
 
       await lockDevicePolicy(models, employee._id, tx.session);
       const existingDevice = await models.EmployeeDevice.findOne({
