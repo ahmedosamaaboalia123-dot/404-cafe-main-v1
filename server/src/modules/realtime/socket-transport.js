@@ -148,19 +148,22 @@ export function attachSocketTransport(server, d = {}, ioFactory) {
   const unsubscribe = subscribeRealtime(async ({ rooms, envelope }) => {
     // Revalidate before delivery, not merely on initial handshake.
     const wanted = new Set(rooms);
-    for (const state of connections.values()) {
-      if (![...state.rooms].some(room => wanted.has(room))) continue;
-      try {
-        if (d.lifecycle && !d.lifecycle.isReady()) continue;
-        const identity = await refreshIdentity(state.socket);
-        if (!connections.has(state.socket.id)) continue;
-        if ([...state.rooms].some(room => wanted.has(room) && isRoomAllowed(room, identity))) {
-          state.socket.emit('event', projectRealtimeEnvelope(envelope, identity));
+    const matching = [...connections.values()].filter(state => [...state.rooms].some(room => wanted.has(room)));
+    // Bound database concurrency rather than serializing all recipients or starting unbounded queries.
+    for (let offset = 0; offset < matching.length; offset += 8) {
+      await Promise.all(matching.slice(offset, offset + 8).map(async state => {
+        try {
+          if (d.lifecycle && !d.lifecycle.isReady()) return;
+          const identity = await refreshIdentity(state.socket);
+          if (connections.get(state.socket.id) !== state) return;
+          if ([...state.rooms].some(room => wanted.has(room) && isRoomAllowed(room, identity))) {
+            state.socket.emit('event', projectRealtimeEnvelope(envelope, identity));
+          }
+        } catch {
+          connections.delete(state.socket.id);
+          state.socket.disconnect(true);
         }
-      } catch {
-        connections.delete(state.socket.id);
-        state.socket.disconnect(true);
-      }
+      }));
     }
   });
   const detach = async () => {
