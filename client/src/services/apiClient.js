@@ -6,7 +6,7 @@ import { useAuthStore } from "@/store/authStore";
 import { refreshV1AccessTokenOnce } from "@/api/v1Client";
 import { getOperationPrincipalEpoch, setOperationPrincipal } from "@/api/idempotency";
 import { wireProtectedTransport } from "@/api/protectedTransport";
-import { updateAdminSocketToken } from "@/services/realtime";
+import { browserSession, sessionChanged } from "@/modules/auth/services/browserSession";
 
 
 
@@ -56,11 +56,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const sharedRefresh = () => {
     if(!refreshPromise){
         refreshPromise = refreshV1AccessTokenOnce()
-            .then((accessToken) => {
-                useAuthStore.getState().setAccessToken(accessToken);
-                updateAdminSocketToken(accessToken);
-                return accessToken;
-            })
+            
             .finally(() => { refreshPromise = null; });
     }
     return refreshPromise;
@@ -80,31 +76,30 @@ apiClient.interceptors.request.use(
 
     const employee = useAuthStore.getState()?.employee;
     if (employee?.id || employee?._id) setOperationPrincipal(String(employee.id || employee._id));
-    const token =
-    localStorage.getItem(
-        appConfig.tokenKey
-    );
+    const token = browserSession.token();
 
 
 
-    const publicRequest = /\/(?:v1\/)?(?:public-orders|table-experience|table-sessions|customer-access-sessions|customer\/orders)(?:\/|$)/.test(String(config.url || "")) &&
+    const publicRequest = Boolean(config.skipAdminAuth || config._publicRequest) || /\/(?:v1\/)?(?:public-orders|table-experience|table-sessions|customer-access-sessions|customer\/orders)(?:\/|$)/.test(String(config.url || "")) &&
       (String(config.url || "").includes("table-experience") || String(config.url || "").includes("public-orders") || Boolean(config.headers?.["X-Table-Token"]) || String(config.url || "").includes("customer-access-sessions") || String(config.url || "").includes("customer/orders"));
     if (config._principalEpoch !== undefined && config._principalEpoch !== getOperationPrincipalEpoch()) {
         return Promise.reject(new Error("SESSION_CHANGED"));
     }
     config._principalEpoch = getOperationPrincipalEpoch();
     config._publicRequest = publicRequest;
-    if (publicRequest) {
+    if (!publicRequest && config._browserMarker !== undefined && config._browserMarker !== browserSession.marker()) throw sessionChanged();
+    if (!publicRequest && browserSession.marker() && !browserSession.current()) throw sessionChanged();
+    if (!publicRequest) config._browserMarker = browserSession.marker();
+    if (publicRequest) { config.skipAdminAuth = true;
         if (typeof config.headers?.delete === "function") config.headers.delete("Authorization");
         else if (config.headers) { delete config.headers.Authorization; delete config.headers.authorization; }
     } else if(token){
+        if (/^[a-z][a-z0-9+.-]*:|^\/\//i.test(String(config.url ?? "")) || (config.baseURL && config.baseURL !== appConfig.apiBaseUrl)) throw sessionChanged();
 
 
         config.headers.Authorization =
         `Bearer ${token}`;
-
-
-    }
+    } else if(config.headers) { if(typeof config.headers.delete==="function")config.headers.delete("Authorization");else {delete config.headers.Authorization;delete config.headers.authorization;} }
 
 
 
@@ -135,8 +130,7 @@ apiClient.interceptors.response.use(
 
 (response)=>{
 
-    if (!response.config?._publicRequest && response.config?._principalEpoch !== undefined &&
-        response.config._principalEpoch !== getOperationPrincipalEpoch()) return Promise.reject(new Error("SESSION_CHANGED"));
+    if (!response.config?._publicRequest && ((response.config?._principalEpoch!==undefined && response.config._principalEpoch!==getOperationPrincipalEpoch()) || (response.config?._browserMarker!==undefined && (response.config._browserMarker!==browserSession.marker() || (browserSession.marker()&&!browserSession.current()))))) return Promise.reject(sessionChanged());
     signalAvailable();
 
 
@@ -148,8 +142,7 @@ apiClient.interceptors.response.use(
 
 (error)=>{
 
-    if (!error.config?._publicRequest && error.config?._principalEpoch !== undefined &&
-        error.config._principalEpoch !== getOperationPrincipalEpoch()) return Promise.reject(error);
+    if (!error.config?._publicRequest && ((error.config?._principalEpoch!==undefined && error.config._principalEpoch!==getOperationPrincipalEpoch()) || (error.config?._browserMarker!==undefined && (error.config._browserMarker!==browserSession.marker() || (browserSession.marker()&&!browserSession.current()))))) return Promise.reject(sessionChanged());
     const noResponse = !error.response;
     const unavailable = noResponse || error.response?.status === 503;
 
@@ -188,12 +181,12 @@ apiClient.interceptors.response.use(
     // single-flight (safe with refresh rotation) and never wipe stored
     // tokens from this legacy client, so a stale parallel request cannot
     // burn the rotated refresh token or log a valid session out.
-    if(error.response?.status === 401 && canAutoRetry(originalRequest) && !isAuthRequest && !isGuestRequest && !originalRequest?._retry){
+    if(error.response?.status === 401 && canAutoRetry(originalRequest) && !isAuthRequest && !isGuestRequest && !originalRequest?.skipAdminAuth && browserSession.current() && !originalRequest?._retry){
         originalRequest._retry = true;
 
         return sharedRefresh()
             .then((accessToken) => {
-                if (originalRequest._principalEpoch !== getOperationPrincipalEpoch()) throw new Error("SESSION_CHANGED");
+                if (originalRequest._principalEpoch !== getOperationPrincipalEpoch() || originalRequest._browserMarker !== browserSession.marker() || !browserSession.current()) throw sessionChanged();
                 originalRequest.headers.Authorization = `Bearer ${accessToken}`;
                 return apiClient(originalRequest);
             })

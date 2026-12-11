@@ -1,7 +1,8 @@
 import { create } from "zustand";
 import { setOperationPrincipal, detachPrincipalOperations } from "@/api/idempotency";
 
-const hasStoredToken = () => typeof localStorage !== "undefined" && Boolean(localStorage.getItem("access_token"));
+import { browserSession } from "@/modules/auth/services/browserSession";
+const hasStoredToken = () => browserSession.current();
 const emptySession = {
   token: null, employee: null, role: null, permissions: [],
   notifications: { unreadCount: 0, items: [] }, currentAttendance: null,
@@ -15,7 +16,7 @@ export const useAuthStore = create((set) => ({
     const id = data.employee?.id ?? data.employee?._id;
     setOperationPrincipal(id);
     return set({
-    token: data.token ?? null, employee: data.employee ?? null, role: data.role ?? null,
+    isAuthChecking: false, token: data.token ?? null, employee: data.employee ?? null, role: data.role ?? null,
     permissions: data.permissions ?? [], notifications: data.notifications ?? emptySession.notifications,
     currentAttendance: data.currentAttendance ?? null,
     shift: data.currentShift ?? data.shift ?? null, featureFlags: data.featureFlags ?? {},

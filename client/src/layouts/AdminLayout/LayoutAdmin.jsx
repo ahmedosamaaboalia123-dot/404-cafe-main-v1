@@ -1,5 +1,5 @@
 import { Suspense, useMemo, useState, useEffect } from "react";
-import { Outlet, useLocation, useNavigate } from "react-router-dom";
+import { Outlet, useLocation } from "react-router-dom";
 
 import Header from "./components/Header/Header";
 import Sidebar from "./components/Sidebar/Sidebar";
@@ -10,15 +10,10 @@ import { LayoutShellContext } from "./context/LayoutShellContext";
 import ContentErrorBoundary from "./components/ErrorBoundary/ContentErrorBoundary";
 import ContentSkeletonLoader from "./components/Suspense/ContentSkeletonLoader";
 import { useEscapeKey } from "./hooks/useKeyboardShortcutStack";
-import { initCrossTabSync } from "../../shared/utils/crossTabSync";
-import { disconnectAdminSocket } from "../../services/realtime";
-import { useAuthStore } from "../../store/authStore";
-import { appConfig } from "../../app/config";
 import PendingOperationsPanel from "./components/PendingOperationsPanel";
 
 function LayoutAdmin() {
     const location = useLocation();
-    const navigate = useNavigate();
     // HSB-C02 & HSB-F04 & HSB-F08: Encapsulated sidebar state with persistence & mobile guards
     const {
         isDesktopSidebarOpen,
@@ -27,25 +22,6 @@ function LayoutAdmin() {
         toggleMobileSidebar,
         closeMobileSidebar
     } = useSidebarState();
-
-    // HSB-D02: Cross-tab session teardown & token sync listener (local teardown ONLY — never re-broadcast!)
-    useEffect(() => {
-        const unsubscribe = initCrossTabSync(() => {
-            try { disconnectAdminSocket(); } catch {}
-            useAuthStore.getState().clearAuth();
-            navigate("/login", { replace: true });
-        });
-        const handleTokenSync = (event) => {
-            if (event?.key === appConfig.tokenKey && event.newValue) {
-                useAuthStore.getState().setAccessToken(event.newValue);
-            }
-        };
-        window.addEventListener("storage", handleTokenSync);
-        return () => {
-            unsubscribe();
-            window.removeEventListener("storage", handleTokenSync);
-        };
-    }, [navigate]);
 
     // HSB-S17: Escape Key Priority Stack for mobile drawer dismissal
     useEscapeKey(closeMobileSidebar, isMobileSidebarOpen);

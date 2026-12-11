@@ -1,6 +1,6 @@
 import { io } from "socket.io-client";
 import { appConfig } from "@/app/config";
-import { useAuthStore } from "@/store/authStore";
+import { browserSession } from "@/modules/auth/services/browserSession";
 import { acceptEvent } from "./sequenceStore";
 import { syncRoom } from "./syncClient";
 
@@ -61,19 +61,8 @@ export function createRoomConnection({ socket, rooms, onEvent, onSnapshot, onErr
 
 let adminSocket;
 const scopes = new Map();
-let storageListenerInstalled = false;
-function installTokenListener() {
-  if (storageListenerInstalled || typeof window === "undefined") return;
-  storageListenerInstalled = true;
-  window.addEventListener("storage", (event) => {
-    if (event.key !== appConfig.tokenKey) return;
-    if (!event.newValue) disconnectAdminSocket();
-    else updateAdminSocketToken(event.newValue);
-  });
-}
 export function getAdminSocket() {
-  installTokenListener();
-  if (!adminSocket) adminSocket = io(resolveSocketUrl(), { auth: { token: useAuthStore.getState().token || localStorage.getItem(appConfig.tokenKey) }, transports: ["websocket", "polling"], autoConnect: true });
+  if (!adminSocket) adminSocket = io(resolveSocketUrl(), { auth: { token: browserSession.token() }, transports: ["websocket", "polling"], autoConnect: Boolean(browserSession.token()) });
   return adminSocket;
 }
 export function updateAdminSocketToken(token) { if (adminSocket) { adminSocket.auth = { token }; adminSocket.disconnect().connect(); } }

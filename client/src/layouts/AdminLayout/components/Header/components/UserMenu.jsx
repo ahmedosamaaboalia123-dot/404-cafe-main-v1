@@ -31,9 +31,8 @@ function UserMenu() {
   const queryClient = useQueryClient();
 
   // HSB-C07: Consolidated Zustand subscriptions via useShallow preventing re-render churn
-  const { clearAuth, setCurrentAttendance, currentAttendance, employee, role } = useAuthStore(
+  const { setCurrentAttendance, currentAttendance, employee, role } = useAuthStore(
     useShallow((state) => ({
-      clearAuth: state.clearAuth,
       setCurrentAttendance: state.setCurrentAttendance,
       currentAttendance: state.currentAttendance,
       employee: state.employee,
@@ -290,15 +289,10 @@ function UserMenu() {
     try {
       // HSB-C06 & HSB-D06: Encapsulated session teardown with Socket-First disconnect
       await authService.terminateSession();
-      // HSB-F01: Purge React Query cache completely to prevent sensitive data leaks
-      queryClient.clear();
-      clearAuth();
-      navigate("/login", { replace: true });
+      if (!useAuthStore.getState().employee) navigate("/login", { replace: true });
     } catch (e) {
-      console.warn("Logout error:", e);
-      queryClient.clear();
-      clearAuth();
-      navigate("/login", { replace: true });
+      console.warn("Remote logout could not be confirmed", e?.code);
+      if (!useAuthStore.getState().employee) navigate("/login", { replace: true });
     } finally {
       setIsLoggingOut(false);
     }

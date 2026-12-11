@@ -1,4 +1,7 @@
 import axios from "axios";
+import { browserSession, createBrowserSession, browserHeaders, sessionChanged, withAuthLock } from "@/modules/auth/services/browserSession";
+import { queryClient } from "./queryClient";
+import { disconnectAdminSocket, updateAdminSocketToken } from "@/services/realtime";
 import { appConfig } from "@/app/config";
 import { useAuthStore } from "@/store/authStore";
 import { normalizeApiError } from "./apiError";
@@ -76,91 +79,57 @@ export function createV1Client({
   baseURL = resolveV1BaseUrl(appConfig.apiBaseUrl),
   timeout = 30_000,
   storage = globalThis.localStorage,
+  session = storage === globalThis.localStorage ? browserSession : createBrowserSession(storage),
   authStore = useAuthStore,
   onAccessToken,
   onSessionCleared,
   axiosModule = axios,
 } = {}) {
   const client = axiosModule.create({ baseURL, timeout, headers: { "Content-Type": "application/json" } });
-  let refreshPromise = null;
-  let sessionEpoch = 0;
-
-  const clearSession = () => {
+  let refreshPromise = null, refreshMarker = null, sessionEpoch = 0;
+  const clearSession = (expected = session.marker(), options = {}) => {
+    if (!session.invalidate(expected, options)) return false;
     sessionEpoch += 1;
-    storage?.removeItem(appConfig.tokenKey);
-    storage?.removeItem(appConfig.refreshTokenKey);
-    storage?.removeItem("auth_session");
-    // Detach in-memory private state while preserving persisted unresolved recovery
-    // evidence scoped to the original principal for future recovery on re-login.
     detachPrincipalOperations();
     authStore?.getState?.().clearAuth?.();
     cancelAllPendingRequests();
     onSessionCleared?.();
+    return true;
   };
-
-  const withCrossTabLock = async (fn) => {
-    const locks = typeof navigator !== "undefined" ? navigator.locks : null;
-    if (locks && typeof locks.request === "function") {
-      return locks.request("caffee_404_auth_refresh_lock", fn);
-    }
-    return fn();
-  };
-
   const refreshAccessTokenOnce = (failedAccessToken = null) => {
-    if (refreshPromise) return refreshPromise;
-    const epochAtStart = sessionEpoch;
-    refreshPromise = withCrossTabLock(async () => {
-      // If another tab already refreshed access_token while we waited for the lock, reuse it immediately!
-      const latestAccessToken = storage?.getItem(appConfig.tokenKey);
-      if (failedAccessToken && latestAccessToken && latestAccessToken !== failedAccessToken) {
-        onAccessToken?.(latestAccessToken);
-        return latestAccessToken;
+    const marker = session.marker();
+    if (!marker || !session.current()) return Promise.reject(sessionChanged());
+    if (refreshPromise && refreshMarker === marker) return refreshPromise;
+    const epoch = sessionEpoch, principal = getOperationPrincipalEpoch();
+    const valid = () => session.marker() === marker && session.current() && epoch === sessionEpoch && principal === getOperationPrincipalEpoch();
+    refreshMarker = marker;
+    const promise = withAuthLock(async () => {
+      if (!valid()) throw sessionChanged();
+      const latest = session.token();
+      if (failedAccessToken && latest && latest !== failedAccessToken) return latest;
+      try {
+        const response = await axiosModule.post(`${baseURL}/auth/refresh`, {}, { timeout, withCredentials: true, headers: browserHeaders(marker) });
+        if (!valid()) throw sessionChanged();
+        const data = assertEnvelope(response.data).data;
+        if (!data?.accessToken || data.refreshToken !== undefined) throw new Error("Invalid browser refresh response");
+        const expected = authStore?.getState?.().employee;
+        if (expected && String(expected.id ?? expected._id) !== String(data.employee?.id ?? data.employee?._id)) { clearSession(marker); throw sessionChanged(); }
+        session.accept(marker,data.accessToken);
+        onAccessToken?.(data.accessToken);
+        return data.accessToken;
+      } catch(error) {
+        if (!valid()) throw sessionChanged();
+        const status=error?.response?.status, code=error?.response?.data?.error?.code;
+        if(status===401||status===403)clearSession(marker);
+        else if(status===409&&code==="REFRESH_IN_PROGRESS")clearSession(marker,{localOnly:true});
+        else clearSession(marker,{uncertain:true});
+        throw error;
       }
-
-      const refreshToken = storage?.getItem(appConfig.refreshTokenKey);
-      if (!refreshToken) {
-        throw normalizeApiError({ response: { status: 401, data: { code: "REFRESH_TOKEN_MISSING", messageAr: "انتهت الجلسة" } } });
-      }
-
-      let lastErr = null;
-      for (let attempt = 0; attempt < 2; attempt += 1) {
-        try {
-          const response = await axiosModule.post(`${baseURL}/auth/refresh`, { refreshToken }, { timeout });
-          // HSB-S11: Abort if logout/clearSession occurred while refresh request was in flight
-          const activeRefreshToken = storage?.getItem(appConfig.refreshTokenKey);
-          if (!activeRefreshToken || sessionEpoch !== epochAtStart) {
-            throw new Error("Session terminated during refresh");
-          }
-          const data = assertEnvelope(response.data).data;
-          if (!data?.accessToken || !data?.refreshToken) throw new Error("Refresh response is incomplete");
-          storage?.setItem(appConfig.tokenKey, data.accessToken);
-          storage?.setItem(appConfig.refreshTokenKey, data.refreshToken);
-          onAccessToken?.(data.accessToken);
-          return data.accessToken;
-        } catch (err) {
-          lastErr = err;
-          const status = err?.response?.status;
-          const code = err?.response?.data?.code || err?.response?.data?.error?.code;
-          // Another tab JUST rotated the token (409 REFRESH_IN_PROGRESS): wait briefly and pick up the fresh token from storage
-          if (status === 409 && code === "REFRESH_IN_PROGRESS") {
-            await new Promise((resolve) => setTimeout(resolve, 350));
-            const updatedAccess = storage?.getItem(appConfig.tokenKey);
-            if (updatedAccess && updatedAccess !== failedAccessToken) {
-              onAccessToken?.(updatedAccess);
-              return updatedAccess;
-            }
-          }
-          // Transient cold-start 503 or network hiccup: retry once instead of killing the session
-          if (attempt === 0 && (!status || status >= 500 || status === 409)) {
-            await new Promise((resolve) => setTimeout(resolve, 800));
-            continue;
-          }
-          throw err;
-        }
-      }
-      throw lastErr;
-    }).finally(() => { refreshPromise = null; });
-    return refreshPromise;
+    });
+    refreshPromise=promise;
+    const finish=()=>{if(refreshPromise===promise){refreshPromise=null;refreshMarker=null;}};
+    promise.then(finish,finish);
+    return promise;
   };
 
   client.interceptors.request.use((config) => {
@@ -173,12 +142,22 @@ export function createV1Client({
       throw normalizeApiError({ response: { status: 409, data: { error: { code: "SESSION_CHANGED" } } } });
     }
     config._principalEpoch = getOperationPrincipalEpoch();
-    const token = storage?.getItem(appConfig.tokenKey);
+    const isPublic = Boolean(config.skipAdminAuth || config._publicRequest);
+    if (!isPublic && config._browserMarker !== undefined && config._browserMarker !== session.marker()) throw sessionChanged();
+    if (!isPublic && session.marker() && !session.current()) { clearSession(session.marker(), {localOnly:true}); throw sessionChanged(); }
+    if (!isPublic) config._browserMarker = session.marker();
+    const token = session.token();
     config.headers = config.headers || {};
-    if (config.skipAdminAuth) {
+    if (config.skipAdminAuth || config._publicRequest) {
       if (typeof config.headers.delete === "function") config.headers.delete("Authorization");
       else { delete config.headers.Authorization; delete config.headers.authorization; }
-    } else if (token) config.headers.Authorization = `Bearer ${token}`;
+    } else if (token) {
+      if (/^[a-z][a-z0-9+.-]*:|^\/\//i.test(String(config.url ?? "")) || (config.baseURL && config.baseURL !== baseURL)) throw sessionChanged();
+      config.headers.Authorization = `Bearer ${token}`;
+    } else {
+      if (typeof config.headers.delete === "function") config.headers.delete("Authorization");
+      else { delete config.headers.Authorization; delete config.headers.authorization; }
+    }
     if (!config.headers["X-Request-Id"]) {
       const reqId = createRequestId();
       config.headers["X-Request-Id"] = reqId;
@@ -190,7 +169,7 @@ export function createV1Client({
 
   client.interceptors.response.use(
     (response) => {
-      if (response.config?._principalEpoch !== undefined && response.config._principalEpoch !== getOperationPrincipalEpoch()) {
+      if (!response.config?.skipAdminAuth && ((response.config?._browserMarker !== undefined && (response.config._browserMarker !== session.marker() || (session.marker() && !session.current()))) || (response.config?._principalEpoch !== undefined && response.config._principalEpoch !== getOperationPrincipalEpoch()))) {
         return Promise.reject(normalizeApiError({ response: { status: 409, data: { error: { code: "SESSION_CHANGED" } } } }));
       }
       // HSB-D08: Track server time from HTTP Date header to eliminate client clock drift
@@ -203,9 +182,9 @@ export function createV1Client({
     async (error) => {
       const request = error?.config;
       const requestClass = classifyRequest(request);
-      const stale = () => request?._principalEpoch !== undefined && request._principalEpoch !== getOperationPrincipalEpoch();
+      const stale = () => !request?.skipAdminAuth && ((request?._browserMarker !== undefined && (request._browserMarker !== session.marker() || (session.marker() && !session.current()))) || (request?._principalEpoch !== undefined && request._principalEpoch !== getOperationPrincipalEpoch()));
       const staleError = () => normalizeApiError({ response: { status: 409, data: { error: { code: "SESSION_CHANGED" } } } });
-      if (stale()) return Promise.reject(normalizeApiError(error));
+      if (stale()) return Promise.reject(staleError());
       const responseCode = error?.response?.data?.code || error?.response?.data?.error?.code;
       const isRetryableStartup503 =
         error?.response?.status === 503 &&
@@ -248,7 +227,7 @@ export function createV1Client({
         !authRequest && requestClass === "READ_ONLY" && !request?.skipAdminAuth &&
         !isTerminalAuthError &&
         !request?._v1Retried &&
-        storage?.getItem(appConfig.refreshTokenKey);
+        !request?.noAuthRefresh && session.current();
 
       if (canRefresh) {
         request._v1Retried = true;
@@ -260,25 +239,19 @@ export function createV1Client({
           request.headers = { ...request.headers, Authorization: `Bearer ${token}` };
           return client(request);
         } catch (refreshError) {
-          const refreshStatus = refreshError?.response?.status ?? refreshError?.status;
-          // ONLY clear session on definitive 401/403 from /auth/refresh; keep tokens on transient network/timeout/5xx hiccups!
-          if (!stale() && (refreshStatus === 401 || refreshStatus === 403 || !storage?.getItem(appConfig.refreshTokenKey))) {
-            clearSession();
-          }
           return Promise.reject(normalizeApiError(refreshError));
         }
       }
       if (error?.response?.status === 401 && !authRequest && !request?.skipAdminAuth && requestClass === "READ_ONLY") {
         const sentAuth = String(request?.headers?.Authorization || request?.headers?.authorization || "");
         const failedToken = sentAuth.startsWith("Bearer ") ? sentAuth.slice(7) : null;
-        const currentStoredToken = storage?.getItem(appConfig.tokenKey);
-        // If another tab or concurrent call ALREADY updated access_token, retry once instead of logging out!
-        if (failedToken && currentStoredToken && currentStoredToken !== failedToken && !request?._v1TokenSwapped) {
+        const currentToken = session.token();
+        if (failedToken && currentToken && currentToken !== failedToken && !request?._v1TokenSwapped && !request?.noAuthRefresh) {
           request._v1TokenSwapped = true;
-          request.headers = { ...request.headers, Authorization: `Bearer ${currentStoredToken}` };
+          request.headers = { ...request.headers, Authorization: `Bearer ${currentToken}` };
           return client(request);
         }
-        clearSession();
+        if (session.marker()) clearSession(session.marker());
       }
       let normalized = normalizeApiError(error);
       const mutation = requestClass === "IDEMPOTENT_MUTATION" || requestClass === "UNPROTECTED_MUTATION";
@@ -312,7 +285,8 @@ export function createV1Client({
 }
 
 const defaultV1 = createV1Client({
-  onAccessToken: (token) => useAuthStore.getState().setAccessToken?.(token),
+  onAccessToken: (token) => { useAuthStore.getState().setAccessToken?.(token); updateAdminSocketToken(token); },
+  onSessionCleared: () => { disconnectAdminSocket(); queryClient.clear(); },
 });
 export const v1Client = defaultV1.client;
 export const clearV1Session = defaultV1.clearSession;
