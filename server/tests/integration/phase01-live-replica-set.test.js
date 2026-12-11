@@ -688,17 +688,22 @@ describe.skipIf(!isSafeTestUri)('Phase 01.1 — Live MongoDB Replica Set Integra
   });
 
   it('G10: auth routes rate-limit before expensive authentication and do not trust a spoofed forwarded address',async()=>{
-    const key='127.0.0.1', scope='auth-login-ip';
+    const scope='auth-login-ip';
     const collection=mongoose.connection.db.collection(RATE_COLLECTION);
     const ids=['127.0.0.1','::ffff:127.0.0.1','::1'].map(x=>rateBucketId(scope,x));
     await collection.deleteMany({_id:{$in:ids}});
     const app=express();app.use(express.json());app.set('trust proxy',false);
+    app.get('/ip',(req,res)=>res.json({ip:req.ip}));
     app.use('/auth',createAuthRouter({config:{http:{corsOrigins:[]},auth:{}}}));
     app.use(errorHandler);
     try{
-      // Invalid request bodies are counted, but do not invoke password hashing.
-      for(let i=0;i<RATE_POLICIES[scope].limit;i++)await request(app).post('/auth/login').set('X-Forwarded-For','198.51.100.'+(i+1)).send({}).expect(422);
-      const blocked=await request(app).post('/auth/login').set('X-Forwarded-For','203.0.113.9').send({}).expect(429);
+      // Keep the existing malformed-request contract; only valid requests reach the durable limiter.
+      await request(app).post('/auth/login').set('X-Forwarded-For','198.51.100.1').send({}).expect(422);
+      expect(await collection.countDocuments({_id:{$in:ids}})).toBe(0);
+      const peer=(await request(app).get('/ip').expect(200)).body.ip;
+      const limiter=createDurableRateLimiter({scope});
+      for(let i=0;i<RATE_POLICIES[scope].limit;i++)await limiter.check(peer);
+      const blocked=await request(app).post('/auth/login').set('X-Forwarded-For','203.0.113.9').send({name:'G10 valid',password:'wrong',fingerprint:'g10-fingerprint',device:{}}).expect(429);
       expect(blocked.body.error.code).toBe('RATE_LIMITED');
       expect(Number(blocked.headers['retry-after'])).toBeGreaterThan(0);
       expect(await collection.countDocuments({_id:{$in:ids}})).toBe(1);

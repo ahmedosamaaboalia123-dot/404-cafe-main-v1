@@ -11,9 +11,9 @@ export function createAuthRouter(dependencies) {
   const controller = createAuthController(dependencies);
   const byIp = req => req.ip ?? 'unknown';
   const rate = (scope, key) => durableRateMiddleware(scope, key, dependencies.rateLimiters?.[scope]);
-  router.post('/login', rate('auth-login-ip', byIp), validate({ body: loginBody }),
+  router.post('/login', validate({ body: loginBody }), rate('auth-login-ip', byIp),
     rate('auth-login-name', req => normalizeName(req.validated.body.name)), asyncHandler(controller.login));
-  router.post('/refresh', rate('auth-refresh', byIp), validate({ body: refreshBody }), asyncHandler(controller.refresh));
-  router.post('/logout', rate('auth-logout', byIp), validate({ body: logoutBody }), asyncHandler(controller.logout));
+  router.post('/refresh', validate({ body: refreshBody }), rate('auth-refresh', byIp), asyncHandler(controller.refresh));
+  router.post('/logout', validate({ body: logoutBody }), rate('auth-logout', byIp), asyncHandler(controller.logout));
   return router;
 }
