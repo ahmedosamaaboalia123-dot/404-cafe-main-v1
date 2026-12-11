@@ -7,6 +7,9 @@ import { resolveSyncIdentity } from './realtime.sync.js';
 import { resolveGuestSession } from '../table-experience/table-experience.middleware.js';
 
 const MAX_SUBSCRIBE_ROOMS = 20;
+const ROOM_RATE_LIMIT = 10;
+const ROOM_RATE_WINDOW_MS = 10000;
+const MAX_EVENT_IDS = 1024;
 
 function authenticateSocket(token, d = {}) {
   const req = {
@@ -133,10 +136,21 @@ export function attachSocketTransport(server, d = {}, ioFactory) {
     return identity;
   }
   io.on('connection', (socket) => {
-    const state = { socket, rooms: new Set(), queue: Promise.resolve(), pending: 0 };
+    const state = { socket, rooms: new Set(), queue: Promise.resolve(), pending: 0, requests: [], eventIds: new Set() };
     connections.set(socket.id, state);
     socket.on('disconnect', () => connections.delete(socket.id));
+    const admit = (ack) => {
+      const now = Date.now();
+      state.requests = state.requests.filter(time => now - time < ROOM_RATE_WINDOW_MS);
+      if (state.requests.length >= ROOM_RATE_LIMIT) {
+        if (typeof ack === 'function') ack({ rooms: [], error: 'SUBSCRIBE_RATE_LIMITED' });
+        return false;
+      }
+      state.requests.push(now);
+      return true;
+    };
     socket.on('subscribe', (rooms, ack) => {
+      if (!admit(ack)) return;
       if (state.pending >= 2) {
         if (typeof ack === 'function') ack({ rooms: [], error: 'SUBSCRIBE_BUSY' });
         return;
@@ -172,6 +186,28 @@ export function attachSocketTransport(server, d = {}, ioFactory) {
         socket.disconnect(true);
       }).finally(() => { state.pending--; });
     });
+    socket.on('unsubscribe', (rooms, ack) => {
+      if (!admit(ack)) return;
+      if (state.pending >= 2) {
+        if (typeof ack === 'function') ack({ rooms: [], error: 'SUBSCRIBE_BUSY' });
+        return;
+      }
+      state.pending++;
+      state.queue = state.queue.then(async () => {
+        const removed = [];
+        for (const room of [...new Set((Array.isArray(rooms) ? rooms : []).slice(0, MAX_SUBSCRIBE_ROOMS))]) {
+          if (!state.rooms.has(room)) continue;
+          state.rooms.delete(room);
+          await socket.leave(room);
+          removed.push(room);
+        }
+        if (typeof ack === 'function') ack({ rooms: removed });
+      }).catch(() => {
+        connections.delete(socket.id);
+        socket.disconnect(true);
+        if (typeof ack === 'function') ack({ rooms: [], error: 'UNSUBSCRIBE_FAILED' });
+      }).finally(() => { state.pending--; });
+    });
   });
   const unsubscribe = subscribeRealtime(async ({ rooms, envelope }) => {
     // Revalidate before delivery, not merely on initial handshake.
@@ -182,12 +218,19 @@ export function attachSocketTransport(server, d = {}, ioFactory) {
           if (d.lifecycle && !d.lifecycle.isReady()) return;
           const identity = await refreshIdentity(state.socket);
           if (connections.get(state.socket.id) !== state) return;
-          if ([...state.rooms].some(room => wanted.has(room) && isEventAllowedForRoom({
+          const authorizedRooms = [...state.rooms].filter(room => wanted.has(room) && isEventAllowedForRoom({
             aggregateType: envelope.aggregateType,
             aggregateId: envelope.aggregateId,
             payloadSafe: envelope.data
-          }, room, identity))) {
-            state.socket.emit('event', projectRealtimeEnvelope(envelope, identity));
+          }, room, identity));
+          if (authorizedRooms.length) {
+            const eventId = envelope.eventId;
+            if (eventId && state.eventIds.has(eventId)) return;
+            if (eventId) {
+              state.eventIds.add(eventId);
+              if (state.eventIds.size > MAX_EVENT_IDS) state.eventIds.delete(state.eventIds.values().next().value);
+            }
+            state.socket.emit('event', { ...projectRealtimeEnvelope(envelope, identity), rooms: authorizedRooms });
           }
         } catch {
           connections.delete(state.socket.id);
