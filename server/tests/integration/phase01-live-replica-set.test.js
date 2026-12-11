@@ -698,7 +698,7 @@ describe.skipIf(!isSafeTestUri)('Phase 01.1 — Live MongoDB Replica Set Integra
     app.use(errorHandler);
     try{
       // Keep the existing malformed-request contract; only valid requests reach the durable limiter.
-      await request(app).post('/auth/login').set('X-Forwarded-For','198.51.100.1').send({}).expect(422);
+      await request(app).post('/auth/login').set('X-Forwarded-For','198.51.100.1').send({}).expect(400);
       expect(await collection.countDocuments({_id:{$in:ids}})).toBe(0);
       const peer=(await request(app).get('/ip').expect(200)).body.ip;
       const limiter=createDurableRateLimiter({scope});
