@@ -133,7 +133,7 @@ describe('login device flow', () => {
     const permission = { _id: 'p1', key: 'orders.read', pageKey: 'orders', action: 'read' };
     const models = {
       Employee: { findOne: () => chained(employee), updateOne: async () => ({ acknowledged: true, matchedCount: 1, modifiedCount: 1 }) },
-      Role: { findById: () => chained({ _id: 'r1', name: 'Admin', level: 100 }) },
+      Role: { findById: () => chained({ _id: 'r1', name: 'Admin', level: 100, isSystem: true }) },
       EmployeeDevice: {
         findOne: () => chained(null),
         countDocuments: () => chained(0),
@@ -217,7 +217,7 @@ describe('login device flow', () => {
         create: async ([value]) => [{ _id: 's1', ...value }],
         updateMany: vi.fn(async () => ({ modifiedCount: 0 }))
       },
-      Role: { findById: () => chained({ _id: 'r1', name: 'Admin', level: 100 }) },
+      Role: { findById: () => chained({ _id: 'r1', name: 'Admin', level: 100, isSystem: true }) },
       Permission: { find: () => ({ lean: async () => [permission] }) },
       RolePermission: {
         find: () => ({ lean: async () => [{ roleId: 'r1', permissionId: 'p1' }] })
