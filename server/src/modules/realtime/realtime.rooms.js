@@ -187,45 +187,27 @@ export function resolveEventRooms(event) {
 }
 
 export function isRoomAllowed(room, identity) {
-  if (!identity) return false;
-  if (identity.kind === 'public') return identity.rooms.includes(room);
-  if (room === `employee:${identity.actorId}`) return true;
-  if (room === 'audit:stream')
-    return (identity.permissions ?? []).includes('audit.read');
-  if (
-    room.startsWith('order:') ||
-    room.startsWith('table:') ||
-    room.startsWith('material:') ||
-    room.startsWith('supplier:') ||
-    room.startsWith('guest-session:') ||
-    room.startsWith('customer-session:')
-  )
-    return true;
-  if (room === 'admin:tables') {
-    const perms = identity.permissions ?? [];
-    return (
-      perms.includes('tables.read') ||
-      perms.includes('tables.manage') ||
-      perms.includes('orders.read') ||
-      perms.includes('orders.manage')
-    );
+  if (typeof room !== 'string' || !identity || room.length > 200) return false;
+  if (identity.kind === 'public') return Array.isArray(identity.rooms) && identity.rooms.includes(room);
+  if (identity.kind !== 'employee') return false;
+  const perms = identity.permissions ?? [];
+  const has = (...keys) => keys.some(key => typeof key === 'string' && (perms.includes('*') || perms.includes(key)));
+  if (identity.actorId && room === `employee:${identity.actorId}`) return true;
+  const parts = room.split(':');
+  if (parts.length === 2 && parts[1]) {
+    if (parts[0] === 'order') return has('orders.read', 'orders.manage');
+    if (parts[0] === 'table') return has('tables.read', 'tables.manage');
+    if (parts[0] === 'material') return has('inventory.read');
+    if (parts[0] === 'supplier') return has('suppliers.read');
+    if (parts[0] === 'guest-session') return has('tables.read');
+    if (parts[0] === 'customer-session') return has('customers.read');
   }
-  if (room === 'admin:purchases') {
-    const perms = identity.permissions ?? [];
-    return perms.includes('purchases.read') || perms.includes('purchase-returns.read');
-  }
-  if (room.startsWith('kds:')) {
-    return (identity.permissions ?? []).includes('preparation.read');
-  }
-  if (room.startsWith('admin:'))
-    return (identity.permissions ?? []).includes(ADMIN_ROOM_PERMISSIONS[room]);
-  if (room.startsWith('aggregate:')) {
-    const aggregateType = room.split(':')[1];
-    if (aggregateType === 'PurchaseReturn') {
-      const perms = identity.permissions ?? [];
-      return perms.includes('purchases.read') || perms.includes('purchase-returns.read');
-    }
-    return (identity.permissions ?? []).includes(AGGREGATE_PERMISSIONS[aggregateType]);
+  if (room === 'admin:tables') return has('tables.read', 'tables.manage', 'orders.read', 'orders.manage');
+  if (room === 'admin:purchases') return has('purchases.read', 'purchase-returns.read');
+  if (Object.hasOwn(ADMIN_ROOM_PERMISSIONS, room)) return has(ADMIN_ROOM_PERMISSIONS[room]);
+  if (parts.length === 3 && parts[0] === 'aggregate' && parts[2] && Object.hasOwn(AGGREGATE_PERMISSIONS, parts[1])) {
+    if (parts[1] === 'PurchaseReturn') return has('purchases.read', 'purchase-returns.read');
+    return has(AGGREGATE_PERMISSIONS[parts[1]]);
   }
   return false;
 }
