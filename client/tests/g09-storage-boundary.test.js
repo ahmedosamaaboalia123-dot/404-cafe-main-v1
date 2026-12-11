@@ -1,12 +1,11 @@
-// @vitest-environment node
 import { readdirSync,readFileSync } from "node:fs";
-import { join } from "node:path";
-import { fileURLToPath, URL } from "node:url";
+import { join, resolve } from "node:path";
 import { describe,expect,it } from "vitest";
 
 describe("G09 persistent credential boundary",()=>{
   it("does not read or write employee bearer tokens through web storage anywhere in application source",()=>{
-    const root=fileURLToPath(new URL("../src",import.meta.url));
+    const root=resolve(process.cwd(),"src");
+    expect(readFileSync(join(root,"app","config.js"),"utf8")).toContain("appConfig");
     const files=[];
     function walk(dir){for(const e of readdirSync(dir,{withFileTypes:true})){const p=join(dir,e.name);if(e.isDirectory())walk(p);else if(/\.[jt]sx?$/.test(e.name))files.push(p);}}
     walk(root);
