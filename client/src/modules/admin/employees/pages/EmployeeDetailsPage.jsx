@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { ArrowRight, Check, Copy, Eye, EyeOff, KeyRound, Laptop, Pencil, Save, ShieldCheck, Trash2, Unlock } from "lucide-react";
+import { ArrowRight, Check, Copy, Eye, EyeOff, Laptop, Pencil, Save, ShieldCheck, Trash2, Unlock } from "lucide-react";
 import PageHeader from "@/shared/components/PageHeader/PageHeader";
 import Button from "@/shared/components/Button/Button";
 import Input from "@/shared/components/Input/Input";
@@ -659,7 +659,6 @@ export default function EmployeeDetailsPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const permissions = useAuthStore((state) => state.permissions);
-  const canViewPassword = can(permissions, "employees.password.view");
   const canUpdate = can(permissions, "employees.update");
   const canDecide = can(permissions, "employees.devices.decide");
   const canManageMatrix = can(permissions, "employees.permissions.manage");
@@ -667,10 +666,7 @@ export default function EmployeeDetailsPage() {
   const [activityPage, setActivityPage] = useState(1);
   const [devicePage, setDevicePage] = useState(1);
   const [attendancePage, setAttendancePage] = useState(1);
-  const include = useMemo(
-    () => (canViewPassword ? ["password", "attendance", "permissions", "activity"] : ["attendance", "permissions", "activity"]),
-    [canViewPassword],
-  );
+  const include = useMemo(() => ["attendance", "permissions", "activity"], []);
   const details = useEmployeeDetails(id, include, { activityPage, activityLimit: 10, attendancePage, attendanceLimit: 10 });
   const devicesQuery = useEmployeeDevices({ employeeId: id, page: devicePage, limit: 10 });
   const rolesQuery = useRoles();
@@ -678,8 +674,7 @@ export default function EmployeeDetailsPage() {
   const deleteMutation = useDeleteEmployee();
   const unlockMutation = useUnlockEmployee();
   const currentEmployeeId = useAuthStore((state) => state.employee?.id);
-  const [showPassword, setShowPassword] = useState(false);
-  const [copiedPassword, setCopiedPassword] = useState(false);
+
 
   const refetchAll = async () => {
     await Promise.all([details.refetch(), devicesQuery.refetch()]);
@@ -708,7 +703,6 @@ export default function EmployeeDetailsPage() {
   const devicesPageMeta = devicesQuery.data?.pageMeta;
   const attendance = asItems(details.data?.attendance);
   const attendancePageMeta = details.data?.attendance?.pageMeta;
-  const passwordPlainText = details.data?.passwordPlainText ?? null;
   const employeeRole = roles.find((role) => String(role.id) === String(employee?.roleId));
   const isAdminEmployee = isAdminRole(employeeRole);
 
@@ -717,12 +711,6 @@ export default function EmployeeDetailsPage() {
     (employee.lockoutUntil && new Date(employee.lockoutUntil) > new Date())
   );
 
-  const copyPassword = () => {
-    if (!passwordPlainText) return;
-    navigator.clipboard?.writeText(passwordPlainText);
-    setCopiedPassword(true);
-    setTimeout(() => setCopiedPassword(false), 2000);
-  };
 
   return (
     <div className="employee-details-page" dir="rtl">
@@ -803,65 +791,6 @@ export default function EmployeeDetailsPage() {
         </div>
 
         <BasicInfoSection employee={employee} roles={roles} canUpdate={canUpdate} onSaved={refetchAll} />
-
-        {passwordPlainText && (
-          <section className="employee-detail-card" aria-label="كلمة المرور">
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px", flexWrap: "wrap", gap: "8px" }}>
-              <h2 style={{ margin: 0, display: "flex", alignItems: "center", gap: "6px" }}>
-                <KeyRound size={17} />
-                كلمة المرور
-              </h2>
-              {/* EMP-U04: Password reveal toggle and instant copy button with feedback */}
-              <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
-                <button
-                  type="button"
-                  onClick={copyPassword}
-                  className="btn-password-toggle"
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: "5px",
-                    padding: "4px 10px",
-                    fontSize: "12px",
-                    borderRadius: "0px",
-                    background: copiedPassword ? "#edf7f0" : "#f4ece4",
-                    color: copiedPassword ? "#0d5322" : "#4b2f22",
-                    border: `1px solid ${copiedPassword ? "#9ad4a6" : "#dfd2c5"}`,
-                    cursor: "pointer"
-                  }}
-                  title="نسخ كلمة المرور إلى الحافظة"
-                >
-                  {copiedPassword ? <Check size={14} /> : <Copy size={14} />}
-                  {copiedPassword ? "تم النسخ!" : "نسخ كلمة المرور"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((prev) => !prev)}
-                  className="btn-password-toggle"
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: "6px",
-                    padding: "4px 10px",
-                    fontSize: "12px",
-                    borderRadius: "0px",
-                    background: "#f4ece4",
-                    color: "#4b2f22",
-                    border: "1px solid #dfd2c5",
-                    cursor: "pointer"
-                  }}
-                  title={showPassword ? "إخفاء كلمة المرور" : "إظهار كلمة المرور"}
-                >
-                  {showPassword ? <EyeOff size={14} /> : <Eye size={14} />}
-                  {showPassword ? "إخفاء" : "إظهار"}
-                </button>
-              </div>
-            </div>
-            <p className="password-reveal" dir="ltr" style={{ fontFamily: "monospace", letterSpacing: showPassword ? "normal" : "4px", fontSize: "14px" }}>
-              {showPassword ? passwordPlainText : "••••••••"}
-            </p>
-          </section>
-        )}
 
         <section className="employee-detail-card" aria-label="أجهزة الموظف">
           <h2>

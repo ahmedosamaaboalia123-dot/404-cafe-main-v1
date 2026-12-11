@@ -95,7 +95,6 @@ export function toEmployeesScreen(data = {}) {
 export function toEmployeeDetails(data = {}) {
   return {
     employee: data.employee ? cleanEmployee(data.employee) : null,
-    passwordPlainText: data.passwordPlainText ?? null,
     devices: data.devices ? { items: (data.devices.items || []).map(cleanDevice), pageMeta: readPageMeta(data.devices.pageMeta, data.devices.items?.length || 0) } : null,
     permissions: data.permissions ?? null,
     attendance: data.attendance ?? null,

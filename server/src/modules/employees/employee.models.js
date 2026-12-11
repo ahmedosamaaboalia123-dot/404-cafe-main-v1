@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { hashPassword, isPasswordHash } from '../../shared/utils/password-hash.js';
 
 // OCC configuration adhering strictly to ADR-04 and Constitution
 const options = { timestamps: true, versionKey: '__v', optimisticConcurrency: true };
@@ -8,7 +9,7 @@ const employeeSchema = new mongoose.Schema(
     employeeCode: { type: String, trim: true, uppercase: true, index: true }, // EMP-F13: Unique employee business code
     name: { type: String, required: true, trim: true },
     normalizedName: { type: String, required: true, index: true }, // EMP-F13: Non-unique to allow identical Arabic names
-    passwordPlainText: { type: String, required: true, select: false }, // EMP-F01
+    passwordHash: { type: String, required: true, select: false, validate: isPasswordHash },
     position: { type: String, required: true, trim: true },
     phone: { type: String, trim: true, default: null }, // EMP-F18
     wage: { type: Number, min: 0, default: 0 }, // EMP-F18 & EMP-D17
@@ -42,6 +43,23 @@ const employeeSchema = new mongoose.Schema(
   },
   options
 );
+// Compatibility for internal document creation: plaintext is write-only,
+// held in memory only and never a MongoDB schema path.
+employeeSchema.virtual('passwordPlainText').set(function (value) {
+  this.$locals.initialPassword = value;
+});
+employeeSchema.pre('validate', async function () {
+  if (this.$locals.initialPassword !== undefined) {
+    const value = this.$locals.initialPassword;
+    delete this.$locals.initialPassword;
+    this.passwordHash = await hashPassword(value);
+  }
+});
+employeeSchema.set('toJSON', { transform: (_doc, result) => {
+  delete result.passwordHash;
+  delete result.passwordPlainText;
+  return result;
+} });
 employeeSchema.index({ isDeleted: 1, status: 1, name: 1, _id: 1 });
 employeeSchema.index({ normalizedName: 1, isDeleted: 1 });
 employeeSchema.index({ roleId: 1, status: 1 }); // EMP-D04: Foreign key compound index

@@ -65,14 +65,14 @@ export async function listPendingMigrations(migrationsDir, context = {}) {
     const content = await readFile(file.file, 'utf8');
     const checksum = computeChecksum(content);
     const row = appliedByName.get(file.name);
-    if (!row) {
-      pending.push({ ...file, checksum, status: 'PENDING' });
-      continue;
-    }
-    if (row.checksum !== checksum)
+    if (row && row.checksum !== checksum)
       throw Object.assign(new Error(`migration checksum drift: ${file.name}`), {
         code: 'MIGRATION_CHECKSUM_DRIFT'
       });
+    if (!row || row.status !== 'APPLIED' || !row.completedAt) {
+      pending.push({ ...file, checksum, status: 'PENDING' });
+      continue;
+    }
   }
   return {
     pending,
@@ -111,7 +111,7 @@ export async function runPendingMigrations(migrationsDir, context = {}) {
       const startedAt = context.now ?? new Date();
       await models.Migration.findOneAndUpdate(
         { name: migration.name },
-        { $set: { checksum: migration.checksum, status: 'APPLIED', startedAt, runner: owner } },
+        { $set: { checksum: migration.checksum, status: 'FAILED', startedAt, completedAt: null, runner: owner } },
         { upsert: true }
       );
       try {

@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
+import { hashPassword } from '../src/shared/utils/password-hash.js';
+const testPasswordHash = await hashPassword('plain');
 import { login, refreshSession } from '../src/modules/auth/auth.service.js';
 import { toEmployeePrivateDto } from '../src/modules/employees/employee.mapper.js';
 import { decideDevice, deleteEmployee } from '../src/modules/employees/employee.service.js';
@@ -28,7 +30,7 @@ const baseContext = {
 };
 
 describe('employee password and token policy', () => {
-  it('reveals plaintext password only with the dedicated permission', () => {
+  it('never reveals plaintext passwords, even with the legacy permission', () => {
     const employee = {
       _id: 'e1',
       name: 'Admin',
@@ -53,7 +55,7 @@ describe('employee password and token policy', () => {
         { permissions: [AUTH_PERMISSIONS.PASSWORD_VIEW] },
         { revealPassword: true }
       ).passwordPlainText
-    ).toBe('visible-value');
+    ).toBeUndefined();
   });
 
   it('signs, verifies, and expires access tokens deterministically', () => {
@@ -75,7 +77,7 @@ describe('login device flow', () => {
       _id: 'e1',
       name: 'Admin',
       normalizedName: 'admin',
-      passwordPlainText: 'plain',
+      passwordHash: testPasswordHash,
       status: 'ACTIVE'
     };
     const models = {
@@ -122,7 +124,7 @@ describe('login device flow', () => {
       _id: 'e1',
       name: 'Admin',
       normalizedName: 'admin',
-      passwordPlainText: 'plain',
+      passwordHash: testPasswordHash,
       status: 'ACTIVE',
       roleId: 'r1',
       permissionsVersion: 1,
@@ -185,7 +187,7 @@ describe('login device flow', () => {
       name: 'Admin',
       position: 'Manager',
       roleId: 'r1',
-      passwordPlainText: 'plain',
+      passwordHash: testPasswordHash,
       status: 'ACTIVE',
       permissionsVersion: 1,
       workStart: '09:00',
@@ -251,7 +253,7 @@ describe('login device flow', () => {
     const attempts = [];
     const models = {
       Employee: {
-        findOne: () => chained({ _id: 'e1', passwordPlainText: 'plain', status: 'INACTIVE' })
+        findOne: () => chained({ _id: 'e1', passwordHash: testPasswordHash, status: 'INACTIVE' })
       },
       LoginAttempt: {
         create: async ([value]) => {

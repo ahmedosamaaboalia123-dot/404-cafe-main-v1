@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { hashPassword, verifyPassword } from '../../shared/utils/password-hash.js';
 import { runInTransaction } from '../../platform/database/transaction.js';
 import { enqueueDomainEvent } from '../../platform/events/outbox-writer.js';
 import { ApiError } from '../../platform/http/api-error.js';
@@ -65,10 +66,13 @@ export async function createEmployee(input, context = {}) {
         scheduleData = schedule.toObject();
       }
 
+      const { passwordPlainText, ...employeeInput } = input;
+      const passwordHash = await hashPassword(passwordPlainText);
       const [employee] = await models.Employee.create(
         [
           {
-            ...input,
+            ...employeeInput,
+            passwordHash,
             ...scheduleData,
             employeeCode,
             phone: cleanPhone,
@@ -97,7 +101,7 @@ export async function createEmployee(input, context = {}) {
         { ...tx, ...context }
       );
 
-      return { employee, role, passwordPlainText: employee.passwordPlainText };
+      return { employee, role };
     },
     context,
     context.transactionOptions
@@ -112,7 +116,7 @@ export async function updateEmployee(employeeId, input, context = {}) {
         _id: employeeId,
         $or: [{ __v: input.expectedVersion }, { version: input.expectedVersion }]
       })
-        .select('+passwordPlainText +financialIntegrityHash')
+        .select('+passwordHash +financialIntegrityHash')
         .session(tx.session);
 
       if (!employee) {
@@ -128,7 +132,7 @@ export async function updateEmployee(employeeId, input, context = {}) {
         const expected = input.expectedVersion !== undefined ? Number(input.expectedVersion) : currentVersion;
         if (Math.abs(currentVersion - expected) <= 1 || input.expectedVersion === undefined) {
           employee = await models.Employee.findById(employeeId)
-            .select('+passwordPlainText +financialIntegrityHash')
+            .select('+passwordHash +financialIntegrityHash')
             .session(tx.session);
         } else {
           throw new ApiError({
@@ -144,7 +148,7 @@ export async function updateEmployee(employeeId, input, context = {}) {
 
       const passwordChanged =
         input.passwordPlainText !== undefined &&
-        input.passwordPlainText !== employee.passwordPlainText;
+        !(await verifyPassword(input.passwordPlainText, employee.passwordHash));
 
       // Pre-validation of deactivation
       if (input.status === 'INACTIVE') {
@@ -182,9 +186,10 @@ export async function updateEmployee(employeeId, input, context = {}) {
       }
 
       // EMP-C07: Safe document mutation via .set() to preserve setters and OCC tracking
-      for (const key of ['name', 'passwordPlainText', 'position', 'wage', 'roleId', 'status', 'employeeCode']) {
+      for (const key of ['name', 'position', 'wage', 'roleId', 'status', 'employeeCode']) {
         if (input[key] !== undefined) employee.set(key, input[key]);
       }
+      if (passwordChanged) employee.set('passwordHash', await hashPassword(input.passwordPlainText));
       if (input.phone !== undefined) {
         employee.set('phone', input.phone ? new PhoneNumberVO(input.phone).value : null);
       }

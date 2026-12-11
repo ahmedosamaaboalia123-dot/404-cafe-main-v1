@@ -1,6 +1,3 @@
-import { hasPermission } from '../../platform/auth/auth-context.js';
-import { AUTH_PERMISSIONS } from '../../shared/constants/auth.constants.js';
-
 const id = (value) => String(value?._id ?? value?.id ?? value);
 export function toEmployeeDto(employee) {
   const isLockedOut = employee.lockoutUntil ? new Date(employee.lockoutUntil) > new Date() : false;
@@ -33,11 +30,8 @@ export function toEmployeeDto(employee) {
     version: employee.__v ?? employee.version ?? 0
   };
 }
-export function toEmployeePrivateDto(employee, context, { revealPassword = false } = {}) {
-  const result = { employee: toEmployeeDto(employee) };
-  if (revealPassword && hasPermission(context, AUTH_PERMISSIONS.PASSWORD_VIEW))
-    result.passwordPlainText = employee.passwordPlainText;
-  return result;
+export function toEmployeePrivateDto(employee) {
+  return { employee: toEmployeeDto(employee) };
 }
 export function toDeviceDto(device) {
   return {
@@ -106,6 +100,7 @@ export function sanitizeEmployeeForPublic(employee) {
   if (!employee) return null;
   const dto = typeof employee.toObject === 'function' ? employee.toObject() : { ...employee };
   delete dto.passwordPlainText;
+  delete dto.passwordHash;
   delete dto.financialIntegrityHash;
   delete dto.__v;
   return toEmployeeDto(dto);

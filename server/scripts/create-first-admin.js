@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { hashPassword } from '../src/shared/utils/password-hash.js';
 import mongoose from 'mongoose';
 import { loadEnv } from '../src/config/env.js';
 import { normalizeName } from '../src/shared/utils/normalize-name.js';
@@ -61,7 +62,7 @@ export async function createFirstAdmin({ name, password, roleName = 'Admin' }, c
     {
       name,
       normalizedName: normalizeName(name),
-      passwordPlainText: password,
+      passwordHash: await hashPassword(password),
       position: 'مدير',
       roleId: role._id,
       workStart: '09:00',

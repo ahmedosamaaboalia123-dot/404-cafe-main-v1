@@ -1,3 +1,4 @@
+import { verifyPassword } from '../../shared/utils/password-hash.js';
 import { writeAudit } from '../../platform/audit/audit-writer.js';
 import { enqueueDomainEvent } from '../../platform/events/outbox-writer.js';
 import { hashToken, createOpaqueToken, signAccessToken } from '../../shared/utils/hash-token.js';
@@ -89,7 +90,7 @@ export async function login(input, context) {
       const models = context.models ?? defaults;
       const normalizedLoginName = normalizeName(input.name);
       const employee = await models.Employee.findOne({ normalizedName: normalizedLoginName })
-        .select('+passwordPlainText +financialIntegrityHash')
+        .select('+passwordHash +financialIntegrityHash')
         .session(tx.session);
       const fingerprintHash = hashToken(input.fingerprint);
 
@@ -115,8 +116,9 @@ export async function login(input, context) {
         };
       }
 
-      // EMP-F01: Compare against plain text password
-      if (!employee || employee.passwordPlainText !== input.password) {
+      // G07: only a versioned salted password hash can authorize a login.
+      const passwordValid = await verifyPassword(input.password, employee?.passwordHash);
+      if (!employee || !passwordValid) {
         if (employee) {
           // EMP-D02: Atomic increment of failed attempts to prevent concurrent race conditions
           const updatedEmployee = await models.Employee.findByIdAndUpdate(

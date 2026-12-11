@@ -1,7 +1,5 @@
 import { buildPageMeta, buildSkipLimit, parsePage } from '../../platform/database/pagination.js';
 import { ApiError } from '../../platform/http/api-error.js';
-import { hasPermission } from '../../platform/auth/auth-context.js';
-import { AUTH_PERMISSIONS } from '../../shared/constants/auth.constants.js';
 import { normalizeArabicName } from '../../shared/utils/normalize-name.js';
 import { Employee, EmployeeDevice, Role } from './employee.models.js';
 import { toDeviceDto, toEmployeeDto, toEmployeePrivateDto } from './employee.mapper.js';
@@ -90,14 +88,11 @@ export async function getEmployeesScreen(filters = {}, context = {}) {
 
 export async function getEmployeeDetails(employeeId, includes = [], context = {}) {
   const models = context.models ?? { Employee, EmployeeDevice };
-  const canReveal =
-    includes.includes('password') && hasPermission(context, AUTH_PERMISSIONS.PASSWORD_VIEW);
-  let query = models.Employee.findById(employeeId);
-  if (canReveal) query = query.select('+passwordPlainText');
-  const employee = await query.lean();
+  // Legacy include=password is accepted for compatibility, but never exposes credentials.
+  const employee = await models.Employee.findById(employeeId).lean();
   if (!employee)
     throw new ApiError({ code: 'EMPLOYEE_NOT_FOUND', status: 404, messageAr: 'الموظف غير موجود' });
-  const result = toEmployeePrivateDto(employee, context, { revealPassword: canReveal });
+  const result = toEmployeePrivateDto(employee);
   if (includes.includes('devices')) {
     const devices = await models.EmployeeDevice.find({ employeeId })
       .sort({ createdAt: -1, _id: -1 })

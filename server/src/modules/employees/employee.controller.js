@@ -24,7 +24,7 @@ export function createEmployeeController(dependencies) {
       const result = await createEmployee(req.validated.body, context);
       return sendCreated(
         res,
-        toEmployeePrivateDto(result.employee, context, { revealPassword: true })
+        toEmployeePrivateDto(result.employee)
       );
     },
     details: async (req, res) => {
