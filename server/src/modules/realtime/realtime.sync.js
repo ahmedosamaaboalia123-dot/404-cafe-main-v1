@@ -17,7 +17,7 @@ const MAX_ROOMS = 20;
 
 function runMiddleware(middleware, req) {
   return new Promise((resolve, reject) => {
-    middleware(req, {}, (error) => (error ? reject(error) : resolve()));
+    middleware(req, { set() {} }, (error) => (error ? reject(error) : resolve()));
   });
 }
 
@@ -25,29 +25,30 @@ export async function resolveSyncIdentity(req, d = {}, context = {}) {
   const models = context.syncModels ?? {};
   const header = req.get?.('authorization');
   if (header?.startsWith('Bearer ')) {
-    try {
-      await runMiddleware(employeeAuth(d.config, d.authDependencies), req);
-      if (req.auth?.actorType === 'EMPLOYEE')
-        return {
-          kind: 'employee',
-          actorId: String(req.auth.actorId),
-          permissions: [...(req.auth.permissions ?? [])]
-        };
-    } catch {
-      // Fall through to public credentials below.
-    }
+    await runMiddleware(employeeAuth(d.config, d.authDependencies), req);
+    if (req.auth?.actorType === 'EMPLOYEE') return {
+      kind: 'employee',
+      actorId: String(req.auth.actorId),
+      permissions: [...(req.auth.permissions ?? [])]
+    };
+    throw new ApiError({ code: 'AUTH_REQUIRED', status: 401, messageAr: 'تسجيل الدخول مطلوب' });
   }
   const rooms = new Set();
-  const orderToken = req.get?.('x-order-action-token') ?? req.get?.('x-tracking-read-token');
-  if (orderToken) {
-    const credentialModel = models.CustomerOrderCredential ?? CustomerOrderCredential;
+  const credentialModel = models.CustomerOrderCredential ?? CustomerOrderCredential;
+  for (const [headerName, hashField, expiryField] of [
+    ['x-order-action-token', 'orderActionTokenHash', 'actionExpiresAt'],
+    ['x-tracking-read-token', 'trackingReadTokenHash', 'readExpiresAt']
+  ]) {
+    const token = req.get?.(headerName);
+    if (typeof token !== 'string' || !token || token.length > 512) continue;
+    const now = context.now ?? new Date();
     const credential = await credentialModel.findOne({
-      $or: [
-        { trackingReadTokenHash: hashToken(orderToken) },
-        { orderActionTokenHash: hashToken(orderToken) }
-      ]
+      [hashField]: hashToken(token), status: 'ACTIVE', [expiryField]: { $gt: now }
     });
-    if (credential && credential.status === 'ACTIVE') rooms.add(`order:${credential.orderId}`);
+    if (credential?.status === 'ACTIVE' && credential.orderId &&
+        new Date(credential[expiryField]).getTime() > new Date(now).getTime()) {
+      rooms.add(`order:${credential.orderId}`);
+    }
   }
   const tableToken = req.get?.('x-table-token');
   if (tableToken) {
@@ -88,7 +89,7 @@ export async function resolveSyncIdentity(req, d = {}, context = {}) {
 
 function parseRooms(input) {
   const list = Array.isArray(input) ? input : String(input ?? '').split(',');
-  return [...new Set(list.map((room) => room.trim()).filter(Boolean))].slice(0, MAX_ROOMS);
+  return [...new Set(list.filter(room => typeof room === 'string').map((room) => room.trim()).filter(Boolean))].slice(0, MAX_ROOMS);
 }
 
 async function snapshotForRoom(room, context, models) {
