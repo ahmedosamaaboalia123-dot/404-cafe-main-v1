@@ -9,7 +9,13 @@ import { MediaAsset } from '../../src/modules/media/media.models.js';
 import { processMediaCleanup, MAX_MEDIA_CLEANUP_ATTEMPTS } from '../../src/modules/media/media.service.js';
 import { errorHandler } from '../../src/platform/http/error-handler.js';
 import { runInTransaction } from '../../src/platform/database/transaction.js';
-import { runPendingMigrations } from '../../src/platform/database/migration-runner.js';
+import { runPendingMigrations, listPendingMigrations } from '../../src/platform/database/migration-runner.js';
+import { Migration } from '../../src/platform/database/migration.model.js';
+import { Employee, Role } from '../../src/modules/employees/employee.models.js';
+import { createEmployee, updateEmployee } from '../../src/modules/employees/employee.service.js';
+import { login } from '../../src/modules/auth/auth.service.js';
+import { hashPassword, verifyPassword } from '../../src/shared/utils/password-hash.js';
+import { up as migratePasswords } from '../../src/migrations/009-g07-hash-employee-passwords.mjs';
 import { verifyDatabaseReadiness } from '../../src/platform/runtime/readiness-verifier.js';
 import { checkIndexes } from '../../scripts/check-indexes.js';
 import { OperationRequest } from '../../src/platform/idempotency/operation-request.model.js';
@@ -419,6 +425,94 @@ describe.skipIf(!isSafeTestUri)('Phase 01.1 — Live MongoDB Replica Set Integra
       expect(await processMediaCleanup({ ...h.context, assetId })).toMatchObject({ processed: 0, failed: 0 });
       expect(h.uploader.destroy).not.toHaveBeenCalled();
     } finally { await h.dispose(); }
+  });
+
+
+  it('G07: migrates legacy accounts without changing the password, resumes safely and rejects conflicting credentials', async () => {
+    const collection = mongoose.connection.db.collection('employees');
+    const ids = Array.from({ length: 3 }, () => new mongoose.Types.ObjectId());
+    const password = '  legacy-كلمة مرور  ';
+    const oldHash = await hashPassword(password);
+    // Fixtures are inserted into the raw disposable database to represent the old schema.
+    try {
+      await collection.insertMany([
+        { _id: ids[0], passwordPlainText: password, employeeCode: 'G07-A-' + ids[0], isDeleted: true },
+        { _id: ids[1], passwordHash: oldHash, employeeCode: 'G07-B-' + ids[1] },
+        { _id: ids[2], passwordPlainText: 'different', passwordHash: oldHash, employeeCode: 'G07-C-' + ids[2] }
+      ]);
+      await expect(migratePasswords({ connection: mongoose.connection })).rejects.toThrow('G07_CONFLICTING_CREDENTIAL_REQUIRES_ADMIN_RESET');
+      await collection.updateOne({ _id: ids[2] }, { $set: { passwordPlainText: password } });
+      await migratePasswords({ connection: mongoose.connection });
+      const a = await collection.findOne({ _id: ids[0] });
+      const b = await collection.findOne({ _id: ids[1] });
+      const c = await collection.findOne({ _id: ids[2] });
+      expect(a).not.toHaveProperty('passwordPlainText');
+      expect(c).not.toHaveProperty('passwordPlainText');
+      expect(a.isDeleted).toBe(true);
+      expect(await verifyPassword(password, a.passwordHash)).toBe(true);
+      expect(await verifyPassword(password.trim(), a.passwordHash)).toBe(false);
+      expect(b.passwordHash).toBe(oldHash);
+      expect(c.passwordHash).toBe(oldHash);
+      await migratePasswords({ connection: mongoose.connection });
+      expect((await collection.findOne({ _id: ids[0] })).passwordHash).toBe(a.passwordHash);
+    } finally {
+      await collection.deleteMany({ _id: { $in: ids } });
+    }
+  });
+
+  it('G07: migration readiness refuses failed or interrupted credential migrations', async () => {
+    const name = '009-g07-hash-employee-passwords';
+    const original = await Migration.findOne({ name }).lean();
+    expect(original?.status).toBe('APPLIED');
+    try {
+      await Migration.updateOne({ name }, { $set: { status: 'FAILED', completedAt: null } });
+      expect((await listPendingMigrations(MIGRATIONS_DIR)).pending.map(x => x.name)).toContain(name);
+      expect((await verifyDatabaseReadiness({ migrationsDir: MIGRATIONS_DIR, db: mongoose.connection.db })).ok).toBe(false);
+      await runPendingMigrations(MIGRATIONS_DIR, { connection: mongoose.connection });
+      expect((await listPendingMigrations(MIGRATIONS_DIR)).pending.map(x => x.name)).not.toContain(name);
+    } finally {
+      await Migration.updateOne({ name }, { $set: { status: original.status, completedAt: original.completedAt, error: original.error ?? null } });
+    }
+  });
+
+  it('G07: create and update persist only password hashes; old credentials cannot authenticate after reset', async () => {
+    const unique = new mongoose.Types.ObjectId().toString();
+    const role = await Role.create({ name: 'G07-role-' + unique, level: 1 });
+    const name = 'G07-employee-' + unique;
+    const actorId = new mongoose.Types.ObjectId();
+    const context = { actorId, actorType: 'EMPLOYEE' };
+    let employeeId;
+    try {
+      const created = await createEmployee({
+        name, passwordPlainText: 'before-reset', position: 'Test', employeeCode: 'G07-' + unique,
+        roleId: role._id, status: 'INACTIVE', workStart: '09:00', workEnd: '17:00', timezone: 'Africa/Cairo', wage: 0
+      }, context);
+      employeeId = created.employee._id;
+      const raw = await Employee.collection.findOne({ _id: employeeId });
+      expect(raw).not.toHaveProperty('passwordPlainText');
+      expect(await verifyPassword('before-reset', raw.passwordHash)).toBe(true);
+      const selected = await Employee.findById(employeeId).lean();
+      expect(selected).not.toHaveProperty('passwordHash');
+      expect(JSON.stringify(created.employee)).not.toContain(raw.passwordHash);
+      const updated = await updateEmployee(employeeId, { expectedVersion: raw.__v, passwordPlainText: 'after-reset' }, context);
+      expect(updated.passwordChanged).toBe(true);
+      const after = await Employee.collection.findOne({ _id: employeeId });
+      expect(after).not.toHaveProperty('passwordPlainText');
+      expect(await verifyPassword('before-reset', after.passwordHash)).toBe(false);
+      expect(await verifyPassword('after-reset', after.passwordHash)).toBe(true);
+      // Inactive account blocks token issuance; successful credential verification
+      // reaches the inactivity check, while the old credential fails earlier.
+      await expect(login({ name, password: 'before-reset', fingerprint: 'g07-test-fingerprint', device: {} }, context)).rejects.toMatchObject({ code: 'INVALID_CREDENTIALS' });
+      await expect(login({ name, password: 'after-reset', fingerprint: 'g07-test-fingerprint', device: {} }, context)).rejects.toMatchObject({ code: 'EMPLOYEE_INACTIVE' });
+    } finally {
+      if (employeeId) {
+        await AuditEvent.collection.deleteMany({ 'entity.id': { $in: [employeeId, String(employeeId)] } });
+        await OutboxEvent.deleteMany({ aggregateType: 'Employee', aggregateId: String(employeeId) });
+        await mongoose.connection.db.collection('loginattempts').deleteMany({ employeeId });
+        await Employee.collection.deleteOne({ _id: employeeId });
+      }
+      await Role.deleteOne({ _id: role._id });
+    }
   });
 
 });

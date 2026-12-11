@@ -9,7 +9,7 @@ const employeeSchema = new mongoose.Schema(
     employeeCode: { type: String, trim: true, uppercase: true, index: true }, // EMP-F13: Unique employee business code
     name: { type: String, required: true, trim: true },
     normalizedName: { type: String, required: true, index: true }, // EMP-F13: Non-unique to allow identical Arabic names
-    passwordHash: { type: String, required: true, select: false, validate: isPasswordHash },
+    passwordHash: { type: String, required: true, select: false, validate: { validator: isPasswordHash, message: 'INVALID_PASSWORD_HASH' } },
     position: { type: String, required: true, trim: true },
     phone: { type: String, trim: true, default: null }, // EMP-F18
     wage: { type: Number, min: 0, default: 0 }, // EMP-F18 & EMP-D17

@@ -97,7 +97,7 @@ async function main() {
   });
   try {
     const result = await createFirstAdmin(
-      { name: args.name, password: args.password, roleName: args.role ?? 'Admin' },
+      { name: args.name, password: process.env.FIRST_ADMIN_PASSWORD ?? args.password, roleName: args.role ?? 'Admin' },
       {}
     );
     console.log(JSON.stringify({ ...result, password: '[NOT-ECHOED]' }, null, 2));

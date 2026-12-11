@@ -75,7 +75,7 @@ export const createEmployeeBody = z
   .object({
     employeeCode: z.string().trim().max(50).optional(), // EMP-F13: Unique employee business code
     name: z.string().trim().min(2).max(100),
-    passwordPlainText: passwordSchema, // EMP-F01 & EMP-S19
+    passwordPlainText: passwordSchema, // Legacy wire name; write-only credential input
     position: z.string().trim().min(2).max(100),
     phone: phoneSchema.optional().nullable(), // EMP-F18 & EMP-S10
     wage: z.number().min(0, 'الأجر يجب أن يكون رقماً موجباً').default(0), // EMP-F18 & EMP-S10
@@ -92,7 +92,7 @@ export const updateEmployeeBody = z
   .object({
     employeeCode: z.string().trim().max(50).optional(), // EMP-F13
     name: z.string().trim().min(2).max(100).optional(),
-    passwordPlainText: passwordSchema.optional(), // EMP-F01 & EMP-S19
+    passwordPlainText: passwordSchema.optional(), // Legacy wire name; write-only credential input
     position: z.string().trim().min(2).max(100).optional(),
     phone: phoneSchema.optional().nullable(), // EMP-F18 & EMP-S10
     wage: z.number().min(0, 'الأجر يجب أن يكون رقماً موجباً').optional(), // EMP-F18 & EMP-S10
