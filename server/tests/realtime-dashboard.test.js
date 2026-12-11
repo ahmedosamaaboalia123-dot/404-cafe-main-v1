@@ -160,7 +160,7 @@ describe('realtime rooms and sync', () => {
       {
         syncModels: {
           CustomerOrderCredential: {
-            findOne: async () => ({ orderId, status: 'ACTIVE' })
+            findOne: async () => ({ orderId, status: 'ACTIVE', readExpiresAt: new Date(Date.now() + 60000) })
           }
         }
       }
