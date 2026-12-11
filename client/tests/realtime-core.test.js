@@ -37,12 +37,13 @@ describe("realtime room lifecycle", () => {
     const connection = createRoomConnection({ socket, rooms: ["admin:orders", "admin:orders"], onEvent, sync });
     socket.trigger("connect");
     await connection.catchUp();
-    expect(socket.emit).toHaveBeenCalledWith("subscribe", ["admin:orders"]);
+    expect(socket.emit).toHaveBeenCalledWith("subscribe", ["admin:orders"], expect.any(Function));
     const event = { eventId: "unique-room-event", aggregateType: "Order", aggregateId: "o9", sequence: 1 };
     socket.trigger("event", event); socket.trigger("event", event);
     expect(onEvent).toHaveBeenCalledOnce();
     connection.dispose();
-    expect(socket.off).toHaveBeenCalledTimes(2);
+    expect(socket.off).toHaveBeenCalledTimes(3);
+    expect(socket.off.mock.calls.map(([event]) => event)).toEqual(["connect", "reconnect", "event"]);
   });
 });
 

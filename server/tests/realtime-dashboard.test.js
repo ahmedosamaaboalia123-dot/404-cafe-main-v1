@@ -138,6 +138,34 @@ describe('realtime rooms and sync', () => {
     expect(result.events[0].sequence).toBe(18);
     expect(result.hasMore).toBe(false);
   });
+  it('paginates by event position across aggregate sequence numbers', async () => {
+    const orderId = String(id());
+    const rows = Array.from({ length: 101 }, (_, index) => outboxDoc({
+      aggregateId: orderId,
+      sequence: index % 2 + 1,
+      createdAt: new Date(Date.UTC(2026, 8, 11, 10, 0, index)),
+      payloadSafe: { orderId }
+    }));
+    const queries = [];
+    const models = {
+      OutboxEvent: { find: (query) => {
+        queries.push(query);
+        const cursor = query.$and?.[0].$or?.[0].createdAt.$gt;
+        const page = cursor ? rows.filter(row => row.createdAt > cursor) : rows;
+        return { sort: () => ({ limit: (count) => ({ lean: async () => page.slice(0, count) }) }) };
+      } },
+      Order: { findById: () => ({ lean: async () => null }) }
+    };
+    const identity = { kind: 'employee', actorId: 'e1', permissions: ['orders.read'] };
+    const first = await syncAggregates({ rooms: `order:${orderId}` }, identity, { syncModels: models });
+    const second = await syncAggregates({ rooms: `order:${orderId}`, cursor: first.nextCursor }, identity, { syncModels: models });
+    expect(first.events).toHaveLength(100);
+    expect(first.hasMore).toBe(true);
+    expect(second.events).toHaveLength(1);
+    expect(second.hasMore).toBe(false);
+    expect(new Set([...first.events, ...second.events].map(event => event.eventId)).size).toBe(101);
+    expect(queries[0].$or).toEqual(expect.arrayContaining([expect.objectContaining({ $or: expect.any(Array) })]));
+  });
   it('hides admin rooms from under-permissioned staff', async () => {
     const rows = [outboxDoc({ payloadSafe: {} })];
     const models = {

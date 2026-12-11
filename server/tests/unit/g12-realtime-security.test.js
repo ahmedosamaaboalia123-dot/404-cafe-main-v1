@@ -1,9 +1,17 @@
 import { describe, it, expect, vi } from 'vitest';
-import { isRoomAllowed } from '../../src/modules/realtime/realtime.rooms.js';
+import { isEventAllowedForRoom, isRoomAllowed } from '../../src/modules/realtime/realtime.rooms.js';
 import { projectRealtimeEnvelope } from '../../src/modules/realtime/realtime.mapper.js';
 import { resolveSyncIdentity } from '../../src/modules/realtime/realtime.sync.js';
 
 describe('G12 realtime security', () => {
+  it('checks event permissions even when an employee can join the shared room', () => {
+    const identity = { kind: 'employee', actorId: 'e1', permissions: ['orders.read'] };
+    const payment = { aggregateType: 'OrderPayment', aggregateId: 'p1', payloadSafe: { orderId: 'o1' } };
+    expect(isRoomAllowed('admin:orders', identity)).toBe(true);
+    expect(isEventAllowedForRoom(payment, 'admin:orders', identity)).toBe(false);
+    expect(isEventAllowedForRoom(payment, 'admin:orders', { ...identity, permissions: ['orders.read', 'payments.read'] })).toBe(true);
+    expect(isEventAllowedForRoom(payment, 'order:o1', { kind: 'public', rooms: ['order:o1'] })).toBe(false);
+  });
   it('denies unrelated employee rooms and unknown wildcard rooms', () => {
     const employee = { kind: 'employee', actorId: 'e1', permissions: ['orders.read'] };
     expect(isRoomAllowed('order:one', employee)).toBe(true);

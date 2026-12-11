@@ -1,0 +1,40 @@
+name: G12 realtime verification
+on:
+  push:
+    branches:
+      - remediation/master
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - name: G12 security, pagination, socket and simulated load
+        run: npx --no-install vitest run tests/unit/g12-realtime-security.test.js tests/unit/g12-realtime-load.test.js tests/realtime-dashboard.test.js tests/media-socket-workers.test.js
+      - name: Lint G12 backend files
+        run: npx --no-install eslint src/modules/realtime src/platform/events/outbox-event.model.js tests/unit/g12-realtime-security.test.js tests/unit/g12-realtime-load.test.js tests/realtime-dashboard.test.js --quiet
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npx --no-install vitest run tests/realtime-core.test.js tests/route-coverage.test.mjs
+      - run: npm run lint
+      - run: npm run build
