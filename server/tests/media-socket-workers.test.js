@@ -552,43 +552,45 @@ describe('socket transport', () => {
     });
     expect(String(error?.message ?? error)).toContain('unauthorized');
   });
-  it('subscribes sockets only to allowed rooms and fans events out', async () => {
-    const { clearRealtimeSubscribers } =
-      await import('../src/modules/realtime/realtime.publisher.js');
+  it('subscribes authenticated guests only to their rooms and revalidates delivery', async () => {
+    const { clearRealtimeSubscribers } = await import('../src/modules/realtime/realtime.publisher.js');
     clearRealtimeSubscribers();
     const io = fakeIo();
-    attachSocketTransport({}, {}, () => io);
+    let active = true;
+    const transport = attachSocketTransport({}, {
+      serviceContext: { guestResolver: async () => active ? { _id: 'guest1', tableNumber: 7 } : null }
+    }, () => io);
     const joined = [];
     const socket = {
-      handshake: { auth: { token: 'x' } },
-      data: { identity: { actorId: 'emp1', permissions: ['orders.read'] } },
+      id: 's1',
+      handshake: { auth: { tableToken: 'guest-token' } },
+      data: {},
       join: (room) => joined.push(room),
+      leave: vi.fn(),
+      disconnect: vi.fn(),
+      emit: vi.fn(),
       on: vi.fn()
     };
-    const connect = io.handlers.connection;
-    connect(socket);
-    const subscribe = socket.on.mock.calls.find((call) => call[0] === 'subscribe')[1];
-    let acked;
-    subscribe(['order:abc', 'admin:orders', 'admin:preparation'], (response) => {
-      acked = response;
-    });
-    expect(joined).toContain('order:abc');
-    expect(joined).toContain('admin:orders');
-    expect(joined).not.toContain('admin:preparation');
-    expect(acked.rooms).toHaveLength(2);
-    await publishRealtimeEvent({
-      _id: id(),
-      aggregateType: 'Order',
-      aggregateId: 'abc',
-      eventType: 'order.updated',
-      sequence: 3,
-      createdAt: new Date(),
-      payloadSafe: { orderId: 'abc' }
-    });
-    expect(io.emitted).toHaveLength(1);
-    expect(io.emitted[0].room).toEqual(expect.arrayContaining(['order:abc', 'admin:orders']));
-    expect(io.emitted[0].event).toBe('event');
-    clearRealtimeSubscribers();
+    try {
+      const error = await new Promise(resolve => io.middleware(socket, resolve));
+      expect(error).toBeUndefined();
+      io.handlers.connection(socket);
+      const subscribe = socket.on.mock.calls.find(call => call[0] === 'subscribe')[1];
+      const acked = await new Promise(resolve => subscribe(['table:7', 'table:8', 'admin:orders'], resolve));
+      expect(acked.rooms).toEqual(['table:7']);
+      expect(joined).toEqual(['table:7']);
+      const event = { _id: id(), aggregateType: 'Table', aggregateId: 'abc',
+        eventType: 'table.updated', sequence: 3, createdAt: new Date(), payloadSafe: { tableNumber: 7 } };
+      await publishRealtimeEvent(event);
+      expect(socket.emit).toHaveBeenCalledTimes(1);
+      active = false;
+      await publishRealtimeEvent({ ...event, _id: id() });
+      expect(socket.emit).toHaveBeenCalledTimes(1);
+      expect(socket.disconnect).toHaveBeenCalledWith(true);
+    } finally {
+      await transport.detach();
+      clearRealtimeSubscribers();
+    }
   });
 });
 
