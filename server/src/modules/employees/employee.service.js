@@ -164,8 +164,7 @@ export async function updateEmployee(employeeId, input, context = {}) {
         const currentRole = await models.Role.findById(employee.roleId).session(tx.session);
         const isSystemAdmin = Boolean(
           employee.isRootAdmin ||
-          currentRole?.name === 'Admin' ||
-          (currentRole?.level ?? 0) >= 100
+          (currentRole?.name === 'Admin' && currentRole?.isSystem === true)
         );
         if (isSystemAdmin) {
           throw new ApiError({
@@ -309,8 +308,7 @@ export async function deleteEmployee(employeeId, input = {}, context = {}) {
         : null;
       const isSystemAdmin = Boolean(
         employee.isRootAdmin ||
-        currentRole?.name === 'Admin' ||
-        (currentRole?.level ?? 0) >= 100
+        (currentRole?.name === 'Admin' && currentRole?.isSystem === true)
       );
       if (isSystemAdmin) {
         throw new ApiError({
@@ -457,8 +455,7 @@ export async function decideDevice(deviceId, decision, input = {}, context = {})
             : null;
           const isSystemAdmin = Boolean(
             employee.isRootAdmin ||
-            currentRole?.name === 'Admin' ||
-            (currentRole?.level ?? 0) >= 100
+            (currentRole?.name === 'Admin' && currentRole?.isSystem === true)
           );
           if (isSystemAdmin) {
             throw new ApiError({
