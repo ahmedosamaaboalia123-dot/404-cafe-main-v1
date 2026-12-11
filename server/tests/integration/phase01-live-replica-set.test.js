@@ -713,7 +713,7 @@ describe.skipIf(!isSafeTestUri)('Phase 01.1 — Live MongoDB Replica Set Integra
   it('G10: an explicitly blocked admin fingerprint is never automatically approved or issued a session',async()=>{
     const f=await g08Fixture();
     try {
-      await Role.updateOne({_id:f.employee.roleId},{$set:{level:100}});
+      await Employee.updateOne({_id:f.actorId},{$set:{isRootAdmin:true}});
       await EmployeeDevice.updateOne({_id:f.devices[0]._id},{$set:{status:'BLOCKED',decisionReason:'security-review',blockedAt:new Date()}});
       const input={name:f.employee.name,password:'g08-test-password',fingerprint:f.devices[0].fingerprint,device:{}};
       await expect(login(input,f.context)).rejects.toMatchObject({code:'DEVICE_BLOCKED'});
@@ -726,7 +726,7 @@ describe.skipIf(!isSafeTestUri)('Phase 01.1 — Live MongoDB Replica Set Integra
   it('G10: concurrent new admin logins cannot exceed the fifth active device',async()=>{
     const f=await g08Fixture();
     try{
-      await Role.updateOne({_id:f.employee.roleId},{$set:{level:100}});
+      await Employee.updateOne({_id:f.actorId},{$set:{isRootAdmin:true}});
       const base={name:f.employee.name,password:'g08-test-password',device:{}};
       const results=await Promise.allSettled([login({...base,fingerprint:'g10-new-a-'+f.actorId},f.context),login({...base,fingerprint:'g10-new-b-'+f.actorId},f.context)]);
       expect(results.filter(r=>r.status==='fulfilled')).toHaveLength(1);
@@ -739,7 +739,7 @@ describe.skipIf(!isSafeTestUri)('Phase 01.1 — Live MongoDB Replica Set Integra
   it('G10: concurrent approval and login share the same five-device policy lock',async()=>{
     const f=await g08Fixture();
     try{
-      await Role.updateOne({_id:f.employee.roleId},{$set:{level:100}});
+      await Employee.updateOne({_id:f.actorId},{$set:{isRootAdmin:true}});
       const fingerprint='g10-blocked-'+f.actorId;
       const blocked=await EmployeeDevice.create({employeeId:f.actorId,fingerprint,fingerprintHash:hashToken(fingerprint),status:'BLOCKED'});
       const results=await Promise.allSettled([
