@@ -21,6 +21,7 @@ import {
 import { resolveEmployeePermissions } from '../employees/permission.service.js';
 import { toEmployeeDto, toSidebarPermissions } from '../employees/employee.mapper.js';
 import { markEmployeeLoginSuccess } from '../employees/employee.service.js';
+import { lockDevicePolicy, activeDeviceFilter, MAX_ACTIVE_DEVICES, deviceLimitError } from '../employees/device-policy.js';
 import { clearAuthContextCache, isSessionIdentityValid } from '../../platform/auth/employee-auth.middleware.js';
 
 const defaults = { AuthSession, Employee, EmployeeDevice, LoginAttempt, Role };
@@ -206,27 +207,22 @@ export async function login(input, context) {
           loginRole !== undefined &&
           (loginRole.name === 'Admin' || (loginRole.level ?? 0) >= 100));
 
-      // EMP-D13: Cap devices to 5 per employee. Evict oldest pending/blocked device if exceeding 5
+      await lockDevicePolicy(models, employee._id, tx.session);
       const existingDevice = await models.EmployeeDevice.findOne({
         employeeId: employee._id,
         fingerprintHash
       }).session(tx.session);
 
       if (!existingDevice) {
-        const deviceCount = await models.EmployeeDevice.countDocuments({ employeeId: employee._id }).session(tx.session);
-        if (deviceCount >= 5) {
-          const oldestEvictable = await models.EmployeeDevice.findOne({
-            employeeId: employee._id,
-            status: { $in: [DEVICE_STATUS.PENDING, DEVICE_STATUS.BLOCKED] }
-          })
-            .sort({ lastSeenAt: 1 })
-            .session(tx.session);
-          if (oldestEvictable) {
-            await models.EmployeeDevice.deleteOne({ _id: oldestEvictable._id }).session(tx.session);
-          }
+        const deviceCount = await models.EmployeeDevice.countDocuments(activeDeviceFilter(employee._id)).session(tx.session);
+        if (deviceCount >= MAX_ACTIVE_DEVICES) {
+          await recordAttempt(models, { employeeId: employee._id, normalizedLoginName,
+            fingerprintHash, result: 'MAX_DEVICES_EXCEEDED' }, { ...context, ...tx });
+          return { failure: deviceLimitError() };
         }
       }
-
+      // Blocked fingerprints remain durable deny records. Never delete them
+      // or change an existing pending/blocked device during login.
       // EMP-D15: Atomic findOneAndUpdate with upsert to eliminate E11000 duplicate key race
       const device = await models.EmployeeDevice.findOneAndUpdate(
         { employeeId: employee._id, fingerprintHash },
@@ -237,6 +233,7 @@ export async function login(input, context) {
             fingerprintHash,
             status: isAdminLogin ? DEVICE_STATUS.APPROVED : DEVICE_STATUS.PENDING,
             firstSeenAt: new Date(),
+            approvedAt: isAdminLogin ? new Date() : null,
             name: input.device?.name || null,
             browser: input.device?.browser || null,
             os: input.device?.os || null
@@ -249,18 +246,6 @@ export async function login(input, context) {
         },
         { upsert: true, new: true, session: tx.session }
       );
-
-      if (isAdminLogin && device.status !== DEVICE_STATUS.APPROVED) {
-        device.status = DEVICE_STATUS.APPROVED;
-        device.approvedAt = new Date();
-        // EMP-C17: Explicit null assignment
-        device.set({
-          blockedAt: null,
-          blockedBy: null,
-          decisionReason: null
-        });
-        await device.save({ session: tx.session });
-      }
 
       if (device.status === DEVICE_STATUS.BLOCKED) {
         await recordAttempt(
@@ -285,7 +270,7 @@ export async function login(input, context) {
 
       if (device.status === DEVICE_STATUS.PENDING) {
         // EMP-S06: Enqueue Outbox domain event to alert managers in real-time
-        await enqueueDomainEvent(
+        if (!existingDevice) await enqueueDomainEvent(
           {
             aggregateType: 'EmployeeDevice',
             aggregateId: String(device._id),
@@ -335,10 +320,8 @@ export async function login(input, context) {
       // EMP-S09: Decoupled domain update via markEmployeeLoginSuccess
       device.lastLoginAt = new Date();
 
-      await Promise.all([
-        markEmployeeLoginSuccess(employee, { session: tx.session }),
-        device.save({ session: tx.session })
-      ]);
+      await markEmployeeLoginSuccess(employee, { session: tx.session });
+      await device.save({ session: tx.session });
 
       await recordAttempt(
         models,

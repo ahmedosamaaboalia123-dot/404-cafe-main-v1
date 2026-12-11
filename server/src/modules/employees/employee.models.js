@@ -22,6 +22,7 @@ const employeeSchema = new mongoose.Schema(
     timezone: { type: String, default: 'Africa/Cairo' },
     graceMinutes: { type: Number, min: 0, max: 180, default: 0 },
     permissionsVersion: { type: Number, default: 1 },
+    devicePolicyRevision: { type: Number, default: 0, min: 0, select: false },
     eventSequence: { type: Number, default: 0, min: 0 },
     // EMP-F11: Failed login attempts counter and lockout timestamp
     failedLoginAttempts: { type: Number, default: 0, min: 0 },

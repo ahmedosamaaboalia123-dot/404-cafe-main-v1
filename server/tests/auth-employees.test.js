@@ -81,7 +81,7 @@ describe('login device flow', () => {
       status: 'ACTIVE'
     };
     const models = {
-      Employee: { findOne: () => chained(employee) },
+      Employee: { findOne: () => chained(employee), updateOne: async () => ({ acknowledged: true, matchedCount: 1, modifiedCount: 1 }) },
       Role: { findById: () => chained({ _id: 'r1', name: 'Cashier', level: 10 }) },
       EmployeeDevice: {
         findOne: () => chained(null),
@@ -132,7 +132,7 @@ describe('login device flow', () => {
     };
     const permission = { _id: 'p1', key: 'orders.read', pageKey: 'orders', action: 'read' };
     const models = {
-      Employee: { findOne: () => chained(employee) },
+      Employee: { findOne: () => chained(employee), updateOne: async () => ({ acknowledged: true, matchedCount: 1, modifiedCount: 1 }) },
       Role: { findById: () => chained({ _id: 'r1', name: 'Admin', level: 100 }) },
       EmployeeDevice: {
         findOne: () => chained(null),
@@ -206,7 +206,7 @@ describe('login device flow', () => {
     };
     const permission = { _id: 'p1', key: 'orders.read', pageKey: 'orders', action: 'read' };
     const models = {
-      Employee: { findOne: () => chained(employee) },
+      Employee: { findOne: () => chained(employee), updateOne: async () => ({ acknowledged: true, matchedCount: 1, modifiedCount: 1 }) },
       EmployeeDevice: {
         findOne: () => chained(device),
         countDocuments: () => chained(1),
@@ -277,12 +277,14 @@ describe('device, refresh, and permission invalidation', () => {
   it('blocking a device revokes every live refresh session', async () => {
     const device = {
       _id: 'd1',
+      employeeId: 'e1',
       version: 0,
       status: 'APPROVED',
       set: vi.fn(function (vals) { Object.assign(this, vals); }),
       save: vi.fn(async () => undefined)
     };
     const models = {
+      Employee: { updateOne: async () => ({ acknowledged: true, matchedCount: 1, modifiedCount: 1 }), findById: () => chained({ _id: 'e1' }) },
       EmployeeDevice: {
         findOne: () => chained(device),
         countDocuments: () => chained(1),

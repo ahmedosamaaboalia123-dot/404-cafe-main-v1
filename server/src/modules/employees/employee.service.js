@@ -6,6 +6,7 @@ import { ApiError } from '../../platform/http/api-error.js';
 import { writeAudit } from '../../platform/audit/audit-writer.js';
 import { normalizeArabicName, normalizeName } from '../../shared/utils/normalize-name.js';
 import { AuthSession, Employee, EmployeeDevice, Role } from './employee.models.js';
+import { lockDevicePolicy, activeDeviceFilter, MAX_ACTIVE_DEVICES, deviceLimitError } from './device-policy.js';
 import { OutboxEvent } from '../../platform/events/outbox-event.model.js';
 import { nextEmployeeEventSequence } from './employee-event-sequence.js';
 import { hasOpenShiftForEmployee, hasActiveDrawerSession } from '../drawer/drawer.public-service.js';
@@ -436,6 +437,8 @@ export async function decideDevice(deviceId, decision, input = {}, context = {})
           messageAr: 'الجهاز غير موجود أو تم تعديله'
         });
 
+      await lockDevicePolicy(models, device.employeeId, tx.session);
+
       if ((decision === 'BLOCKED' || decision === 'PENDING') && !input.reason)
         throw new ApiError({
           code: 'BLOCK_REASON_REQUIRED',
@@ -479,24 +482,16 @@ export async function decideDevice(deviceId, decision, input = {}, context = {})
         }
       }
 
+      if (decision === 'APPROVED' || decision === 'PENDING') {
+        const activeCount = await models.EmployeeDevice.countDocuments({
+          ...activeDeviceFilter(device.employeeId), _id: { $ne: device._id }
+        }).session(tx.session);
+        if (activeCount >= MAX_ACTIVE_DEVICES) throw deviceLimitError();
+      }
       device.status = decision;
       if (input.name) device.name = input.name;
 
       if (decision === 'APPROVED') {
-        // EMP-F17: Enforce max 5 approved devices limit
-        const approvedCount = await models.EmployeeDevice.countDocuments({
-          employeeId: device.employeeId,
-          status: 'APPROVED',
-          _id: { $ne: device._id }
-        }).session(tx.session);
-        if (approvedCount >= 5) {
-          throw new ApiError({
-            code: 'MAX_DEVICES_EXCEEDED',
-            status: 400,
-            messageAr: 'تم تجاوز الحد الأقصى للأجهزة المعتمدة لهذا الموظف (5 أجهزة كحد أقصى)'
-          });
-        }
-
         device.approvedAt = new Date();
         device.approvedBy = context.actorId;
         // EMP-C17: Explicit null assignment so Mongoose flushes null to database
