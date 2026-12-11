@@ -28,11 +28,11 @@ describe('Sprint 82: Seating Metrics, Deadlock Resolution, Realtime Rooms, Idemp
   });
 
   it('TBL-S03: isRoomAllowed allows admin:tables for identities with tables.read, tables.manage, or orders.manage', () => {
-    expect(isRoomAllowed('admin:tables', { permissions: ['tables.read'] })).toBe(true);
-    expect(isRoomAllowed('admin:tables', { permissions: ['tables.manage'] })).toBe(true);
-    expect(isRoomAllowed('admin:tables', { permissions: ['orders.manage'] })).toBe(true);
-    expect(isRoomAllowed('admin:tables', { permissions: ['orders.read'] })).toBe(true);
-    expect(isRoomAllowed('admin:tables', { permissions: ['inventory.read'] })).toBe(false);
+    expect(isRoomAllowed('admin:tables', { kind: 'employee', permissions: ['tables.read'] })).toBe(true);
+    expect(isRoomAllowed('admin:tables', { kind: 'employee', permissions: ['tables.manage'] })).toBe(true);
+    expect(isRoomAllowed('admin:tables', { kind: 'employee', permissions: ['orders.manage'] })).toBe(true);
+    expect(isRoomAllowed('admin:tables', { kind: 'employee', permissions: ['orders.read'] })).toBe(true);
+    expect(isRoomAllowed('admin:tables', { kind: 'employee', permissions: ['inventory.read'] })).toBe(false);
   });
 
   it('TBL-S06: reopenTableSession recovers session from CLOSING state back to OPEN', async () => {
